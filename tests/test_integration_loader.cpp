@@ -49,6 +49,18 @@ TEST(IntegrationSelection, DeclarationsPrecedeMarkersAndAmbiguityUsesFallback) {
   EXPECT_EQ(IntegrationLoader::select(descriptors(), environment), "fallback");
   EXPECT_EQ(IntegrationLoader::select(descriptors(), {}), "fallback");
 }
+TEST(IntegrationLoader, KeyboardFactoriesMatchCompositorCapabilities) {
+  const QString directory = qEnvironmentVariable("HOLONIGHT_TEST_PLUGIN_DIRECTORY", PLUGIN_DIRECTORY);
+  for (const auto* compositor : {"labwc", "sway", "wayland"}) {
+    QProcessEnvironment environment;
+    environment.insert("XDG_CURRENT_DESKTOP", QString::fromLatin1(compositor));
+    IntegrationLoader loader({directory}, environment);
+    ASSERT_NE(loader.integration(), nullptr);
+    EXPECT_EQ(loader.backendName(), QString::fromLatin1(compositor));
+    EXPECT_EQ(loader.integration()->createKeyboard() != nullptr, QByteArrayView(compositor) != "wayland");
+  }
+}
+
 TEST(IntegrationLoader, MetadataInspectionDoesNotLoadImplementations) {
   const auto found = IntegrationLoader::discover({PLUGIN_DIRECTORY});
   EXPECT_GE(found.size(), 3);
@@ -96,7 +108,7 @@ TEST(IntegrationLoader, LabwcSelectsByDesktopOrMarkerAndDelegatesNamedWorkspaces
   ASSERT_NE(backend, nullptr);
   EXPECT_STREQ(backend->metaObject()->className(), "LabwcBackend");
   EXPECT_EQ(dynamic_cast<NumberedWorkspaceProvider*>(backend.get()), nullptr);
-  EXPECT_EQ(loader.integration()->createKeyboard(), nullptr);
+  EXPECT_NE(loader.integration()->createKeyboard(), nullptr);
   EXPECT_TRUE(loader.componentUrl().isEmpty());
   EXPECT_FALSE(mappings().contains("libholonight_backend_sway"));
   EXPECT_FALSE(mappings().contains("libholonight_backend_hyprland"));
@@ -112,7 +124,7 @@ TEST(IntegrationLoader, SwayLoadsWithAllInactivePluginFilesAbsent) {
   auto backend = loader.createCompositor();
   EXPECT_NE(backend, nullptr);
   EXPECT_EQ(loader.backendName(), "sway");
-  EXPECT_EQ(loader.integration()->createKeyboard(), nullptr);
+  EXPECT_NE(loader.integration()->createKeyboard(), nullptr);
   EXPECT_FALSE(mappings().contains("libholonight_backend_hyprland"));
   EXPECT_FALSE(QFile::exists(":/HolonightShell/Integrations/Hyprland/SpecialWorkspaces.qml"));
 }

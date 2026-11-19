@@ -1,4 +1,5 @@
 #include "IntegrationPlugin.h"
+#include "LabwcLayoutProvider.h"
 #include "LabwcSessionBackend.h"
 
 #include <holonight_system/compositor/CompositorFactory.h>
@@ -11,6 +12,7 @@ class Plugin final : public QObject, public IntegrationPlugin {
   [[nodiscard]] WindowPresentationPolicy windowPresentationPolicy() const override {
     return WindowPresentationPolicy::TaskManagement;
   }
+  std::unique_ptr<KeyboardLayoutProvider> createKeyboard() override { return std::make_unique<LabwcLayoutProvider>(); }
   std::unique_ptr<CompositorBackend> createCompositor() override {
     return createCompositorBackend(QStringLiteral("labwc"));
   }

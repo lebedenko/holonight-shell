@@ -9,4 +9,3 @@ struct ShellHyprlandKeyboardLayout {
 };
 std::optional<ShellHyprlandKeyboardLayout> parseShellHyprlandKeyboardLayoutEvent(const QByteArray& line);
 std::optional<QString> parseShellHyprlandKeyboardLayoutDevicesJson(const QByteArray& response);
-QString shellKeyboardLayoutCode(const QString& layout_name);

@@ -1,3 +1,4 @@
+#include "KeyboardLayoutProvider.h"
 #include "ShellHyprlandIpc.h"
 
 #include <QTest>
@@ -43,7 +44,7 @@ TEST(HyprlandKeyboardIpc, WarnsOnMalformedKeyboardLayoutDevicesJson) {
 }
 
 TEST(HyprlandKeyboardIpc, FormatsKeyboardLayoutCode) {
-  EXPECT_EQ(shellKeyboardLayoutCode(QStringLiteral("English (US)")), QStringLiteral("EN"));
-  EXPECT_EQ(shellKeyboardLayoutCode(QStringLiteral("Ukrainian")), QStringLiteral("UK"));
-  EXPECT_EQ(shellKeyboardLayoutCode(QStringLiteral("custom layout")), QStringLiteral("CU"));
+  EXPECT_EQ(keyboardLayoutCode(QStringLiteral("English (US)")), QStringLiteral("EN"));
+  EXPECT_EQ(keyboardLayoutCode(QStringLiteral("Ukrainian")), QStringLiteral("UK"));
+  EXPECT_EQ(keyboardLayoutCode(QStringLiteral("custom layout")), QStringLiteral("CU"));
 }

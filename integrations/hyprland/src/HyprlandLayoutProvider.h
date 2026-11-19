@@ -10,7 +10,7 @@
 
 #include <memory>
 
-class HyprlandLayoutProvider : public KeyboardLayoutProvider {
+class HyprlandLayoutProvider : public NamedKeyboardLayoutProvider {
   Q_OBJECT
   Q_PROPERTY(QString layoutCode READ layoutCode NOTIFY layoutCodeChanged)
   Q_PROPERTY(QString layoutName READ layoutName NOTIFY layoutNameChanged)
@@ -27,23 +27,13 @@ class HyprlandLayoutProvider : public KeyboardLayoutProvider {
 
   void start() override;
 
-  [[nodiscard]] QString layoutCode() const override { return layout_code_; }
-
-  // REQ-C-014. Full layout name as reported by Hyprland (e.g. "English (US)"), retained alongside
-  // the derived two-letter code for consumers that want to spell it out.
-  [[nodiscard]] QString layoutName() const override { return layout_name_; }
-
  private:
   void connectSocket();
   void queryCurrentLayout();
   void processEventLine(const QByteArray& line);
   void onEventSocketConnected();
   void onCommandFinished(const QByteArray& response, bool success);
-  void setLayoutName(const QString& value);
-  void setLayoutCode(const QString& value);
 
   ShellHyprlandIpcTransportPtr ipc_client_;
-  QString layout_code_;
-  QString layout_name_;
   bool started_{false};
 };

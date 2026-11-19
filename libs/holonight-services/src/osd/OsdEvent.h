@@ -37,7 +37,7 @@ struct OsdSelectionEvent {
 
  public:
   QString channel;      // "keyboard-layout"
-  QString short_label;  // "EN" — the identity for diffing; see OsdController::diffEquivalent
+  QString short_label;  // "EN"
   QString full_label;   // "English (US)" — presentation only, deliberately not diffed
 
   bool operator==(const OsdSelectionEvent&) const = default;

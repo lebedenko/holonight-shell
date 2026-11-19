@@ -115,12 +115,13 @@ Requires **hypridle ≥ 0.2.0** (or swayidle) to track idle time via `ext-idle-n
 - CMake 3.25+
 - **hypridle ≥ 0.2.0** or swayidle — recommended; shell runs without them but idle detection and Teams/Zoom "Away" status are disabled
 - Ninja
-- `wayland-client`, `wayland-protocols`
+- `wayland-client`, `wayland-protocols`, `xkbcommon`
 - `tomlplusplus`
 - `libpulse`
 - `libsecret-1` (for CalDAV password lookup from the system keyring)
 - Polkit agent development files and polkit-qt6 0.200.0+
 - Installed GTest ≥1.14 with GMock and Qt Test/QuickTest (for tests)
+- `wayland-server` and `xkeyboard-config` (for the labwc keyboard protocol test)
 - Python 3, bubblewrap, D-Bus and Sway for isolated test acceptance (no live session required)
 
 See [`docs/dev-setup.md`](docs/dev-setup.md) for the qualified Arch CI environment.
@@ -367,6 +368,15 @@ systemctl --user status "holonight-polkit-agent@${auth_session}.service"
 The Polkit template is started by the HoloNight session launcher in UWSM mode;
 it has no global `enable` step. Direct compositor sessions must start their
 session's instance from their own startup configuration.
+
+## Keyboard layout indicator
+
+The top bar and layout OSD follow switches configured in labwc, Sway, or
+Hyprland. On labwc, the indicator can first appear after a modifier change
+when multiple layouts are configured. On Sway, the shell follows the keyboard
+with the most configured layouts among keyboards reporting an active layout.
+The generic Wayland integration leaves the indicator hidden. See the
+[keyboard layout provider contract](docs/sdd/keyboard-layout-reporting/README.md).
 
 ## Releases
 

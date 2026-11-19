@@ -18,11 +18,7 @@ QString channelOf(const OsdEvent& event) {
   return std::visit([](const auto& value) { return value.channel; }, event);
 }
 
-// Deliberately narrower than the structs' own operator==, which compares every field. For a
-// selection event only short_label counts: two layout names can share one code ("English (US)" and
-// "English (UK)" both derive EN), and swapping between them is not a change worth interrupting the
-// screen for (REQ-F-011). Level events compare value and muted, and ignore channel because the
-// caller has already keyed the cache by it.
+// The caller already keys the cache by channel.
 bool diffEquivalent(const OsdEvent& lhs, const OsdEvent& rhs) {
   return std::visit(
       []<typename LhsT, typename RhsT>(const LhsT& lhs_event, const RhsT& rhs_event) -> bool {
@@ -33,7 +29,7 @@ bool diffEquivalent(const OsdEvent& lhs, const OsdEvent& rhs) {
         } else if constexpr (std::is_same_v<LhsT, OsdLevelEvent>) {
           return lhs_event.value == rhs_event.value && lhs_event.muted == rhs_event.muted;
         } else {
-          return lhs_event.short_label == rhs_event.short_label;
+          return lhs_event.short_label == rhs_event.short_label && lhs_event.full_label == rhs_event.full_label;
         }
       },
       lhs, rhs);

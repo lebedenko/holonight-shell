@@ -8,11 +8,6 @@
 class KeyboardLayoutService;
 
 // REQ-F-011. Adapts KeyboardLayoutService to the OSD's normalized selection channel.
-//
-// Available layout signals produce events, including a name-only change that
-// leaves the code untouched. Suppressing that redundant case is the controller's diff, which
-// compares only shortLabel — see DESIGN.md §4. Keeping the policy there rather than here means all
-// diffing lives in one place.
 class KeyboardLayoutChannelSource : public OsdChannelSource {
   Q_OBJECT
 

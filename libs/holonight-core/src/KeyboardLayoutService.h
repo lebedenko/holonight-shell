@@ -17,12 +17,17 @@ class KeyboardLayoutService : public QObject {
   explicit KeyboardLayoutService(std::unique_ptr<KeyboardLayoutProvider> provider, QObject* parent = nullptr);
   void start();
   [[nodiscard]] bool available() const { return !layoutCode().isEmpty(); }
-  [[nodiscard]] QString layoutCode() const { return provider_ ? provider_->layoutCode() : QString{}; }
-  [[nodiscard]] QString layoutName() const { return provider_ ? provider_->layoutName() : QString{}; }
+  [[nodiscard]] QString layoutCode() const { return layout_code_; }
+  [[nodiscard]] QString layoutName() const { return layout_name_; }
  Q_SIGNALS:
   void layoutCodeChanged();
   void layoutNameChanged();
+  void layoutChanged();
 
  private:
+  void updateLayout();
+
   std::unique_ptr<KeyboardLayoutProvider> provider_;
+  QString layout_name_;
+  QString layout_code_;
 };

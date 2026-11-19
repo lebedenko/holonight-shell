@@ -494,6 +494,11 @@ target_link_libraries(test_holonight_hyprland_qml PRIVATE holonight_compositor h
 target_compile_definitions(test_holonight_hyprland_qml PRIVATE PLUGIN_DIRECTORY="${PROJECT_BINARY_DIR}/holonight/backends")
 add_dependencies(test_holonight_hyprland_qml holonight_backend_hyprland)
 
+pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
+holonight_add_test_exe(test_holonight_labwc_layout main.cpp test_labwc_layout_provider.cpp)
+target_link_libraries(test_holonight_labwc_layout PRIVATE
+  holonight_labwc_implementation PkgConfig::WAYLAND_SERVER Qt6::Test GTest::gtest GTest::gmock)
+
 # Live protocol probe, invoked only by the isolated labwc runtime smoke task.
 add_executable(labwc_workspace_smoke labwc_workspace_smoke.cpp)
 target_link_libraries(labwc_workspace_smoke PRIVATE holonight_compositor Qt6::Gui)

@@ -446,10 +446,6 @@ TEST(KeyboardLayoutChannelSourceTest, ReportsItsChannelAndWaitsForProviderState)
   EXPECT_FALSE(source.isAvailable());
 }
 
-// A layout switch moves both properties, so KeyboardLayoutService fires both signals and this
-// unconditional adapter translates each one -- two events per switch, not one. The pair that
-// matters is the last, and the controller's shortLabel-only diff drops the other; see the
-// EmissionOrder test below for why that is safe rather than merely tolerable.
 TEST(KeyboardLayoutChannelSourceTest, LayoutChangeEmitsSelectionEventWithBothLabels) {
   auto transport = std::make_unique<FakeLayoutTransport>();
   FakeLayoutTransport* fake = transport.get();
@@ -481,51 +477,13 @@ TEST(KeyboardLayoutChannelSourceTest, SwitchingLayoutEmitsTheUpdatedPair) {
 
   fake->fireLayout("German");
 
-  ASSERT_EQ(spy.count(), 2);
-  const OsdSelectionEvent event = selectionAt(spy, 1);
+  ASSERT_EQ(spy.count(), 1);
+  const OsdSelectionEvent event = selectionAt(spy, 0);
   EXPECT_EQ(event.short_label, QStringLiteral("DE"));
   EXPECT_EQ(event.full_label, QStringLiteral("German"));
 }
 
-// The load-bearing ordering test. KeyboardLayoutService commits the name before the code, so the
-// first of the two emissions carries the NEW name beside the OLD code -- a genuinely mismatched
-// pair. That is deliberate: because its shortLabel is unchanged, the controller's shortLabel-only
-// diff discards it, and the correct pair arrives second and wins.
-//
-// Reverse the commit order in setLayoutName and this inverts: the mismatched pair would arrive
-// second carrying the new code, the controller would display it, and the OSD would read "DE /
-// English (US)". Nothing else in the system would catch that, which is why it is asserted here.
-TEST(KeyboardLayoutChannelSourceTest, EmissionOrderKeepsTheMismatchedPairDiffable) {
-  auto transport = std::make_unique<FakeLayoutTransport>();
-  FakeLayoutTransport* fake = transport.get();
-  KeyboardLayoutService service(std::make_unique<HyprlandLayoutProvider>(std::move(transport)));
-  KeyboardLayoutChannelSource source(&service);
-  service.start();
-
-  fake->fireLayout("English (US)");
-
-  QSignalSpy spy(&source, &OsdChannelSource::eventObserved);
-
-  fake->fireLayout("German");
-
-  ASSERT_EQ(spy.count(), 2);
-
-  // First: new name, old code -- diffable, therefore discarded downstream.
-  const OsdSelectionEvent transient = selectionAt(spy, 0);
-  EXPECT_EQ(transient.short_label, QStringLiteral("EN"));
-  EXPECT_EQ(transient.full_label, QStringLiteral("German"));
-
-  // Second: the coherent pair, the one the controller acts on.
-  const OsdSelectionEvent settled = selectionAt(spy, 1);
-  EXPECT_EQ(settled.short_label, QStringLiteral("DE"));
-  EXPECT_EQ(settled.full_label, QStringLiteral("German"));
-}
-
-// A name-only change (two names sharing one code) still produces an event here. That is intended:
-// this adapter is an unconditional translator and OsdController owns the diff, which compares only
-// shortLabel and will drop this one. REQ-F-011's "emits nothing" is a controller-level guarantee,
-// covered by T-008/T-009 -- asserting it here would put diff policy in two places.
-TEST(KeyboardLayoutChannelSourceTest, NameOnlyChangeStillEmitsAndLeavesTheDiffToTheController) {
+TEST(KeyboardLayoutChannelSourceTest, NameOnlyChangeEmitsBothLabels) {
   auto transport = std::make_unique<FakeLayoutTransport>();
   FakeLayoutTransport* fake = transport.get();
   KeyboardLayoutService service(std::make_unique<HyprlandLayoutProvider>(std::move(transport)));
@@ -705,7 +663,7 @@ TEST(OsdControllerTest, MuteToggleAtAnUnchangedVolumeCountsAsAChange) {
 
 // Closes the loop T-007 deliberately left open: the adapter emits on a name-only change, and this
 // is the diff that drops it. Both halves of REQ-F-011 are now pinned, each where it belongs.
-TEST(OsdControllerTest, SelectionDiffComparesShortLabelAndIgnoresFullLabel) {
+TEST(OsdControllerTest, SelectionDiffComparesBothLabels) {
   FakeClock fake_clock;
   FakeChannelSource layout(QStringLiteral("keyboard-layout"));
   OsdController controller({&layout}, [&fake_clock] { return fake_clock.now; });
@@ -714,31 +672,14 @@ TEST(OsdControllerTest, SelectionDiffComparesShortLabelAndIgnoresFullLabel) {
   QSignalSpy selection_spy(&controller, &OsdController::displaySelectionEvent);
 
   layout.emitSelection(QStringLiteral("EN"), QStringLiteral("English (US)"));  // prime
-  layout.emitSelection(QStringLiteral("EN"), QStringLiteral("English (UK)"));  // same code, no OSD
+  layout.emitSelection(QStringLiteral("EN"), QStringLiteral("English (UK)"));
   layout.emitSelection(QStringLiteral("DE"), QStringLiteral("German"));
 
-  ASSERT_EQ(selection_spy.count(), 1);
-  EXPECT_EQ(displayedSelection(selection_spy, 0).short_label, QStringLiteral("DE"));
-  EXPECT_EQ(displayedSelection(selection_spy, 0).full_label, QStringLiteral("German"));
-}
-
-// The mismatched-pair sequence T-007 proved the adapter produces, run through the real controller:
-// the transient {EN, "German"} must not reach the screen.
-TEST(OsdControllerTest, TheTransientPairFromALayoutSwitchIsDiffedAway) {
-  FakeClock fake_clock;
-  FakeChannelSource layout(QStringLiteral("keyboard-layout"));
-  OsdController controller({&layout}, [&fake_clock] { return fake_clock.now; });
-  fake_clock.advance(kPastGracePeriod);
-
-  QSignalSpy selection_spy(&controller, &OsdController::displaySelectionEvent);
-
-  layout.emitSelection(QStringLiteral("EN"), QStringLiteral("English (US)"));  // prime
-  layout.emitSelection(QStringLiteral("EN"), QStringLiteral("German"));        // name committed first
-  layout.emitSelection(QStringLiteral("DE"), QStringLiteral("German"));        // code follows
-
-  ASSERT_EQ(selection_spy.count(), 1);
-  EXPECT_EQ(displayedSelection(selection_spy, 0).short_label, QStringLiteral("DE"));
-  EXPECT_EQ(displayedSelection(selection_spy, 0).full_label, QStringLiteral("German"));
+  ASSERT_EQ(selection_spy.count(), 2);
+  EXPECT_EQ(displayedSelection(selection_spy, 0).short_label, QStringLiteral("EN"));
+  EXPECT_EQ(displayedSelection(selection_spy, 0).full_label, QStringLiteral("English (UK)"));
+  EXPECT_EQ(displayedSelection(selection_spy, 1).short_label, QStringLiteral("DE"));
+  EXPECT_EQ(displayedSelection(selection_spy, 1).full_label, QStringLiteral("German"));
 }
 
 TEST(OsdControllerTest, EachKindDispatchesToItsOwnSignal) {

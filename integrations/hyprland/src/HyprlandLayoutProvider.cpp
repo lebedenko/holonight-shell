@@ -10,7 +10,7 @@ HyprlandLayoutProvider::HyprlandLayoutProvider(QObject* parent)
                              parent) {}
 
 HyprlandLayoutProvider::HyprlandLayoutProvider(ShellHyprlandIpcTransportPtr ipc_client, QObject* parent)
-    : KeyboardLayoutProvider(parent), ipc_client_(std::move(ipc_client)) {}
+    : NamedKeyboardLayoutProvider(parent), ipc_client_(std::move(ipc_client)) {}
 
 void HyprlandLayoutProvider::start() {
   if (started_) {
@@ -58,24 +58,4 @@ void HyprlandLayoutProvider::onCommandFinished(const QByteArray& response, bool 
       setLayoutName(*layout);
     }
   }
-}
-
-void HyprlandLayoutProvider::setLayoutName(const QString& value) {
-  // Order matters: the name is committed before the code. Consumers that react to either signal by
-  // reading both properties (the OSD's keyboard-layout channel source does exactly this) would
-  // otherwise see the new code paired with the previous name, and that stale pair is the one they
-  // would keep — the corrected emission that follows carries an unchanged code and gets diffed away.
-  if (layout_name_ != value) {
-    layout_name_ = value;
-    emit layoutNameChanged();
-  }
-  setLayoutCode(shellKeyboardLayoutCode(value));
-}
-
-void HyprlandLayoutProvider::setLayoutCode(const QString& value) {
-  if (layout_code_ == value) {
-    return;
-  }
-  layout_code_ = value;
-  emit layoutCodeChanged();
 }

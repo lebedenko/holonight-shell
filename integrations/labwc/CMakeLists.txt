@@ -1,9 +1,10 @@
+pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 file(GLOB sources CONFIGURE_DEPENDS src/*.h src/*.cpp)
 # The object target is private to this integration and its tests.
 add_library(holonight_labwc_implementation OBJECT ${sources})
 set_target_properties(holonight_labwc_implementation PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(holonight_labwc_implementation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(holonight_labwc_implementation PUBLIC holonight_integration HoloNightSystem::Compositor)
+target_link_libraries(holonight_labwc_implementation PUBLIC holonight_integration HoloNightSystem::Compositor PkgConfig::WAYLAND_CLIENT PkgConfig::XKBCOMMON)
 add_library(holonight_backend_labwc MODULE Plugin.cpp)
 target_link_libraries(holonight_backend_labwc PRIVATE holonight_labwc_implementation HoloNightSystem::Compositor)
 configure_file(metadata.json.in metadata.json @ONLY)

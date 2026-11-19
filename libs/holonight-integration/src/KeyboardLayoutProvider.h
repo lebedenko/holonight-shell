@@ -2,6 +2,8 @@
 #include <QObject>
 #include <QString>
 
+QString keyboardLayoutCode(const QString& layout_name);
+
 class KeyboardLayoutProvider : public QObject {
   Q_OBJECT
  public:
@@ -12,4 +14,17 @@ class KeyboardLayoutProvider : public QObject {
  Q_SIGNALS:
   void layoutCodeChanged();
   void layoutNameChanged();
+};
+
+class NamedKeyboardLayoutProvider : public KeyboardLayoutProvider {
+ public:
+  using KeyboardLayoutProvider::KeyboardLayoutProvider;
+  [[nodiscard]] QString layoutCode() const override { return keyboardLayoutCode(layout_name_); }
+  [[nodiscard]] QString layoutName() const override { return layout_name_; }
+
+ protected:
+  void setLayoutName(const QString& name);
+
+ private:
+  QString layout_name_;
 };
