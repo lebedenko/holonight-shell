@@ -12,9 +12,9 @@
 #include "IntegrationLoader.h"
 #include "MprisDbus.h"
 #include "MprisService.h"
+#include "PackageUpdatesService.h"
 #include "PowerProfilesService.h"
 #include "ShellRuntime.h"
-#include "PackageUpdatesService.h"
 #include "StorageService.h"
 #include "SuspendInhibitorService.h"
 #include "TrayModel.h"
@@ -212,16 +212,19 @@ class FakeWeatherService : public QObject {
   Q_PROPERTY(QVariantList daily READ daily NOTIFY forecastChanged)
 
  public:
-  Q_INVOKABLE double displayTemperature(double value, const QString& = {}) const {
-    return temperature_unit_ == "°F" ? value * 1.8 + 32 : temperature_unit_ == "K" ? value + 273.15 : value;
+  Q_INVOKABLE [[nodiscard]] double displayTemperature(double value, const QString& /*unused*/ = {}) const {
+    if (temperature_unit_ == "°F") {
+      return (value * 1.8) + 32;
+    }
+    return temperature_unit_ == "K" ? value + 273.15 : value;
   }
-  Q_INVOKABLE double displayWind(double value, const QString& = {}) const {
+  Q_INVOKABLE [[nodiscard]] double displayWind(double value, const QString& /*unused*/ = {}) const {
     return wind_unit_ == "mph" ? value / 1.609344 : value;
   }
-  Q_INVOKABLE double displayPressure(double value, const QString& = {}) const {
+  Q_INVOKABLE [[nodiscard]] double displayPressure(double value, const QString& /*unused*/ = {}) const {
     return pressure_unit_ == "bar" ? value / 1000 : value;
   }
-  Q_INVOKABLE QString formatTemperature(double value, const QString& = {}) const {
+  Q_INVOKABLE [[nodiscard]] QString formatTemperature(double value, const QString& /*unused*/ = {}) const {
     return QString::number(qRound(displayTemperature(value))) + temperature_unit_;
   }
 
@@ -230,13 +233,19 @@ class FakeWeatherService : public QObject {
   [[nodiscard]] QString locationLabel() const { return location_label_; }
   [[nodiscard]] QVariant current() const { return current_; }
   [[nodiscard]] QVariantList hourly() const {
-    if (empty_forecasts_) return {};
-    if (hourly_override_.has_value()) return *hourly_override_;
+    if (empty_forecasts_) {
+      return {};
+    }
+    if (hourly_override_.has_value()) {
+      return *hourly_override_;
+    }
     QVariantList rows;
     for (int i = 0; i < 6; ++i) {
       rows.append(QVariantMap{
-          {"availableFields",
-           QStringList{"timestamp", "temperature", "conditionId", "condition", "pop", "precipitation"}},
+          {
+              "availableFields",
+              QStringList{"timestamp", "temperature", "conditionId", "condition", "pop", "precipitation"},
+          },
           {"timestamp", 1791118800 + (i * 3600)},
           {"temperature", 18 - i},
           {"conditionId", 801},
@@ -250,12 +259,16 @@ class FakeWeatherService : public QObject {
     return rows;
   }
   [[nodiscard]] QVariantList daily() const {
-    if (empty_forecasts_) return {};
+    if (empty_forecasts_) {
+      return {};
+    }
     QVariantList rows;
     for (int i = 0; i < 5; ++i) {
       rows.append(QVariantMap{
-          {"availableFields",
-           QStringList{"date", "tempMin", "tempMax", "conditionId", "condition", "pop", "moonPhase"}},
+          {
+              "availableFields",
+              QStringList{"date", "tempMin", "tempMax", "conditionId", "condition", "pop", "moonPhase"},
+          },
           {"date", 1791118800 + (i * 86400)},
           {"tempMax", 18 + i},
           {"tempMin", 7 + i},
@@ -357,9 +370,26 @@ class FakeWeatherService : public QObject {
   bool has_data_{true};
   QString location_label_{QStringLiteral("Lviv, Ukraine")};
   QVariant current_{QVariantMap{
-      {"availableFields",
-       QStringList{"temperature", "humidity", "visibility", "pressure", "uvi", "windSpeed", "windGust", "windDirection",
-                   "aqi", "timeUpdated", "feelsLike", "condition", "conditionId", "sunrise", "sunset"}},
+      {
+          "availableFields",
+          QStringList{
+              "temperature",
+              "humidity",
+              "visibility",
+              "pressure",
+              "uvi",
+              "windSpeed",
+              "windGust",
+              "windDirection",
+              "aqi",
+              "timeUpdated",
+              "feelsLike",
+              "condition",
+              "conditionId",
+              "sunrise",
+              "sunset",
+          },
+      },
       {QStringLiteral("temperature"), 18.0},
       {QStringLiteral("humidity"), 73},
       {QStringLiteral("visibility"), 10.0},
@@ -1275,64 +1305,87 @@ class TestBluetoothBackend : public HoloNight::System::BluetoothBackend {
  public:
   void start() override {}
   void stop() override {}
-  void execute(const QString& id, HoloNight::System::BluetoothOperation operation, const QString& target,
-               const QVariant&) override {
-    last_ = {id, target, operation, {}, {}};
+  void execute(const QString& requestId, HoloNight::System::BluetoothOperation operation, const QString& target,
+               const QVariant& /*value*/) override {
+    last_ = {.requestId = requestId, .targetId = target, .operation = operation, .errorName = {}, .errorMessage = {}};
   }
-  void respond(const QString& id, bool, const QString&) override { emit agentCanceled(id); }
+  void respond(const QString& requestId, bool /*accept*/, const QString& /*input*/) override {
+    emit agentCanceled(requestId);
+  }
   void requestDefaultAgent() override {}
   Q_INVOKABLE void seed() {
     using namespace HoloNight::System;
-    emit snapshotChanged({{"adapter", "AA", "Computer", true}, {"other", "BB", "Other"}},
-                         {{.id = "headphones",
-                           .adapterId = "adapter",
-                           .alias = "Headphones",
-                           .paired = true,
-                           .connected = true,
-                           .battery = 72},
-                          {.id = "keyboard", .adapterId = "adapter", .alias = "Keyboard", .paired = true},
-                          {.id = "phone", .adapterId = "adapter", .alias = "Phone", .rssi = -50}},
-                         true);
+    emit snapshotChanged(
+        {
+            {.id = "adapter", .address = "AA", .alias = "Computer", .powered = true},
+            {.id = "other", .address = "BB", .alias = "Other"},
+        },
+        {
+            {
+                .id = "headphones",
+                .adapterId = "adapter",
+                .alias = "Headphones",
+                .paired = true,
+                .connected = true,
+                .battery = 72,
+            },
+            {.id = "keyboard", .adapterId = "adapter", .alias = "Keyboard", .paired = true},
+            {.id = "phone", .adapterId = "adapter", .alias = "Phone", .rssi = -50},
+        },
+        true);
   }
   Q_INVOKABLE void preview() {
     using namespace HoloNight::System;
     emit snapshotChanged(
-        {{"adapter", "AA", "Computer", true}},
-        {{.id = "headphones",
-          .adapterId = "adapter",
-          .alias = "Sony WH-1000XM5",
-          .icon = "audio-headphones",
-          .paired = true,
-          .connected = true,
-          .battery = 72},
-         {.id = "keyboard",
-          .adapterId = "adapter",
-          .alias = "Keychron K8 Pro",
-          .icon = "input-keyboard",
-          .paired = true,
-          .connected = true,
-          .battery = 81},
-         {.id = "mouse", .adapterId = "adapter", .alias = "MX Master 3S", .icon = "input-mouse", .paired = true},
-         {.id = "gamepad", .adapterId = "adapter", .alias = "8BitDo Pro 2", .icon = "input-gaming", .paired = true},
-         {.id = "buds", .adapterId = "adapter", .alias = "Pixel Buds", .icon = "audio-headphones", .rssi = -61},
-         {.id = "phone", .adapterId = "adapter", .alias = "Andrii’s Phone", .icon = "phone", .rssi = -67}},
+        {{.id = "adapter", .address = "AA", .alias = "Computer", .powered = true}},
+        {
+            {
+                .id = "headphones",
+                .adapterId = "adapter",
+                .alias = "Sony WH-1000XM5",
+                .icon = "audio-headphones",
+                .paired = true,
+                .connected = true,
+                .battery = 72,
+            },
+            {
+                .id = "keyboard",
+                .adapterId = "adapter",
+                .alias = "Keychron K8 Pro",
+                .icon = "input-keyboard",
+                .paired = true,
+                .connected = true,
+                .battery = 81,
+            },
+            {.id = "mouse", .adapterId = "adapter", .alias = "MX Master 3S", .icon = "input-mouse", .paired = true},
+            {.id = "gamepad", .adapterId = "adapter", .alias = "8BitDo Pro 2", .icon = "input-gaming", .paired = true},
+            {.id = "buds", .adapterId = "adapter", .alias = "Pixel Buds", .icon = "audio-headphones", .rssi = -61},
+            {.id = "phone", .adapterId = "adapter", .alias = "Andrii’s Phone", .icon = "phone", .rssi = -67},
+        },
         true);
   }
   Q_INVOKABLE void discovery(int count, int rssi = -50) {
     using namespace HoloNight::System;
-    QList<BluetoothDevice> devices{{.id = "headphones",
-                                    .adapterId = "adapter",
-                                    .alias = "Headphones",
-                                    .paired = true,
-                                    .connected = true,
-                                    .battery = 72},
-                                   {.id = "keyboard", .adapterId = "adapter", .alias = "Keyboard", .paired = true}};
-    for (int index = 0; index < count; ++index)
-      devices.append({.id = QString::number(index),
-                      .adapterId = "adapter",
-                      .alias = QStringLiteral("Device %1").arg(100 - index),
-                      .rssi = rssi - index});
-    emit snapshotChanged({{"adapter", "AA", "Computer", true}}, devices, true);
+    QList<BluetoothDevice> devices{
+        {
+            .id = "headphones",
+            .adapterId = "adapter",
+            .alias = "Headphones",
+            .paired = true,
+            .connected = true,
+            .battery = 72,
+        },
+        {.id = "keyboard", .adapterId = "adapter", .alias = "Keyboard", .paired = true},
+    };
+    for (int index = 0; index < count; ++index) {
+      devices.append({
+          .id = QString::number(index),
+          .adapterId = "adapter",
+          .alias = QStringLiteral("Device %1").arg(100 - index),
+          .rssi = rssi - index,
+      });
+    }
+    emit snapshotChanged({{.id = "adapter", .address = "AA", .alias = "Computer", .powered = true}}, devices, true);
   }
   Q_INVOKABLE void manyDevices() { discovery(9); }
   Q_INVOKABLE void clear() { emit snapshotChanged({}, {}, false); }
@@ -1345,8 +1398,14 @@ class TestBluetoothBackend : public HoloNight::System::BluetoothBackend {
     emit operationFinished(last_);
   }
   Q_INVOKABLE void pairing() {
-    emit agentRequested(
-        {"interaction", "phone", HoloNight::System::BluetoothInteraction::Confirmation, "000042", {}, 0});
+    emit agentRequested({
+        .requestId = "interaction",
+        .deviceId = "phone",
+        .interaction = HoloNight::System::BluetoothInteraction::Confirmation,
+        .code = "000042",
+        .serviceUuid = {},
+        .entered = 0,
+    });
   }
 
  private:
@@ -1395,15 +1454,15 @@ class PopupTestSeed : public QObject {
     emit storage_.snapshotChanged(count > 0 ? QList{drive} : QList<HoloNight::System::StorageDrive>{}, volumes, true);
   }
   Q_INVOKABLE void clearPlaybackStreams() { audio_.playbackStreams()->clear(); }
-  Q_INVOKABLE void addPlaybackStream(int id, const QString& application, int volume = 50) {
+  Q_INVOKABLE void addPlaybackStream(int streamId, const QString& application, int volume = 50) {
     AudioStream stream;
-    stream.id = static_cast<uint32_t>(id);
+    stream.id = static_cast<uint32_t>(streamId);
     stream.application = application;
     stream.name = QStringLiteral("Media title");
     stream.volume = static_cast<uint8_t>(volume);
     audio_.onStreamAdded(stream);
   }
-  Q_INVOKABLE void removePlaybackStream(int id) { audio_.onStreamRemoved(static_cast<uint32_t>(id)); }
+  Q_INVOKABLE void removePlaybackStream(int streamId) { audio_.onStreamRemoved(static_cast<uint32_t>(streamId)); }
 
   Q_INVOKABLE void setAudioDeviceCount(int count, bool input = false) {
     auto* model = input ? audio_.inputs() : audio_.outputs();

@@ -25,6 +25,12 @@
 using namespace Holonight::Wayland;
 
 namespace {
+[[nodiscard]] QString diagnosticIdentity(const void* pointer) {
+  // Opaque trace identity only; no pointer aliasing or dereference uses the integer.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return QString::number(reinterpret_cast<quintptr>(pointer), 16);
+}
+
 bool popupTraceEnabled() {
   static const bool enabled = qEnvironmentVariable("HOLONIGHT_STATUS_POPUP_TRACE") == "1";
   return enabled;
@@ -48,19 +54,21 @@ void tracePopup(const char* event, QQuickView* view, quint64 frame = 0, qint64 e
   if (!output.isOpen()) {
     return;
   }
-  QJsonObject record{{"event", event},
-                     {"utc_ms", QDateTime::currentMSecsSinceEpoch()},
-                     {"frame", static_cast<qint64>(frame)},
-                     {"emitted_utc_ms", emitted_ms},
-                     {"snapshot_phase", emitted_ms == 0 ? "event" : "swap-delivery"},
-                     {"actual_width", view->width()},
-                     {"actual_height", view->height()},
-                     {"surface_x", view->x()},
-                     {"surface_y", view->y()},
-                     {"scale", view->devicePixelRatio()},
-                     {"surface_instance", QString::number(reinterpret_cast<quintptr>(view), 16)},
-                     {"pointer_x", QCursor::pos().x()},
-                     {"pointer_y", QCursor::pos().y()}};
+  QJsonObject record{
+      {"event", event},
+      {"utc_ms", QDateTime::currentMSecsSinceEpoch()},
+      {"frame", static_cast<qint64>(frame)},
+      {"emitted_utc_ms", emitted_ms},
+      {"snapshot_phase", emitted_ms == 0 ? "event" : "swap-delivery"},
+      {"actual_width", view->width()},
+      {"actual_height", view->height()},
+      {"surface_x", view->x()},
+      {"surface_y", view->y()},
+      {"scale", view->devicePixelRatio()},
+      {"surface_instance", diagnosticIdentity(view)},
+      {"pointer_x", QCursor::pos().x()},
+      {"pointer_y", QCursor::pos().y()},
+  };
   auto* root = qobject_cast<QQuickItem*>(view->rootObject());
   if (root != nullptr) {
     record.insert("root_width", root->width());
@@ -81,15 +89,17 @@ void tracePopup(const char* event, QQuickView* view, quint64 frame = 0, qint64 e
           name == "section-Paired" || name == "section-Available" || name == "devices-Connected" ||
           name == "devices-Paired" || name == "devices-Available") {
         const QPointF origin = item->mapToItem(root, QPointF());
-        QJsonObject bounds{{"role", name},
-                           {"instance", QString::number(reinterpret_cast<quintptr>(item), 16)},
-                           {"parent_instance", QString::number(reinterpret_cast<quintptr>(item->parentItem()), 16)},
-                           {"x", origin.x()},
-                           {"y", origin.y()},
-                           {"width", item->width()},
-                           {"height", item->height()},
-                           {"implicit_height", item->implicitHeight()},
-                           {"visible", item->isVisible()}};
+        QJsonObject bounds{
+            {"role", name},
+            {"instance", diagnosticIdentity(item)},
+            {"parent_instance", diagnosticIdentity(item->parentItem())},
+            {"x", origin.x()},
+            {"y", origin.y()},
+            {"width", item->width()},
+            {"height", item->height()},
+            {"implicit_height", item->implicitHeight()},
+            {"visible", item->isVisible()},
+        };
         for (const char* property :
              {"contentY", "contentHeight", "pinned", "outputExpanded", "inputExpanded", "expanded"}) {
           const QVariant value = item->property(property);
@@ -191,9 +201,12 @@ PairedLayerSurfaceSpec StatusPopupSurface::surfaceSpec(QScreen* screen, const QS
               // Clicks pass through until QML publishes the panel bounds (onPairOpened).
               .input_region_policy = InputRegionPolicy::Empty,
               .qml_url = QUrl(QStringLiteral("qrc:/HolonightShell/Popups/Status/StatusPopup.qml")),
-              .initial_properties = {{QStringLiteral("popupId"), popup_id},
-                                     {QStringLiteral("maximumSurfaceHeight"), placement.surface_size.height()},
-                                     {QStringLiteral("anchorCenter"), placement.anchor_center}},
+              .initial_properties =
+                  {
+                      {QStringLiteral("popupId"), popup_id},
+                      {QStringLiteral("maximumSurfaceHeight"), placement.surface_size.height()},
+                      {QStringLiteral("anchorCenter"), placement.anchor_center},
+                  },
               .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
               .color = Qt::transparent,
               .before_load =

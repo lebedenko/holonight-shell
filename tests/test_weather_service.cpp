@@ -3,6 +3,7 @@
 #include "WeatherProvider.h"
 #include "WeatherService.h"
 
+#include <QByteArrayView>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -376,13 +377,15 @@ class WeatherServiceTest : public ::testing::Test {
     current_obj["updated"] = "2026-06-19T16:00:00Z";
 
     QJsonObject root;
-    const QJsonObject identity{{"provider", "openweathermap"},
-                               {"source", "manual"},
-                               {"city", ""},
-                               {"country", ""},
-                               {"lang", "en"},
-                               {"latitude", 45.0},
-                               {"longitude", -75.0}};
+    const QJsonObject identity{
+        {"provider", "openweathermap"},
+        {"source", "manual"},
+        {"city", ""},
+        {"country", ""},
+        {"lang", "en"},
+        {"latitude", 45.0},
+        {"longitude", -75.0},
+    };
     root["version"] = 4;
     root["identity"] = QString::fromLatin1(
         QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256)
@@ -745,7 +748,7 @@ TEST_F(WeatherServiceTest, ExplicitAutomaticModeIgnoresInactiveCoordinatesAndLab
   service.start();
   EXPECT_EQ(fake->fetch_weather_calls, 0);
   EXPECT_EQ(fake->fetch_geo_calls, 1);
-  fake->triggerGeoFetched(50, 30, {"Kyiv", "Ukraine"});
+  fake->triggerGeoFetched(50, 30, {.city = "Kyiv", .country = "Ukraine"});
   EXPECT_EQ(fake->last_lat, 50);
   EXPECT_EQ(fake->last_lon, 30);
   EXPECT_EQ(service.locationLabel(), "Kyiv, Ukraine");
@@ -877,26 +880,32 @@ class FixtureReply : public QNetworkReply {
     setUrl(request.url());
     open(QIODevice::ReadOnly);
   }
-  void abort() override { aborted = true; }
+  void abort() override { aborted_ = true; }
   void complete(const QByteArray& bytes, bool fail = false) {
     bytes_ = bytes;
-    if (fail) setError(QNetworkReply::ConnectionRefusedError, "fixture failure");
+    if (fail) {
+      setError(QNetworkReply::ConnectionRefusedError, "fixture failure");
+    }
     setFinished(true);
     emit readyRead();
     emit finished();
   }
-  bool aborted{false};
+  [[nodiscard]] bool aborted() const { return aborted_; }
 
  protected:
   qint64 readData(char* data, qint64 size) override {
     const auto count = std::min<qint64>(size, bytes_.size() - offset_);
-    if (count <= 0) return -1;
-    memcpy(data, bytes_.constData() + offset_, count);
+    if (count <= 0) {
+      return -1;
+    }
+    const auto chunk = QByteArrayView(bytes_).sliced(offset_, count);
+    memcpy(data, chunk.data(), static_cast<size_t>(count));
     offset_ += count;
     return count;
   }
 
  private:
+  bool aborted_ = false;
   QByteArray bytes_;
   qint64 offset_{0};
 };
@@ -905,7 +914,7 @@ class FixtureNetwork : public QNetworkAccessManager {
   QList<FixtureReply*> requests;
 
  protected:
-  QNetworkReply* createRequest(Operation, const QNetworkRequest& request, QIODevice*) override {
+  QNetworkReply* createRequest(Operation /*op*/, const QNetworkRequest& request, QIODevice* /*outgoingData*/) override {
     auto* reply = new FixtureReply(request, this);
     requests.append(reply);
     return reply;
@@ -926,7 +935,7 @@ TEST(WeatherProviderNetwork, DispatchesProvidersWithCanonicalUnitsAndCancelsObso
   provider.setProvider("open-meteo");
   provider.fetchWeather(10, 20, "", "metric", "en");
   ASSERT_EQ(network.requests.size(), 3);
-  EXPECT_TRUE(obsolete->aborted);
+  EXPECT_TRUE(obsolete->aborted());
   EXPECT_EQ(network.requests[2]->url().host(), "api.open-meteo.com");
   EXPECT_FALSE(QUrlQuery(network.requests[2]->url()).hasQueryItem("appid"));
   network.requests[2]->complete(R"({"current":{"temperature_2m":12,"time":3600},"hourly":{},"daily":{}})");
@@ -984,12 +993,12 @@ TEST_F(WeatherServiceTest, ManualCityResolvesWithoutAnIpKeyAndResumesAfterIdle) 
   writeTempConfig(config_path, base + "city='Kyiv'\ncountry='Ukraine'\nlang='de'\n");
   ASSERT_TRUE(QTest::qWaitFor([&] { return config.weather().city == "Kyiv"; }));
   EXPECT_EQ(fake->geocode_city_calls, 1);
-  fake->triggerGeoFetched(49, 24, {"Lviv", "Ukraine"});
+  fake->triggerGeoFetched(49, 24, {.city = "Lviv", .country = "Ukraine"});
   EXPECT_FALSE(isLocationResolved(service));
   service.onIdleChanged(false);
   EXPECT_EQ(fake->last_city, "Kyiv, Ukraine");
   EXPECT_EQ(fake->last_lang, "de");
-  fake->triggerGeoFetched(50, 30, {"Kyiv", "Ukraine"});
+  fake->triggerGeoFetched(50, 30, {.city = "Kyiv", .country = "Ukraine"});
   EXPECT_EQ(fake->fetch_weather_calls, 1);
   EXPECT_EQ(fake->last_lat, 50);
 }
@@ -1094,7 +1103,8 @@ TEST(WeatherProviderParsing, PreservesNativeCodesAndDaylightAvailability) {
   }
   for (const auto& icon : {QString("01d"), QString("01n"), QString("")}) {
     const auto current = WeatherProvider::parseCurrentJson(QJsonObject{
-        {"weather", QJsonArray{QJsonObject{{"id", 800}, {"icon", icon}, {"description", "live description"}}}}});
+        {"weather", QJsonArray{QJsonObject{{"id", 800}, {"icon", icon}, {"description", "live description"}}}},
+    });
     EXPECT_EQ(current.provider, "openweather");
     EXPECT_EQ(current.condition, "live description");
     EXPECT_EQ(current.available_fields.contains("isDay"), !icon.isEmpty());
@@ -1103,18 +1113,21 @@ TEST(WeatherProviderParsing, PreservesNativeCodesAndDaylightAvailability) {
 }
 
 TEST(WeatherProviderParsing, KeepsOpenMeteoDescriptionsSpecificToItsNativeCodes) {
-  const QList<QPair<int, QString>> cases{{0, "Clear sky"},
-                                         {1, "Mainly clear"},
-                                         {2, "Partly cloudy"},
-                                         {3, "Overcast"},
-                                         {56, "Light freezing drizzle"},
-                                         {63, "Moderate rain"},
-                                         {96, "Thunderstorm with slight hail"}};
+  const QList<QPair<int, QString>> cases{
+      {0, "Clear sky"},
+      {1, "Mainly clear"},
+      {2, "Partly cloudy"},
+      {3, "Overcast"},
+      {56, "Light freezing drizzle"},
+      {63, "Moderate rain"},
+      {96, "Thunderstorm with slight hail"},
+  };
   for (const auto& [code, label] : cases) {
-    const auto data = WeatherProvider::parseOpenMeteo(
-        QJsonObject{{"current", QJsonObject{{"time", 0}, {"weather_code", code}}},
-                    {"hourly", QJsonObject{{"time", QJsonArray{0}}, {"weather_code", QJsonArray{code}}}},
-                    {"daily", QJsonObject{{"time", QJsonArray{0}}, {"weather_code", QJsonArray{code}}}}});
+    const auto data = WeatherProvider::parseOpenMeteo(QJsonObject{
+        {"current", QJsonObject{{"time", 0}, {"weather_code", code}}},
+        {"hourly", QJsonObject{{"time", QJsonArray{0}}, {"weather_code", QJsonArray{code}}}},
+        {"daily", QJsonObject{{"time", QJsonArray{0}}, {"weather_code", QJsonArray{code}}}},
+    });
     EXPECT_EQ(data.current.condition, label);
     ASSERT_EQ(data.hourly.size(), 1);
     ASSERT_EQ(data.daily.size(), 1);

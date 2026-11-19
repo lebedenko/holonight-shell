@@ -9,7 +9,7 @@ class ShellRuntime : public QObject {
  public:
   explicit ShellRuntime(QObject* parent = nullptr)
       : QObject(parent), troubleshoot_enabled_(qgetenv("HOLONIGHT_TROUBLESHOOT") == "true") {}
-  bool troubleshootEnabled() const { return troubleshoot_enabled_; }
+  [[nodiscard]] bool troubleshootEnabled() const { return troubleshoot_enabled_; }
 
  private:
   const bool troubleshoot_enabled_;

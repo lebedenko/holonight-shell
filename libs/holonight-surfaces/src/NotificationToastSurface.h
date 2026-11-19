@@ -41,6 +41,7 @@ class NotificationToastSurface : public TransientSurfaceHost {
   void updateSurfaceSize();
 
  private:
+  void clearToastSurface();
   bool createSurface(const QString& screen_name);
   void onSurfaceConfigured() override;
   void onSurfaceTerminated() override;

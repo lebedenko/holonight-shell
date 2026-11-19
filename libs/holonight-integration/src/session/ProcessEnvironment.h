@@ -8,6 +8,8 @@
 // (SystemProcessEnvironment) reads /proc and consults QStandardPaths.
 class ProcessEnvironment {
  public:
+  // Keep the existing enum representation stable for consumers.
+  // NOLINTNEXTLINE(performance-enum-size)
   enum class ManagedSession { Managed, Unmanaged, Unverifiable };
   [[nodiscard]] virtual ManagedSession managedSession() const { return ManagedSession::Unverifiable; }
 

@@ -35,8 +35,8 @@
 #include "NotificationService.h"
 #include "OsdController.h"
 #include "OsdSurface.h"
-#include "PortalService.h"
 #include "PackageUpdatesService.h"
+#include "PortalService.h"
 #include "StorageService.h"
 #include "WindowPresentation.h"
 #include "WindowSurface.h"
@@ -342,14 +342,18 @@ void ShellApplication::startServices() {
   connect(status_popup_surface_, &StatusPopupSurface::activePopupChanged, this, updateBluetooth);
   connect(bluetooth_, &BluetoothService::pairingRequested, this, [this] {
     if (status_popup_surface_->isPopupVisible() &&
-        status_popup_surface_->activePopupId() == QStringLiteral("bluetooth"))
+        status_popup_surface_->activePopupId() == QStringLiteral("bluetooth")) {
       return;
+    }
     const auto monitor = resolveOsdMonitor();
     QScreen* screen = QGuiApplication::primaryScreen();
-    for (auto* candidate : QGuiApplication::screens())
-      if (candidate->name() == monitor) screen = candidate;
+    for (auto* candidate : QGuiApplication::screens()) {
+      if (candidate->name() == monitor) {
+        screen = candidate;
+      }
+    }
     const auto geometry = screen ? screen->geometry() : QRect(0, 0, 800, 600);
-    const auto anchor = bluetooth_->anchor(monitor).value_or(QPair<int, int>{geometry.x() + geometry.width() / 2, 1});
+    const auto anchor = bluetooth_->anchor(monitor).value_or(QPair<int, int>{geometry.x() + (geometry.width() / 2), 1});
     status_popup_surface_->show(QStringLiteral("bluetooth"), monitor, anchor.first, anchor.second);
   });
   // Brightness suppression is wired in startLayerSurfaces() instead because SidebarManager does

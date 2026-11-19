@@ -25,7 +25,7 @@ class AudioService final : public HoloNight::System::AudioController {
       : AudioController(parent), applications_(new AudioApplicationModel(this)) {}
   explicit AudioService(SkipInitTag tag, QObject* parent = nullptr)
       : AudioController(tag, parent), applications_(new AudioApplicationModel(this)) {}
-  AudioApplicationModel* playbackApplications() const { return applications_; }
+  [[nodiscard]] AudioApplicationModel* playbackApplications() const { return applications_; }
 
  private:
   AudioApplicationModel* applications_;

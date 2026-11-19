@@ -20,6 +20,11 @@
 #include <algorithm>
 
 namespace {
+[[nodiscard]] QString diagnosticIdentity(const void* pointer) {
+  // Opaque trace identity only; no pointer aliasing or dereference uses the integer.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return QString::number(reinterpret_cast<quintptr>(pointer), 16);
+}
 
 #ifdef HOLONIGHT_COMPILED_ACCEPTANCE
 // Icon lookup is an external desktop boundary; geometry tests need deterministic images.
@@ -44,7 +49,7 @@ class TestIconProvider : public QQuickImageProvider {
 #ifndef HOLONIGHT_COMPILED_ACCEPTANCE
 class ShellSourceInterceptor : public QQmlAbstractUrlInterceptor {
  public:
-  QUrl intercept(const QUrl& url, DataType) override {
+  QUrl intercept(const QUrl& url, DataType /*type*/) override {
     const QString presentation_prefix = QStringLiteral("qrc:/HolonightShell/Presentation/");
     if (url.toString().startsWith(presentation_prefix) && url.path().endsWith(".qml")) {
       return QUrl::fromLocalFile(QStringLiteral(TEST_SOURCE_DIR) + "/qml/Presentation/" +
@@ -119,16 +124,23 @@ class Setup : public QObject {
   Q_INVOKABLE bool beginPopupFrames(QQuickItem* root) {
     disconnect(popup_frames_connection_);
     popup_frames_.clear();
-    if (qEnvironmentVariable("QSG_RENDER_LOOP") != "basic" || !root || !root->window()) {
+    if (qEnvironmentVariable("QSG_RENDER_LOOP") != "basic" || root == nullptr || root->window() == nullptr) {
       return false;
     }
     popup_frames_connection_ = connect(
         root->window(), &QQuickWindow::beforeSynchronizing, root,
         [this, root] {
           Q_ASSERT(QThread::currentThread() == thread());
-          QVariantMap frame{{"allocation", QVariantMap{{"width", root->width()},
-                                                       {"height", root->height()},
-                                                       {"requestedHeight", root->implicitHeight()}}}};
+          QVariantMap frame{
+              {
+                  "allocation",
+                  QVariantMap{
+                      {"width", root->width()},
+                      {"height", root->height()},
+                      {"requestedHeight", root->implicitHeight()},
+                  },
+              },
+          };
           auto items = root->findChildren<QQuickItem*>();
           items.prepend(root);
           for (auto* item : items) {
@@ -140,15 +152,18 @@ class Setup : public QObject {
                 name == "statusPopupFrame") {
               const auto position = item->mapToItem(root, QPointF{});
               const auto key = name + (name == "audioCurrentDeviceRow" ? item->parentItem()->objectName() : QString{});
-              frame.insert(
-                  key, QVariantMap{{"y", position.y()},
-                                   {"height", item->height()},
-                                   {"width", item->width()},
-                                   {"x", position.x()},
-                                   {"contentY", item->property("contentY")},
-                                   {"expanded", item->property("expanded")},
-                                   {"instance", QString::number(reinterpret_cast<quintptr>(item), 16)},
-                                   {"parent", QString::number(reinterpret_cast<quintptr>(item->parentItem()), 16)}});
+              frame.insert(key, QVariantMap{
+                                    {"y", position.y()},
+                                    {"height", item->height()},
+                                    {"width", item->width()},
+                                    {"x", position.x()},
+                                    {"contentY", item->property("contentY")},
+                                    {"expanded", item->property("expanded")},
+                                    {"instance", diagnosticIdentity(item)},
+                                    // opaque diagnostic identity only.
+                                    {"parent", diagnosticIdentity(item->parentItem())},
+                                    // opaque diagnostic identity only.
+                                });
             }
           }
           popup_frames_.append(frame);

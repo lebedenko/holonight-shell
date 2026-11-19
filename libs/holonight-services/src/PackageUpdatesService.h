@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QVariantMap>
+
+#include <array>
 class ApplicationLaunchService;
 class PackageUpdatesService : public QObject {
   Q_OBJECT
@@ -24,7 +26,7 @@ class PackageUpdatesService : public QObject {
   Q_PROPERTY(QString launchError READ launchError NOTIFY changed)
  public:
   explicit PackageUpdatesService(QObject* parent = nullptr);
-  PackageUpdatesService(const QDBusConnection& bus, QObject* parent);
+  PackageUpdatesService(QDBusConnection bus, QObject* parent);
   void start();
   void setApplicationLaunchService(ApplicationLaunchService* service) { launcher_ = service; }
   Q_INVOKABLE void openPackages();
@@ -45,16 +47,18 @@ class PackageUpdatesService : public QObject {
  signals:
   void changed();
  private slots:
-  void ownerChanged(const QString&, const QString&, const QString& owner);
-  void propertiesChanged(const QString& interface, const QVariantMap&, const QStringList&);
+  void ownerChanged(const QString& /*name*/, const QString& /*oldOwner*/, const QString& owner);
+  void propertiesChanged(const QString& interface, const QVariantMap& /*changed*/, const QStringList& /*invalidated*/);
 
  private:
   void setOwner(const QString& owner);
+  void updateCheckMetadata(bool failed, const QVariantMap& values);
+  void updateSnapshot(bool failed, const QString& error, const QVariantMap& values);
   void fetch(bool check);
   QDBusConnection bus_;
   QString owner_;
   quint64 generation_ = 0;
-  quint64 requests_[2] = {};
+  std::array<quint64, 2> requests_{};
   bool started_ = false;
   bool has_results_ = false;
   bool launch_pending_ = false;

@@ -84,7 +84,9 @@ std::optional<QJsonObject> parseReplyBody(QNetworkReply* reply, QString& error_o
 bool validNumber(const QJsonValue& value) { return value.isDouble() && std::isfinite(value.toDouble()); }
 
 bool validTimestamp(const QJsonValue& value) {
-  if (!validNumber(value)) return false;
+  if (!validNumber(value)) {
+    return false;
+  }
   const double seconds = value.toDouble();
   // Bound the conversion to the calendar range supported by QDateTime.
   return std::trunc(seconds) == seconds && seconds >= -62135596800.0 && seconds <= 253402300799.0;
@@ -98,7 +100,9 @@ void markFields(QStringList& fields, const QJsonObject& object,
         qstrcmp(target, "condition") == 0 || qstrcmp(target, "iconCode") == 0 || qstrcmp(target, "summary") == 0;
     const bool timestamp = qstrcmp(source, "dt") == 0 || qstrcmp(source, "time") == 0 ||
                            qstrcmp(source, "sunrise") == 0 || qstrcmp(source, "sunset") == 0;
-    if (timestamp && !validTimestamp(value)) continue;
+    if (timestamp && !validTimestamp(value)) {
+      continue;
+    }
     if ((text && value.isString() && !value.toString().isEmpty()) || (!text && validNumber(value))) {
       fields.append(QLatin1String(target));
     }
@@ -410,20 +414,22 @@ CurrentWeather WeatherProvider::parseCurrentJson(const QJsonObject& root) {
   const QJsonObject& obj = root;
 
   markFields(out.available_fields, obj,
-             {{"temp", "temperature"},
-              {"feels_like", "feelsLike"},
-              {"humidity", "humidity"},
-              {"pressure", "pressure"},
-              {"uvi", "uvi"},
-              {"dew_point", "dewPoint"},
-              {"clouds", "clouds"},
-              {"wind_speed", "windSpeed"},
-              {"wind_deg", "windDirection"},
-              {"wind_gust", "windGust"},
-              {"visibility", "visibility"},
-              {"sunrise", "sunrise"},
-              {"sunset", "sunset"},
-              {"dt", "timeUpdated"}});
+             {
+                 {"temp", "temperature"},
+                 {"feels_like", "feelsLike"},
+                 {"humidity", "humidity"},
+                 {"pressure", "pressure"},
+                 {"uvi", "uvi"},
+                 {"dew_point", "dewPoint"},
+                 {"clouds", "clouds"},
+                 {"wind_speed", "windSpeed"},
+                 {"wind_deg", "windDirection"},
+                 {"wind_gust", "windGust"},
+                 {"visibility", "visibility"},
+                 {"sunrise", "sunrise"},
+                 {"sunset", "sunset"},
+                 {"dt", "timeUpdated"},
+             });
   out.temperature = obj.value(QStringLiteral("temp")).toDouble(0.0);
   out.feels_like = obj.value(QStringLiteral("feels_like")).toDouble(0.0);
   out.humidity = clampPercentage(obj.value(QStringLiteral("humidity")).toInt(0));
@@ -469,18 +475,26 @@ QList<HourlyEntry> WeatherProvider::parseHourlyJson(const QJsonArray& arr) {
   out.reserve(arr.size());
   for (const auto& value : arr) {
     const QJsonObject entry = value.toObject();
-    if (!validTimestamp(entry.value("dt"))) continue;
+    if (!validTimestamp(entry.value("dt"))) {
+      continue;
+    }
     HourlyEntry hourly;
     hourly.provider = "openweather";
     markFields(hourly.available_fields, entry,
                {{"dt", "timestamp"}, {"temp", "temperature"}, {"pop", "pop"}, {"uvi", "uvi"}, {"clouds", "clouds"}});
     bool valid_precipitation = true;
     for (const auto* key : {"rain", "snow"}) {
-      if (!entry.contains(key)) continue;
+      if (!entry.contains(key)) {
+        continue;
+      }
       const auto amount = entry.value(key).toObject();
-      if (!validNumber(amount.value("1h")) && !validNumber(amount.value("3h"))) valid_precipitation = false;
+      if (!validNumber(amount.value("1h")) && !validNumber(amount.value("3h"))) {
+        valid_precipitation = false;
+      }
     }
-    if (valid_precipitation) hourly.available_fields.append("precipitation");
+    if (valid_precipitation) {
+      hourly.available_fields.append("precipitation");
+    }
     hourly.timestamp = static_cast<qint64>(entry.value(QStringLiteral("dt")).toDouble(0.0));
     hourly.temperature = entry.value(QStringLiteral("temp")).toDouble(0.0);
     hourly.precipitation = precipFromEntry(entry);
@@ -511,17 +525,21 @@ QList<DailyEntry> WeatherProvider::parseDailyJson(const QJsonArray& arr) {
   out.reserve(arr.size());
   for (const auto& value : arr) {
     const QJsonObject entry = value.toObject();
-    if (!validTimestamp(entry.value("dt"))) continue;
+    if (!validTimestamp(entry.value("dt"))) {
+      continue;
+    }
     DailyEntry daily;
     daily.provider = "openweather";
     markFields(daily.available_fields, entry,
-               {{"dt", "date"},
-                {"sunrise", "sunrise"},
-                {"sunset", "sunset"},
-                {"pop", "pop"},
-                {"uvi", "uvi"},
-                {"moon_phase", "moonPhase"},
-                {"summary", "summary"}});
+               {
+                   {"dt", "date"},
+                   {"sunrise", "sunrise"},
+                   {"sunset", "sunset"},
+                   {"pop", "pop"},
+                   {"uvi", "uvi"},
+                   {"moon_phase", "moonPhase"},
+                   {"summary", "summary"},
+               });
     daily.date = static_cast<qint64>(entry.value(QStringLiteral("dt")).toDouble(0.0));
     daily.sunrise = static_cast<qint64>(entry.value(QStringLiteral("sunrise")).toDouble(0.0));
     daily.sunset = static_cast<qint64>(entry.value(QStringLiteral("sunset")).toDouble(0.0));
@@ -597,61 +615,39 @@ void WeatherProvider::geocodeCity(const QString& city, const QString& language) 
   });
 }
 
-WeatherCache WeatherProvider::parseOpenMeteo(const QJsonObject& root) {
-  WeatherCache data;
+namespace {
+double forecastValue(const QJsonObject& object, const char* key, qsizetype index) {
+  const auto values = object.value(QLatin1String(key)).toArray();
+  return index < values.size() ? values[index].toDouble() : 0.0;
+}
+void markForecastFields(QStringList& fields, const QJsonObject& object, qsizetype index,
+                        std::initializer_list<std::pair<const char*, const char*>> mapping) {
+  for (const auto& [source, target] : mapping) {
+    const auto values = object.value(QLatin1String(source)).toArray();
+    if (index < values.size() && validNumber(values[index])) {
+      if ((qstrcmp(source, "sunrise") == 0 || qstrcmp(source, "sunset") == 0) && !validTimestamp(values[index])) {
+        continue;
+      }
+      fields.append(QLatin1String(target));
+    }
+  }
+}
+}  // namespace
+
+namespace {
+void parseOpenMeteoHourly(const QJsonObject& root, WeatherCache& data, qint64 timestamp) {
   const auto cur = root.value("current").toObject();
   auto& current = data.current;
-  current.provider = "openmeteo";
-  markFields(current.available_fields, cur,
-             {{"temperature_2m", "temperature"},
-              {"apparent_temperature", "feelsLike"},
-              {"relative_humidity_2m", "humidity"},
-              {"pressure_msl", "pressure"},
-              {"wind_speed_10m", "windSpeed"},
-              {"wind_gusts_10m", "windGust"},
-              {"wind_direction_10m", "windDirection"},
-              {"cloud_cover", "clouds"},
-              {"time", "timeUpdated"}});
-  if (validNumber(cur.value("weather_code"))) current.available_fields.append({"conditionId", "condition"});
-  if (validNumber(cur.value("is_day"))) current.available_fields.append({"iconCode", "isDay"});
-  current.temperature = cur.value("temperature_2m").toDouble();
-  current.feels_like = cur.value("apparent_temperature").toDouble();
-  current.humidity = cur.value("relative_humidity_2m").toInt();
-  current.pressure = qRound(cur.value("pressure_msl").toDouble());
-  current.wind_speed = qRound(cur.value("wind_speed_10m").toDouble());
-  current.wind_gust = qRound(cur.value("wind_gusts_10m").toDouble());
-  current.wind_direction = cur.value("wind_direction_10m").toInt();
-  current.clouds = cur.value("cloud_cover").toInt();
-  current.condition_id = cur.value("weather_code").toInt(-1);
-
-  current.condition = WeatherIconMapper::description("openmeteo", current.condition_id);
-  current.is_day = cur.value("is_day").toInt() == 1;
-  current.icon_code = (cur.value("is_day").toInt() != 0) ? "01d" : "01n";
-  const auto timestamp = static_cast<qint64>(cur.value("time").toDouble());
-  current.time_updated = QDateTime::fromSecsSinceEpoch(timestamp, QTimeZone::UTC).toString(Qt::ISODate);
   const auto hourly = root.value("hourly").toObject();
   const auto times = hourly.value("time").toArray();
-  const auto forecastValue = [](const QJsonObject& object, const char* key, qsizetype index) {
-    const auto values = object.value(QLatin1String(key)).toArray();
-    return index < values.size() ? values[index].toDouble() : 0.0;
-  };
-  const auto markForecast = [](QStringList& fields, const QJsonObject& object, qsizetype index,
-                               std::initializer_list<std::pair<const char*, const char*>> mapping) {
-    for (const auto& [source, target] : mapping) {
-      const auto values = object.value(QLatin1String(source)).toArray();
-      if (index < values.size() && validNumber(values[index])) {
-        if ((qstrcmp(source, "sunrise") == 0 || qstrcmp(source, "sunset") == 0) && !validTimestamp(values[index]))
-          continue;
-        fields.append(QLatin1String(target));
-      }
-    }
-  };
   for (qsizetype i = 0; i < times.size(); ++i) {
-    if (!validTimestamp(times[i])) continue;
+    if (!validTimestamp(times[i])) {
+      continue;
+    }
     const auto time = static_cast<qint64>(times[i].toDouble());
     if (validTimestamp(cur.value("time")) && time <= timestamp && timestamp < time + 3600) {
-      markForecast(current.available_fields, hourly, i,
-                   {{"uv_index", "uvi"}, {"dew_point_2m", "dewPoint"}, {"visibility", "visibility"}});
+      markForecastFields(current.available_fields, hourly, i,
+                         {{"uv_index", "uvi"}, {"dew_point_2m", "dewPoint"}, {"visibility", "visibility"}});
       current.uvi = forecastValue(hourly, "uv_index", i);
       current.dew_point = forecastValue(hourly, "dew_point_2m", i);
       current.visibility = forecastValue(hourly, "visibility", i) / 1000.0;
@@ -660,16 +656,18 @@ WeatherCache WeatherProvider::parseOpenMeteo(const QJsonObject& root) {
       continue;
     }
     HourlyEntry entry;
-    markForecast(entry.available_fields, hourly, i,
-                 {{"temperature_2m", "temperature"},
-                  {"weather_code", "conditionId"},
-                  {"weather_code", "condition"},
-                  {"is_day", "iconCode"},
-                  {"is_day", "isDay"},
-                  {"precipitation", "precipitation"},
-                  {"precipitation_probability", "pop"},
-                  {"uv_index", "uvi"},
-                  {"cloud_cover", "clouds"}});
+    markForecastFields(entry.available_fields, hourly, i,
+                       {
+                           {"temperature_2m", "temperature"},
+                           {"weather_code", "conditionId"},
+                           {"weather_code", "condition"},
+                           {"is_day", "iconCode"},
+                           {"is_day", "isDay"},
+                           {"precipitation", "precipitation"},
+                           {"precipitation_probability", "pop"},
+                           {"uv_index", "uvi"},
+                           {"cloud_cover", "clouds"},
+                       });
     entry.available_fields.append("timestamp");
     entry.timestamp = time;
     entry.temperature = forecastValue(hourly, "temperature_2m", i);
@@ -686,20 +684,66 @@ WeatherCache WeatherProvider::parseOpenMeteo(const QJsonObject& root) {
     entry.clouds = static_cast<int>(forecastValue(hourly, "cloud_cover", i));
     data.hourly.append(entry);
   }
+}
+}  // namespace
+
+WeatherCache WeatherProvider::parseOpenMeteo(const QJsonObject& root) {
+  WeatherCache data;
+  const auto cur = root.value("current").toObject();
+  auto& current = data.current;
+  current.provider = "openmeteo";
+  markFields(current.available_fields, cur,
+             {
+                 {"temperature_2m", "temperature"},
+                 {"apparent_temperature", "feelsLike"},
+                 {"relative_humidity_2m", "humidity"},
+                 {"pressure_msl", "pressure"},
+                 {"wind_speed_10m", "windSpeed"},
+                 {"wind_gusts_10m", "windGust"},
+                 {"wind_direction_10m", "windDirection"},
+                 {"cloud_cover", "clouds"},
+                 {"time", "timeUpdated"},
+             });
+  if (validNumber(cur.value("weather_code"))) {
+    current.available_fields.append({"conditionId", "condition"});
+  }
+  if (validNumber(cur.value("is_day"))) {
+    current.available_fields.append({"iconCode", "isDay"});
+  }
+  current.temperature = cur.value("temperature_2m").toDouble();
+  current.feels_like = cur.value("apparent_temperature").toDouble();
+  current.humidity = cur.value("relative_humidity_2m").toInt();
+  current.pressure = qRound(cur.value("pressure_msl").toDouble());
+  current.wind_speed = qRound(cur.value("wind_speed_10m").toDouble());
+  current.wind_gust = qRound(cur.value("wind_gusts_10m").toDouble());
+  current.wind_direction = cur.value("wind_direction_10m").toInt();
+  current.clouds = cur.value("cloud_cover").toInt();
+  current.condition_id = cur.value("weather_code").toInt(-1);
+
+  current.condition = WeatherIconMapper::description("openmeteo", current.condition_id);
+  current.is_day = cur.value("is_day").toInt() == 1;
+  current.icon_code = (cur.value("is_day").toInt() != 0) ? "01d" : "01n";
+  const auto timestamp = static_cast<qint64>(cur.value("time").toDouble());
+  current.time_updated = QDateTime::fromSecsSinceEpoch(timestamp, QTimeZone::UTC).toString(Qt::ISODate);
+  parseOpenMeteoHourly(root, data, timestamp);
   const auto daily = root.value("daily").toObject();
   const auto dates = daily.value("time").toArray();
   for (qsizetype i = 0; i < dates.size(); ++i) {
-    if (!validTimestamp(dates[i])) continue;
+    if (!validTimestamp(dates[i])) {
+      continue;
+    }
     DailyEntry entry;
-    markForecast(entry.available_fields, daily, i,
-                 {{"temperature_2m_min", "tempMin"},
-                  {"temperature_2m_max", "tempMax"},
-                  {"weather_code", "conditionId"},
-                  {"weather_code", "condition"},
-                  {"precipitation_probability_max", "pop"},
-                  {"uv_index_max", "uvi"},
-                  {"sunrise", "sunrise"},
-                  {"sunset", "sunset"}});
+    markForecastFields(entry.available_fields, daily, i,
+                       {
+                           {"temperature_2m_min", "tempMin"},
+                           {"temperature_2m_max", "tempMax"},
+                           {"weather_code", "conditionId"},
+                           {"weather_code", "condition"},
+                           {"precipitation_probability_max", "pop"},
+                           {"uv_index_max", "uvi"},
+                           {"sunrise", "sunrise"},
+                           {"sunset", "sunset"},
+                       });
     entry.available_fields.append({"date", "moonPhase"});
     entry.date = static_cast<qint64>(dates[i].toDouble());
     entry.temp_min = forecastValue(daily, "temperature_2m_min", i);
@@ -720,7 +764,9 @@ WeatherCache WeatherProvider::parseOpenMeteo(const QJsonObject& root) {
   }
   if (!data.daily.isEmpty()) {
     for (const auto* field : {"sunrise", "sunset"}) {
-      if (data.daily.first().available_fields.contains(field)) current.available_fields.append(field);
+      if (data.daily.first().available_fields.contains(field)) {
+        current.available_fields.append(field);
+      }
     }
     current.sunrise = data.daily.first().sunrise;
     current.sunset = data.daily.first().sunset;

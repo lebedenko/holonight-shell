@@ -26,6 +26,6 @@ StatusPopupSurfacePlacement statusPopupSurfacePlacement(const QRect& screen_geom
 QRect statusPopupInputRect(const QSize& surface_size) {
   constexpr int kGlowPadding = 24;
   constexpr int kPanelTop = 15;
-  return {kGlowPadding, kPanelTop, std::max(0, surface_size.width() - 2 * kGlowPadding),
+  return {kGlowPadding, kPanelTop, std::max(0, surface_size.width() - (2 * kGlowPadding)),
           std::max(0, surface_size.height() - kPanelTop - kGlowPadding)};
 }

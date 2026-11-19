@@ -12,11 +12,13 @@ class AudioApplicationModel : public QAbstractListModel {
   QML_ANONYMOUS
 
  public:
+  // Qt role constants retain their class scope and representation for consumers.
+  // NOLINTNEXTLINE(cppcoreguidelines-use-enum-class,performance-enum-size)
   enum Role { ApplicationKey = Qt::UserRole + 1, Application, IconName, StreamCount, Subtitle, Volume, Muted };
   explicit AudioApplicationModel(HoloNight::System::AudioController* controller);
-  int rowCount(const QModelIndex& parent = {}) const override;
-  QVariant data(const QModelIndex& index, int role) const override;
-  QHash<int, QByteArray> roleNames() const override;
+  [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+  [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+  [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
   Q_INVOKABLE void setVolume(const QString& key, int percent);
   Q_INVOKABLE void setMuted(const QString& key, bool muted);
 
@@ -34,6 +36,14 @@ class AudioApplicationModel : public QAbstractListModel {
     std::optional<int> requested_volume;
     std::optional<bool> requested_mute;
   };
+  struct Inheritance {
+    uint32_t id = 0;
+    std::optional<int> volume;
+    std::optional<bool> mute;
+  };
+  [[nodiscard]] QList<Group> collectGroups() const;
+  static void inheritMembers(const Group& group, const Group& previous, QList<Inheritance>& inherited);
+  QList<Inheritance> mergeGroups(QList<Group>& next);
   void synchronize();
   HoloNight::System::AudioController* controller_;
   QList<Group> groups_;

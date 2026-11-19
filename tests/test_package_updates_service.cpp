@@ -10,15 +10,22 @@
 namespace {
 class PackageProvider : public QDBusVirtualObject {
  public:
-  QVariantMap updates{{"State", "ready"},           {"Count", quint32(123)},
-                      {"IgnoredCount", quint32(2)}, {"DownloadSizeBytes", quint64(4096)},
-                      {"DataAsOf", qint64(1234)},   {"LastError", ""}};
-  QVariantMap checks{{"Checking", false}, {"LastCheckSucceeded", true}, {"LastCheckTime", qint64(1234)}};
+  QVariantMap updates{
+      {"State", "ready"},
+      {"Count", static_cast<quint32>(123)},
+      {"IgnoredCount", static_cast<quint32>(2)},
+      {"DownloadSizeBytes", static_cast<quint64>(4096)},
+      {"DataAsOf", static_cast<qint64>(1234)},
+      {"LastError", ""},
+  };
+  QVariantMap checks{{"Checking", false}, {"LastCheckSucceeded", true}, {"LastCheckTime", static_cast<qint64>(1234)}};
   bool defer_updates = false;
   QList<QDBusMessage> pending_updates;
-  QString introspect(const QString&) const override { return {}; }
+  [[nodiscard]] QString introspect(const QString& /*path*/) const override { return {}; }
   bool handleMessage(const QDBusMessage& message, const QDBusConnection& bus) override {
-    if (message.member() != "GetAll") return false;
+    if (message.member() != "GetAll") {
+      return false;
+    }
     if (defer_updates && message.arguments().first().toString().endsWith(".Updates")) {
       pending_updates.append(message);
       return true;
@@ -29,7 +36,9 @@ class PackageProvider : public QDBusVirtualObject {
   }
 };
 bool waitFor(const std::function<bool()>& predicate) {
-  for (int attempt = 0; attempt < 200 && !predicate(); ++attempt) QTest::qWait(10);
+  for (int attempt = 0; attempt < 200 && !predicate(); ++attempt) {
+    QTest::qWait(10);
+  }
   return predicate();
 }
 }  // namespace
@@ -61,7 +70,7 @@ TEST(PackageUpdatesService, ReadsInvalidationsPreservesFailuresAndClearsOwner) {
   ASSERT_TRUE(waitFor([&] { return service.checking(); }));
   provider.updates["State"] = "ready";
   provider.updates["LastError"] = "";
-  provider.updates["Count"] = quint32(0);
+  provider.updates["Count"] = static_cast<quint32>(0);
   notify("org.holonight.Packages1.Updates");
   ASSERT_TRUE(waitFor([&] { return service.count() == 0 && service.errorMessage().isEmpty(); }));
   provider.updates["Count"] = "malformed";
@@ -71,7 +80,7 @@ TEST(PackageUpdatesService, ReadsInvalidationsPreservesFailuresAndClearsOwner) {
   ASSERT_TRUE(waitFor([&] { return !service.available(); }));
   EXPECT_FALSE(service.checking());
   EXPECT_TRUE(service.errorMessage().isEmpty());
-  provider.updates["Count"] = quint32(7);
+  provider.updates["Count"] = static_cast<quint32>(7);
   ASSERT_TRUE(bus.registerService("org.holonight.Packages1"));
   ASSERT_TRUE(waitFor([&] { return service.count() == 7; }));
   bus.unregisterService("org.holonight.Packages1");
@@ -119,10 +128,10 @@ TEST(PackageUpdatesService, DiscardsSupersededAndPreviousOwnerRepliesWithOptiona
   signal << QString("org.holonight.Packages1.Updates") << QVariantMap{} << QStringList{"Count"};
   bus.send(signal);
   ASSERT_TRUE(waitFor([&] { return provider.pending_updates.size() == 2; }));
-  provider.updates["Count"] = quint32(9);
+  provider.updates["Count"] = static_cast<quint32>(9);
   bus.send(provider.pending_updates.at(1).createReply(QVariantList{provider.updates}));
   ASSERT_TRUE(waitFor([&] { return service.count() == 9; }));
-  provider.updates["Count"] = quint32(99);
+  provider.updates["Count"] = static_cast<quint32>(99);
   bus.send(provider.pending_updates.at(0).createReply(QVariantList{provider.updates}));
   QTest::qWait(30);
   EXPECT_EQ(service.count(), 9);
@@ -131,10 +140,10 @@ TEST(PackageUpdatesService, DiscardsSupersededAndPreviousOwnerRepliesWithOptiona
   bus.unregisterService("org.holonight.Packages1");
   ASSERT_TRUE(waitFor([&] { return !service.available(); }));
   provider.defer_updates = false;
-  provider.updates["Count"] = quint32(5);
+  provider.updates["Count"] = static_cast<quint32>(5);
   ASSERT_TRUE(bus.registerService("org.holonight.Packages1"));
   ASSERT_TRUE(waitFor([&] { return service.count() == 5; }));
-  provider.updates["Count"] = quint32(88);
+  provider.updates["Count"] = static_cast<quint32>(88);
   bus.send(provider.pending_updates.at(2).createReply(QVariantList{provider.updates}));
   QTest::qWait(30);
   EXPECT_EQ(service.count(), 5);

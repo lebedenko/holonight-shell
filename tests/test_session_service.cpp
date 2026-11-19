@@ -21,8 +21,8 @@ namespace {
 // on PATH, so every lock branch is reachable without a live session.
 class FakeProcessEnvironment final : public ProcessEnvironment {
  public:
-  ManagedSession state{ManagedSession::Unmanaged};
-  [[nodiscard]] ManagedSession managedSession() const override { return state; }
+  void setManagedSession(ManagedSession value) { state_ = value; }
+  [[nodiscard]] ManagedSession managedSession() const override { return state_; }
   void setRunning(const QString& name, bool running) { running_[name] = running; }
   void setExecutable(const QString& name, const QString& path) { paths_[name] = path; }
   void setUserServiceActive(const QString& name, bool active) { services_[name] = active; }
@@ -36,6 +36,7 @@ class FakeProcessEnvironment final : public ProcessEnvironment {
   }
 
  private:
+  ManagedSession state_{ManagedSession::Unmanaged};
   QHash<QString, bool> running_;
   QHash<QString, QString> paths_;
   QHash<QString, bool> services_;
@@ -195,7 +196,7 @@ TEST(SessionServiceTest, HyprlandDelegatesLogoutToHyprctl) {
 TEST(SessionServiceTest, UwsmManagedHyprlandDelegatesLogoutToUwsm) {
   FakeProcessEnvironment env;
   env.setExecutable(QStringLiteral("uwsm"), QStringLiteral("/usr/bin/uwsm"));
-  env.state = ProcessEnvironment::ManagedSession::Managed;
+  env.setManagedSession(ProcessEnvironment::ManagedSession::Managed);
   SpyCommandRunner runner;
   SessionService service(std::make_unique<HyprlandSessionBackend>(&env, &runner));
 
@@ -207,7 +208,7 @@ TEST(SessionServiceTest, UwsmManagedHyprlandDelegatesLogoutToUwsm) {
 
 TEST(SessionServiceTest, UwsmUnavailableRejectsLogout) {
   FakeProcessEnvironment env;
-  env.state = ProcessEnvironment::ManagedSession::Managed;
+  env.setManagedSession(ProcessEnvironment::ManagedSession::Managed);
   SpyCommandRunner runner;
   SessionService service(std::make_unique<HyprlandSessionBackend>(&env, &runner));
 
@@ -230,7 +231,7 @@ TEST(SessionServiceTest, SwayDelegatesDirectLogoutToSwaymsg) {
 TEST(SessionServiceTest, UwsmManagedSwayDelegatesLogoutToUwsm) {
   FakeProcessEnvironment env;
   env.setExecutable(QStringLiteral("uwsm"), QStringLiteral("/usr/bin/uwsm"));
-  env.state = ProcessEnvironment::ManagedSession::Managed;
+  env.setManagedSession(ProcessEnvironment::ManagedSession::Managed);
   SpyCommandRunner runner;
   SessionService service(std::make_unique<SwaySessionBackend>(&env, &runner));
 
@@ -426,7 +427,7 @@ TEST(SessionServiceTest, LabwcLogoutUsesUwsmOrValidatedInheritedPid) {
   EXPECT_TRUE(backend.logout().ok);
   EXPECT_EQ(runner.lastProgram(), "labwc");
   EXPECT_EQ(runner.lastArgs(), QStringList{"--exit"});
-  env.state = ProcessEnvironment::ManagedSession::Managed;
+  env.setManagedSession(ProcessEnvironment::ManagedSession::Managed);
   EXPECT_FALSE(backend.logout().ok);
   EXPECT_EQ(runner.callCount(), 1);
   env.setExecutable("uwsm", "/usr/bin/uwsm");
@@ -445,7 +446,7 @@ TEST(SessionServiceTest, LabwcLogoutUsesUwsmOrValidatedInheritedPid) {
 
 TEST(SessionServiceTest, UnverifiableStateBlocksEveryLogoutBackend) {
   FakeProcessEnvironment env;
-  env.state = ProcessEnvironment::ManagedSession::Unverifiable;
+  env.setManagedSession(ProcessEnvironment::ManagedSession::Unverifiable);
   SpyCommandRunner runner;
   EXPECT_FALSE(HyprlandSessionBackend(&env, &runner).logout().ok);
   EXPECT_FALSE(SwaySessionBackend(&env, &runner).logout().ok);

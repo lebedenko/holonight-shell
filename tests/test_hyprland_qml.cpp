@@ -80,8 +80,12 @@ TEST(HyprlandQml, PrivateContributionUsesInjectedInstanceAndMonitor) {
   EXPECT_EQ(item->property("implicitHeight").toDouble(), 32);
   QList<QQuickItem*> dots;
   const auto collectDots = [&dots](auto&& self, QQuickItem* parent) -> void {
-    if (parent->objectName() == "specialWorkspaceDot") dots.append(parent);
-    for (auto* child : parent->childItems()) self(self, child);
+    if (parent->objectName() == "specialWorkspaceDot") {
+      dots.append(parent);
+    }
+    for (auto* child : parent->childItems()) {
+      self(self, child);
+    }
   };
   collectDots(collectDots, qobject_cast<QQuickItem*>(item.get()));
   ASSERT_EQ(dots.size(), 2);

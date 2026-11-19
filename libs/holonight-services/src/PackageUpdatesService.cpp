@@ -7,6 +7,8 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
+
+#include <utility>
 namespace {
 const QString service = QStringLiteral("org.holonight.Packages1");
 const QString path = QStringLiteral("/org/holonight/Packages1");
@@ -15,17 +17,19 @@ const QString checks = service + QStringLiteral(".UpdateCheck");
 }  // namespace
 PackageUpdatesService::PackageUpdatesService(QObject* parent)
     : PackageUpdatesService(QDBusConnection::sessionBus(), parent) {}
-PackageUpdatesService::PackageUpdatesService(const QDBusConnection& bus, QObject* parent)
-    : QObject(parent), bus_(bus) {}
+PackageUpdatesService::PackageUpdatesService(QDBusConnection bus, QObject* parent)
+    : QObject(parent), bus_(std::move(bus)) {}
 void PackageUpdatesService::start() {
-  if (started_) return;
+  if (started_) {
+    return;
+  }
   started_ = true;
   auto* watcher = new QDBusServiceWatcher(service, bus_, QDBusServiceWatcher::WatchForOwnerChange, this);
   connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, &PackageUpdatesService::ownerChanged);
   auto activation =
       QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
                                      QStringLiteral("org.freedesktop.DBus"), QStringLiteral("StartServiceByName"));
-  activation << service << quint32(0);
+  activation << service << quint32{0};
   bus_.asyncCall(activation);
   auto query =
       QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
@@ -36,15 +40,20 @@ void PackageUpdatesService::start() {
   connect(pending, &QDBusPendingCallWatcher::finished, this, [this, generation, pending] {
     QDBusPendingReply<QString> reply = *pending;
     pending->deleteLater();
-    if (generation == generation_ && !reply.isError()) setOwner(reply.value());
+    if (generation == generation_ && !reply.isError()) {
+      setOwner(reply.value());
+    }
   });
 }
-void PackageUpdatesService::ownerChanged(const QString&, const QString&, const QString& owner) { setOwner(owner); }
+void PackageUpdatesService::ownerChanged(const QString& /*name*/, const QString& /*oldOwner*/, const QString& owner) {
+  setOwner(owner);
+}
 void PackageUpdatesService::setOwner(const QString& owner) {
-  if (!owner_.isEmpty())
+  if (!owner_.isEmpty()) {
     bus_.disconnect(owner_, path, QStringLiteral("org.freedesktop.DBus.Properties"),
                     QStringLiteral("PropertiesChanged"), this,
                     SLOT(propertiesChanged(QString, QVariantMap, QStringList)));
+  }
   ++generation_;
   owner_ = owner;
   available_ = !owner.isEmpty();
@@ -58,18 +67,65 @@ void PackageUpdatesService::setOwner(const QString& owner) {
   error_message_.clear();
   last_check_error_.clear();
   emit changed();
-  if (!available_) return;
+  if (!available_) {
+    return;
+  }
   bus_.connect(owner_, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
                this, SLOT(propertiesChanged(QString, QVariantMap, QStringList)));
   fetch(false);
   fetch(true);
 }
-void PackageUpdatesService::propertiesChanged(const QString& interface, const QVariantMap&, const QStringList&) {
-  if (interface == updates || interface == checks) fetch(interface == checks);
+void PackageUpdatesService::propertiesChanged(const QString& interface, const QVariantMap& /*changed*/,
+                                              const QStringList& /*invalidated*/) {
+  if (interface == updates || interface == checks) {
+    fetch(interface == checks);
+  }
 }
+void PackageUpdatesService::updateCheckMetadata(bool failed, const QVariantMap& values) {
+  check_metadata_available_ = !failed && values.value("Checking").metaType().id() == QMetaType::Bool &&
+                              values.value("LastCheckSucceeded").metaType().id() == QMetaType::Bool;
+  if (check_metadata_available_) {
+    checking_ = values.value("Checking").toBool();
+    last_check_succeeded_ = values.value("LastCheckSucceeded").toBool();
+    last_check_time_ = values.value("LastCheckTime").toLongLong();
+    snapshot_fetched_at_ = values.value("SnapshotFetchedAt").toLongLong();
+    last_check_error_ = values.value("LastCheckError").toString();
+  } else {
+    checking_ = false;
+    last_check_succeeded_ = false;
+    last_check_time_ = snapshot_fetched_at_ = 0;
+    last_check_error_.clear();
+  }
+}
+void PackageUpdatesService::updateSnapshot(bool failed, const QString& error, const QVariantMap& values) {
+  loading_ = false;
+  const auto state = values.value("State").toString();
+  if (failed || (state != "ready" && state != "loading" && state != "error" && state != "no-databases") ||
+      values.value("Count").metaType().id() != QMetaType::UInt ||
+      values.value("IgnoredCount").metaType().id() != QMetaType::UInt ||
+      values.value("DownloadSizeBytes").metaType().id() != QMetaType::ULongLong ||
+      values.value("DataAsOf").metaType().id() != QMetaType::LongLong) {
+    error_message_ = failed ? error : tr("Invalid package update response");
+  } else {
+    loading_ = state == "loading";
+    if (state == "ready" || (!has_results_ && state != "loading")) {
+      has_results_ = true;
+      count_ = values.value("Count").toUInt();
+      ignored_count_ = values.value("IgnoredCount").toUInt();
+      download_size_bytes_ = values.value("DownloadSizeBytes").toULongLong();
+      data_as_of_ = values.value("DataAsOf").toLongLong();
+    }
+    error_message_ =
+        state == "no-databases" ? tr("Package databases are missing") : values.value("LastError").toString();
+    if (state == "error" && error_message_.isEmpty()) {
+      error_message_ = tr("Package evaluation failed");
+    }
+  }
+}
+
 void PackageUpdatesService::fetch(bool check) {
   const auto generation = generation_;
-  const auto request = ++requests_[check];
+  const auto request = ++requests_.at(check ? 1U : 0U);
   auto message = QDBusMessage::createMethodCall(owner_, path, QStringLiteral("org.freedesktop.DBus.Properties"),
                                                 QStringLiteral("GetAll"));
   message << (check ? checks : updates);
@@ -77,54 +133,25 @@ void PackageUpdatesService::fetch(bool check) {
   connect(pending, &QDBusPendingCallWatcher::finished, this, [this, pending, generation, request, check] {
     QDBusPendingReply<QVariantMap> reply = *pending;
     pending->deleteLater();
-    if (generation != generation_ || request != requests_[check]) return;
+    if (generation != generation_ || request != requests_.at(check ? 1U : 0U)) {
+      return;
+    }
     const auto values = reply.value();
     if (check) {
-      check_metadata_available_ = !reply.isError() && values.value("Checking").metaType().id() == QMetaType::Bool &&
-                                  values.value("LastCheckSucceeded").metaType().id() == QMetaType::Bool;
-      if (check_metadata_available_) {
-        checking_ = values.value("Checking").toBool();
-        last_check_succeeded_ = values.value("LastCheckSucceeded").toBool();
-        last_check_time_ = values.value("LastCheckTime").toLongLong();
-        snapshot_fetched_at_ = values.value("SnapshotFetchedAt").toLongLong();
-        last_check_error_ = values.value("LastCheckError").toString();
-      } else {
-        checking_ = false;
-        last_check_succeeded_ = false;
-        last_check_time_ = snapshot_fetched_at_ = 0;
-        last_check_error_.clear();
-      }
+      updateCheckMetadata(reply.isError(), values);
     } else {
-      loading_ = false;
-      const auto state = values.value("State").toString();
-      if (reply.isError() || (state != "ready" && state != "loading" && state != "error" && state != "no-databases") ||
-          values.value("Count").metaType().id() != QMetaType::UInt ||
-          values.value("IgnoredCount").metaType().id() != QMetaType::UInt ||
-          values.value("DownloadSizeBytes").metaType().id() != QMetaType::ULongLong ||
-          values.value("DataAsOf").metaType().id() != QMetaType::LongLong) {
-        error_message_ = reply.isError() ? reply.error().message() : tr("Invalid package update response");
-      } else {
-        loading_ = state == "loading";
-        if (state == "ready" || (!has_results_ && state != "loading")) {
-          has_results_ = true;
-          count_ = values.value("Count").toUInt();
-          ignored_count_ = values.value("IgnoredCount").toUInt();
-          download_size_bytes_ = values.value("DownloadSizeBytes").toULongLong();
-          data_as_of_ = values.value("DataAsOf").toLongLong();
-        }
-        error_message_ =
-            state == "no-databases" ? tr("Package databases are missing") : values.value("LastError").toString();
-        if (state == "error" && error_message_.isEmpty()) error_message_ = tr("Package evaluation failed");
-      }
+      updateSnapshot(reply.isError(), reply.error().message(), values);
     }
     emit changed();
   });
-}
+}  // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): pending is parent-owned and uses deleteLater.
 void PackageUpdatesService::openPackages() {
-  if (launch_pending_) return;
+  if (launch_pending_) {
+    return;
+  }
   launch_pending_ = true;
   ApplicationLaunchService fallback;
-  auto* launcher = launcher_ ? launcher_ : &fallback;
+  auto* launcher = launcher_ != nullptr ? launcher_ : &fallback;
   launcher->launch({.program = QStringLiteral("holonight-packages")}, this,
                    [this](const QString&, const QString& error) {
                      launch_pending_ = false;

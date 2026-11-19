@@ -24,7 +24,10 @@ using namespace Holonight::Wayland;
 NotificationToastSurface::NotificationToastSurface(QObject* parent)
     : TransientSurfaceHost("NotificationToastSurface", parent) {}
 
-NotificationToastSurface::~NotificationToastSurface() { destroySurface(); }
+NotificationToastSurface::~NotificationToastSurface() {
+  clearToastSurface();
+  NotificationToastSurface::onSurfaceTerminated();
+}
 
 void NotificationToastSurface::ensureSurface(const QString& screen_name) {
   if (hasSurface() && current_screen_ == screen_name) {
@@ -117,9 +120,12 @@ void NotificationToastSurface::updateSurfaceSize() {
   applied_input_ = accepts_input;
 }
 
-void NotificationToastSurface::destroySurface() {
+void NotificationToastSurface::clearToastSurface() {
   clearPendingSurface();
   closeSurface();
   current_screen_.clear();
+}
+void NotificationToastSurface::destroySurface() {
+  clearToastSurface();
   onSurfaceTerminated();
 }

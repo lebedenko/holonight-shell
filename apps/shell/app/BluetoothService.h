@@ -9,6 +9,7 @@
 #include <memory>
 class BluetoothService : public QObject {
   Q_OBJECT
+  Q_DISABLE_COPY_MOVE(BluetoothService)
   QML_ELEMENT
   QML_SINGLETON
   Q_PROPERTY(QVariantList adapters READ adapters NOTIFY changed)
@@ -35,19 +36,23 @@ class BluetoothService : public QObject {
   QVariantMap interaction() const { return interaction_; }
   int connectedCount() const;
   QString tooltip() const;
-  Q_INVOKABLE void registerAnchor(const QString& monitor, int x, int width) { anchors_.insert(monitor, {x, width}); }
+  Q_INVOKABLE void registerAnchor(const QString& monitor, int anchorX, int width) {
+    anchors_.insert(monitor, {anchorX, width});
+  }
   Q_INVOKABLE void unregisterAnchor(const QString& monitor) { anchors_.remove(monitor); }
   std::optional<QPair<int, int>> anchor(const QString& monitor) const {
-    if (anchors_.contains(monitor)) return anchors_.value(monitor);
+    if (anchors_.contains(monitor)) {
+      return anchors_.value(monitor);
+    }
     return {};
   }
-  Q_INVOKABLE void selectAdapter(const QString& id);
+  Q_INVOKABLE void selectAdapter(const QString& identifier);
   Q_INVOKABLE void setActive(bool active);
   Q_INVOKABLE void scan(bool enabled);
   Q_INVOKABLE void power(bool enabled);
   Q_INVOKABLE void discoverable(bool enabled);
   Q_INVOKABLE void renameAdapter(const QString& alias);
-  Q_INVOKABLE void action(const QString& id, const QString& action, const QVariant& value = {});
+  Q_INVOKABLE void action(const QString& identifier, const QString& action, const QVariant& value = {});
   Q_INVOKABLE void respond(bool accept, const QString& input = {});
   Q_INVOKABLE void cancelPairing();
   Q_INVOKABLE void clearError() {
@@ -63,6 +68,9 @@ class BluetoothService : public QObject {
  private:
   void update();
   void reconcileDiscovery();
+  void recordOperationError(const HoloNight::System::BluetoothResult& result);
+  void completePairing(const HoloNight::System::BluetoothResult& result);
+  void completeDiscovery(const HoloNight::System::BluetoothResult& result);
   void completed(const HoloNight::System::BluetoothResult& result);
   std::unique_ptr<HoloNight::System::BluetoothController> controller_;
   QString selected_, error_, pairing_, chain_request_, discovery_request_, discovery_target_;

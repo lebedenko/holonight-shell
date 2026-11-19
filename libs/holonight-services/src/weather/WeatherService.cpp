@@ -55,7 +55,9 @@ QJsonObject currentToJson(const CurrentWeather& cur) {
 
 CurrentWeather currentFromJson(const QJsonObject& obj) {
   CurrentWeather cur;
-  for (const auto& field : obj.value("availableFields").toArray()) cur.available_fields.append(field.toString());
+  for (const auto& field : obj.value("availableFields").toArray()) {
+    cur.available_fields.append(field.toString());
+  }
   cur.temperature = obj.value(QStringLiteral("temp")).toDouble(0.0);
   cur.feels_like = obj.value(QStringLiteral("feels")).toDouble(0.0);
   cur.condition = obj.value(QStringLiteral("cond")).toString();
@@ -82,8 +84,9 @@ CurrentWeather currentFromJson(const QJsonObject& obj) {
   cur.no2 = obj.value(QStringLiteral("no2")).toDouble(0.0);
   cur.o3 = obj.value(QStringLiteral("o3")).toDouble(0.0);
   cur.so2 = obj.value(QStringLiteral("so2")).toDouble(0.0);
-  if (cur.provider == "openmeteo" && cur.available_fields.contains("conditionId"))
+  if (cur.provider == "openmeteo" && cur.available_fields.contains("conditionId")) {
     cur.condition = WeatherIconMapper::description(cur.provider, cur.condition_id);
+  }
   return cur;
 }
 
@@ -114,7 +117,9 @@ QList<HourlyEntry> hourlyFromJson(const QJsonArray& arr) {
   for (const auto& value : arr) {
     const QJsonObject obj = value.toObject();
     HourlyEntry entry;
-    for (const auto& field : obj.value("availableFields").toArray()) entry.available_fields.append(field.toString());
+    for (const auto& field : obj.value("availableFields").toArray()) {
+      entry.available_fields.append(field.toString());
+    }
     entry.timestamp = static_cast<qint64>(obj.value(QStringLiteral("dt")).toDouble(0.0));
     entry.temperature = obj.value(QStringLiteral("temp")).toDouble(0.0);
     entry.condition_id = obj.value(QStringLiteral("cond_id")).toInt(0);
@@ -126,8 +131,9 @@ QList<HourlyEntry> hourlyFromJson(const QJsonArray& arr) {
     entry.pop = obj.value(QStringLiteral("pop")).toDouble(0.0);
     entry.uvi = obj.value(QStringLiteral("uvi")).toDouble(0.0);
     entry.clouds = obj.value(QStringLiteral("clouds")).toInt(0);
-    if (entry.provider == "openmeteo" && entry.available_fields.contains("conditionId"))
+    if (entry.provider == "openmeteo" && entry.available_fields.contains("conditionId")) {
       entry.condition = WeatherIconMapper::description(entry.provider, entry.condition_id);
+    }
     out.append(entry);
   }
   return out;
@@ -163,7 +169,9 @@ QList<DailyEntry> dailyFromJson(const QJsonArray& arr) {
   for (const auto& value : arr) {
     const QJsonObject obj = value.toObject();
     DailyEntry entry;
-    for (const auto& field : obj.value("availableFields").toArray()) entry.available_fields.append(field.toString());
+    for (const auto& field : obj.value("availableFields").toArray()) {
+      entry.available_fields.append(field.toString());
+    }
     entry.date = static_cast<qint64>(obj.value(QStringLiteral("date")).toDouble(0.0));
     entry.temp_min = obj.value(QStringLiteral("t_min")).toDouble(0.0);
     entry.temp_max = obj.value(QStringLiteral("t_max")).toDouble(0.0);
@@ -178,8 +186,9 @@ QList<DailyEntry> dailyFromJson(const QJsonArray& arr) {
     entry.summary = obj.value(QStringLiteral("summary")).toString();
     entry.sunrise = static_cast<qint64>(obj.value(QStringLiteral("sunrise")).toDouble(0.0));
     entry.sunset = static_cast<qint64>(obj.value(QStringLiteral("sunset")).toDouble(0.0));
-    if (entry.provider == "openmeteo" && entry.available_fields.contains("conditionId"))
+    if (entry.provider == "openmeteo" && entry.available_fields.contains("conditionId")) {
       entry.condition = WeatherIconMapper::description(entry.provider, entry.condition_id);
+    }
     out.append(entry);
   }
   return out;
@@ -685,7 +694,9 @@ void WeatherService::rebuildForecastVariants() {
 }
 
 QString WeatherService::iconPath(int condition_id, bool is_day) const {
-  if (current_.provider == "openmeteo") condition_id = legacyConditionFromWmo(condition_id);
+  if (current_.provider == "openmeteo") {
+    condition_id = legacyConditionFromWmo(condition_id);
+  }
   return QStringLiteral("qrc:/HolonightShell/weather/") + iconCode(condition_id) +
          (is_day ? QLatin1String("d.svg") : QLatin1String("n.svg"));
 }

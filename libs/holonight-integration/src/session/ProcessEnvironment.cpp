@@ -59,7 +59,11 @@ ProcessEnvironment::ManagedSession SystemProcessEnvironment::managedSession() co
     return ManagedSession::Unverifiable;
   }
   const auto result = helper.readAllStandardOutput().trimmed();
-  if (result == "managed") return ManagedSession::Managed;
-  if (result == "unmanaged") return ManagedSession::Unmanaged;
+  if (result == "managed") {
+    return ManagedSession::Managed;
+  }
+  if (result == "unmanaged") {
+    return ManagedSession::Unmanaged;
+  }
   return ManagedSession::Unverifiable;
 }

@@ -59,19 +59,23 @@ WeatherIconNs::MoonPhase variantToMoonPhase(const QVariant& moon_phase) {
 QString WeatherIconBridge::moonPhaseIcon(const QVariant& moon_phase) {
   bool valid = false;
   const double value = moon_phase.toDouble(&valid);
-  if (!moon_phase.isValid() || moon_phase.isNull() || !valid || !std::isfinite(value) || value < 0 || value > 1)
+  if (!moon_phase.isValid() || moon_phase.isNull() || !valid || !std::isfinite(value) || value < 0 || value > 1) {
     return QStringLiteral("unavailable");
+  }
   const WeatherIconNs::MoonPhase moon_phase_val = variantToMoonPhase(moon_phase);
-  static const QStringList names{"moon-new",  "moon-waxing-crescent", "moon-first-quarter", "moon-waxing-gibbous",
-                                 "moon-full", "moon-waning-gibbous",  "moon-last-quarter",  "moon-waning-crescent"};
+  static const QStringList names{
+      "moon-new",  "moon-waxing-crescent", "moon-first-quarter", "moon-waxing-gibbous",
+      "moon-full", "moon-waning-gibbous",  "moon-last-quarter",  "moon-waning-crescent",
+  };
   return names.at(static_cast<int>(moon_phase_val));
 }
 
 QString WeatherIconBridge::moonPhaseDescription(const QVariant& moon_phase) {
   bool valid = false;
   const double value = moon_phase.toDouble(&valid);
-  if (!moon_phase.isValid() || moon_phase.isNull() || !valid || !std::isfinite(value) || value < 0 || value > 1)
+  if (!moon_phase.isValid() || moon_phase.isNull() || !valid || !std::isfinite(value) || value < 0 || value > 1) {
     return QStringLiteral("Unknown moon phase");
+  }
   using WeatherIconNs::MoonPhase;
   const WeatherIconNs::MoonPhase moon_phase_val = variantToMoonPhase(moon_phase);
   switch (moon_phase_val) {
@@ -98,18 +102,26 @@ QString WeatherIconBridge::moonPhaseDescription(const QVariant& moon_phase) {
 QString WeatherIconBridge::iconFor(const QString& provider, int code, bool is_day, bool daylight_available) {
   return "qrc:/HolonightShell/weather/" + WeatherIconMapper::icon(provider, code, is_day, daylight_available) + ".png";
 }
+// Keep the QML READ accessor as the existing instance API.
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 QVariantList WeatherIconBridge::previewCatalogue() const {
   QVariantList result;
   for (const auto& entry : WeatherIconMapper::catalogue()) {
     const bool variants = WeatherIconMapper::icon(entry.provider, entry.code, true) !=
                           WeatherIconMapper::icon(entry.provider, entry.code, false);
     for (int index = 0; index < (variants ? 2 : 1); ++index) {
-      result.append(QVariantMap{{"provider", entry.provider},
-                                {"providerName", entry.provider == "openweather" ? "OpenWeather" : "Open-Meteo"},
-                                {"code", entry.code},
-                                {"description", entry.description},
-                                {"isDay", index == 0},
-                                {"variant", variants ? (index == 0 ? "day" : "night") : "neutral"}});
+      const char* variant = "neutral";
+      if (variants) {
+        variant = index == 0 ? "day" : "night";
+      }
+      result.append(QVariantMap{
+          {"provider", entry.provider},
+          {"providerName", entry.provider == "openweather" ? "OpenWeather" : "Open-Meteo"},
+          {"code", entry.code},
+          {"description", entry.description},
+          {"isDay", index == 0},
+          {"variant", variant},
+      });
     }
   }
   return result;

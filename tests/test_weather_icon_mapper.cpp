@@ -6,17 +6,22 @@
 #include <gtest/gtest.h>
 
 TEST(WeatherIconMapper, PreservesProviderSpecificPhenomena) {
-  const QList<QPair<int, QString>> cases{{3, "overcast"},           {51, "drizzle"},
-                                         {56, "freezing-drizzle"},  {66, "freezing-rain"},
-                                         {96, "thunderstorm-hail"}, {97, "severe-thunderstorm"},
-                                         {99, "thunderstorm-hail"}};
+  const QList<QPair<int, QString>> cases{
+      {3, "overcast"},           {51, "drizzle"},           {56, "freezing-drizzle"},
+      {66, "freezing-rain"},     {96, "thunderstorm-hail"}, {97, "severe-thunderstorm"},
+      {99, "thunderstorm-hail"},
+  };
   for (const auto& [code, expected] : cases) {
     EXPECT_EQ(WeatherIconMapper::icon("openmeteo", code, true), expected);
     EXPECT_EQ(WeatherIconMapper::icon("openmeteo", code, false), expected);
   }
   EXPECT_EQ(WeatherIconMapper::icon("openweather", 613, false), "sleet");
-  for (int code : {202, 221, 232}) EXPECT_EQ(WeatherIconMapper::icon("openweather", code, true), "thunderstorm");
-  for (int code : {313, 314, 321}) EXPECT_EQ(WeatherIconMapper::icon("openweather", code, true), "drizzle");
+  for (int code : {202, 221, 232}) {
+    EXPECT_EQ(WeatherIconMapper::icon("openweather", code, true), "thunderstorm");
+  }
+  for (int code : {313, 314, 321}) {
+    EXPECT_EQ(WeatherIconMapper::icon("openweather", code, true), "drizzle");
+  }
   EXPECT_EQ(WeatherIconMapper::icon("openweather", 212, true), "severe-thunderstorm");
   EXPECT_EQ(WeatherIconMapper::icon("openweather", 762, true), "volcanic-ash");
   EXPECT_EQ(WeatherIconMapper::icon("openweather", 781, true), "tornado");
@@ -32,12 +37,14 @@ TEST(WeatherIconMapper, UnknownDaylightUsesNeutralDryClouds) {
   EXPECT_EQ(WeatherIconMapper::icon("openweather", 803, false), "mostly-cloudy-night");
 }
 TEST(WeatherIconBridge, CatalogueCoversIndependentCodeListsInOrder) {
-  const QList<int> openweather{200, 201, 202, 210, 211, 212, 221, 230, 231, 232, 300, 301, 302, 310,
-                               311, 312, 313, 314, 321, 500, 501, 502, 503, 504, 511, 520, 521, 522,
-                               531, 600, 601, 602, 611, 612, 613, 615, 616, 620, 621, 622, 701, 711,
-                               721, 731, 741, 751, 761, 762, 771, 781, 800, 801, 802, 803, 804};
-  const QList<int> openmeteo{0,  1,  2,  3,  45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66,
-                             67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 97, 99};
+  const QList<int> openweather{
+      200, 201, 202, 210, 211, 212, 221, 230, 231, 232, 300, 301, 302, 310, 311, 312, 313, 314, 321,
+      500, 501, 502, 503, 504, 511, 520, 521, 522, 531, 600, 601, 602, 611, 612, 613, 615, 616, 620,
+      621, 622, 701, 711, 721, 731, 741, 751, 761, 762, 771, 781, 800, 801, 802, 803, 804,
+  };
+  const QList<int> openmeteo{
+      0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 97, 99,
+  };
   WeatherIconBridge bridge;
   const auto cases = bridge.previewCatalogue();
   int index = 0;
