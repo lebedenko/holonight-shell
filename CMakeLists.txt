@@ -42,6 +42,11 @@ install(
 set(QT_SKIP_AUTO_QML_PLUGIN_INCLUSION ON)
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Quick Qml DBus Network Concurrent Sql QuickControls2 WaylandClient)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/holonight-shell.qt-build"
+  CONTENT "${Qt6_VERSION}\n$<TARGET_SONAME_FILE:Qt6::Core>\n")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/holonight-shell.qt-build"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/holonight/qt-build")
+
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(HolonightQt REQUIRED COMPONENTS Wayland)
 find_package(HoloNightSystemServices REQUIRED COMPONENTS Audio Storage Bluetooth Compositor)

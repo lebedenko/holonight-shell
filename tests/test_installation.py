@@ -66,6 +66,14 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/InstallIntegration.cmake")
         self.assertIn(f'ExecStart="{bindir}/holonight-shell-systemd"', shell_unit)
         self.assertNotIn("/bin/sh -lc", shell_unit)
         self.assertIn(f'Environment="QML_IMPORT_PATH={prefix}/lib/qt6/qml"', shell_unit)
+        units = datadir / "systemd/user"
+        timer = units / "holonight-qt-check.timer"
+        timer_link = units / "graphical-session.target.wants" / timer.name
+        self.assertEqual(self.staged(timer_link).readlink(), Path("../holonight-qt-check.timer"))
+        self.assertIn("OnUnitActiveSec=5min", self.staged(timer).read_text())
+        self.assertIn(f'ExecStart="{bindir}/holonight-qt-check" --notify',
+                      self.staged(units / "holonight-qt-check.service").read_text())
+        self.assertTrue(os.access(self.staged(bindir / "holonight-qt-check"), os.X_OK))
         for compositor in ("hyprland", "sway", "labwc"):
             desktop = self.staged(datadir / f"wayland-sessions/holonight-{compositor}.desktop").read_text()
             self.assertIn(f'Exec="{bindir}/holonight-session" {compositor}', desktop)
@@ -102,7 +110,7 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/InstallIntegration.cmake")
         manifest = (self.build / "install_manifest.txt").read_text().splitlines()
         for entry in (bindir / "holonight-session", bindir / "holonight-sudo-askpass",
                       libexecdir / "holonight-polkit-agent-session",
-                      datadir / "systemd/user/holonight-polkit-agent@.service"):
+                      timer_link, datadir / "systemd/user/holonight-polkit-agent@.service"):
             self.assertIn(str(entry), manifest)
         for entry in (datadir / "uwsm/env-holonight", datadir / "holonight/session/holonight-session-defaults",
                       *(datadir / f"holonight/session/{name}" for name in ("hyprland.lua", "sway.conf", "labwc/rc.xml")),

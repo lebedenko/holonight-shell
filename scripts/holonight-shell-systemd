@@ -81,6 +81,6 @@ wait_for_compositor_environment() {
   return 1
 }
 
+[[ ! -x "${shell_directory}/holonight-qt-check" ]] || "${shell_directory}/holonight-qt-check" --notify || warn "Qt compatibility check failed"
 wait_for_compositor_environment
-shell_directory="$(cd -- "${BASH_SOURCE[0]%/*}" && pwd)"
 exec "${HOLONIGHT_SHELL_EXECUTABLE:-${shell_directory}/holonight-shell}" "$@"

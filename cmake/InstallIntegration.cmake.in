@@ -30,6 +30,17 @@ holonight_install_integration(scripts/holonight-polkit-agent-session "${CMAKE_IN
 holonight_install_integration(scripts/holonight-wayland-session-environment "${CMAKE_INSTALL_FULL_LIBEXECDIR}" PROGRAM)
 holonight_install_integration(data/systemd/user/holonight-shell.service
   "${CMAKE_INSTALL_FULL_DATADIR}/systemd/user" FILE)
+holonight_install_integration(scripts/holonight-qt-check.in "${CMAKE_INSTALL_FULL_BINDIR}" PROGRAM)
+foreach(unit IN ITEMS holonight-qt-check.service holonight-qt-check.timer)
+  holonight_install_integration("data/systemd/user/${unit}"
+    "${CMAKE_INSTALL_FULL_DATADIR}/systemd/user" FILE)
+endforeach()
+# Start the advisory timer with the graphical session, independently of Shell.
+set(timer_wants "${CMAKE_INSTALL_FULL_DATADIR}/systemd/user/graphical-session.target.wants")
+file(MAKE_DIRECTORY "$ENV{DESTDIR}${timer_wants}")
+file(CREATE_LINK "../holonight-qt-check.timer"
+  "$ENV{DESTDIR}${timer_wants}/holonight-qt-check.timer" SYMBOLIC)
+list(APPEND CMAKE_INSTALL_MANIFEST_FILES "${timer_wants}/holonight-qt-check.timer")
 holonight_install_integration(data/systemd/user/holonight-polkit-agent@.service.in
   "${CMAKE_INSTALL_FULL_DATADIR}/systemd/user" FILE)
 foreach(compositor IN ITEMS hyprland sway labwc)

@@ -1,0 +1,7 @@
+[Unit]
+Description=Check HoloNight Qt compatibility
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart="@HOLONIGHT_EXEC_BINDIR@/holonight-qt-check" --notify

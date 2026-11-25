@@ -349,6 +349,14 @@ and 2 for invalid arguments. Restricted process access is reported explicitly.
 The source-tree `scripts/check-desktop-integration.sh` includes these checks alongside
 its broader MIME, menu and cache audit.
 
+Shell checks the installed Qt build versions before starting. In a managed
+graphical session, a timer repeats the check every five minutes. The session
+doctor also reports mismatches. If the host Qt version has changed, rebuild and
+reinstall the named components before restarting the affected services. If an
+existing process still maps an older Qt library, restart the named service after
+any active portal work finishes. The startup check and timer log warnings and
+show each warning once when a notification service is available.
+
 The session-keyed Polkit startup wrapper supports UWSM compositors outside their
 logind session scope. It verifies the Wayland socket's peer process against the
 requested session before starting the agent. This discovery requires Python 3

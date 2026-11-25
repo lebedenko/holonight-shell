@@ -1,0 +1,7 @@
+[Unit]
+Description=Check for Qt upgrades during the graphical session
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=5min

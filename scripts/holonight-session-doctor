@@ -71,6 +71,14 @@ def main():
         problems.append(message)
         print('[WARN] ' + message)
 
+    qt_check = Path(__file__).resolve().with_name('holonight-qt-check')
+    if qt_check.is_file():
+        try:
+            for line in command(str(qt_check)).splitlines():
+                warn(line)
+        except OSError as error:
+            warn(f'Qt compatibility check unavailable: {error}')
+
     environments = {'caller': dict(os.environ)}
     try:
         environments['manager'] = manager_environment()
