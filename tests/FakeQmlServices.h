@@ -1,5 +1,6 @@
 #pragma once
 
+#include "OverviewThumbnails.h"
 #include "AudioService.h"
 #include "BatteryService.h"
 #include "BatteryState.h"
@@ -1849,6 +1850,7 @@ class FakeQmlServices {
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "CompositorTestSeed", &compositor_test_seed_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "WindowPresentation", &windows_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "WindowSurface", &window_surface_) >= 0 &&
+           qmlRegisterSingletonInstance("HolonightShell", 1, 0, "OverviewThumbnails", &thumbnails_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "WorkspacePresentation", &presentation_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "IntegrationLoader", &integration_loader_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "NumberedTestProvider", &numbered_) >= 0 &&
@@ -1917,6 +1919,7 @@ class FakeQmlServices {
   FakeWindowSurface window_surface_;
   CompositorTestSeed compositor_test_seed_{compositor_};
   FakeNumberedProvider numbered_;
+  OverviewThumbnails thumbnails_;
   WorkspacePresentation presentation_{&compositor_, &numbered_};
   IntegrationLoader integration_loader_{QStringList{}, QProcessEnvironment{}};
   BatteryService battery_;

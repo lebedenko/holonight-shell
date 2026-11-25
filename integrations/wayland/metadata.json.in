@@ -4,6 +4,6 @@
   "markers": [],
   "fallback": true,
   "shellVersion": "@PROJECT_VERSION@",
-  "iid": "org.holonight.Integration/4.0",
+  "iid": "org.holonight.Integration/5.0",
   "library": "@CMAKE_SHARED_MODULE_PREFIX@holonight_backend_wayland@CMAKE_SHARED_MODULE_SUFFIX@"
 }

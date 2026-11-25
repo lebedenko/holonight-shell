@@ -8,7 +8,31 @@ Numbered backends provide the IDs mapped to their numeric slots. The shell fills
 
 The overview uses the compositor snapshot and catalog independently of the taskbar policy. Exact activation uses Hyprland addresses, Sway container IDs and Labwc toplevel handles. The shell validates selections against the latest snapshot, and Hyprland and Sway recheck queued exact commands after refresh. Selection follows stable workspace and window IDs across updates.
 
-Build the shell against the provider revision containing the workspace overview snapshot fields. Integration interface 4.0 rejects plugins built against the previous snapshot layout. See the [umbrella contract and dependency order](../../../docs/initiatives/workspace-overview.md).
+Build the shell and its integration plugins against the provider revision that publishes
+`CompositorWindow::foreign_toplevel_identifier`. Integration interface 5.0 guards the
+snapshot layout. See the [umbrella contract and dependency order](../../../docs/initiatives/workspace-overview.md).
+
+## Live previews
+
+On Hyprland, the shell joins the full address from `hyprland-toplevel-mapping-v1` to
+the window catalog. On Sway, the provider supplies the optional
+`foreign_toplevel_identifier` from `GET_TREE`, and the shell joins it to
+`ext-foreign-toplevel-list-v1` by exact string equality. Sway activation still uses
+the container ID. Labwc keeps icon tiles because its activation and capture
+protocols expose different handles with no verified exact mapping.
+
+A dedicated Wayland connection starts when the overview opens on a supported
+backend. The shell gives the selected workspace priority among workspace cards
+in the viewport, with at most eight capture sessions and one request every
+200 ms per window. It negotiates 32-bit shared-memory buffers through
+`ext-image-copy-capture-v1` and shares downscaled images by window ID. A new
+frame updates the preview without changing the workspace model or selection.
+
+Tiles show their icon and title while a preview is unavailable. The compositor
+may wait for new damage indefinitely, in which case the last good frame stays
+visible. A closed handle, lost source, or capture failure clears the preview.
+Dismissing the overview or locking the session releases the capture connection
+and clears all frames.
 
 ## Acceptance
 
@@ -17,4 +41,24 @@ Build the shell against the provider revision containing the workspace overview 
 - On each compositor, open the overlay on a focused second output, switch to a workspace on another output and activate one of two windows with the same title. Remove the output while the overlay is open, verify that it closes, then reopen it and verify that Escape and outside click restore client focus.
 - Check Hyprland and Sway with tiled and floating windows, including a fractionally scaled output. On Sway also check that tabbed and stacked windows remain accessible from the selected workspace's list. On Labwc verify that the workspace buttons omit unknown occupancy and that native Alt+Tab is still available.
 
-Live previews are a follow-up gated on verified identity and repeated frame delivery for the same window.
+- Open two same-title windows with different content. Verify both previews and activate one by exact ID.
+  Resize or close a window during capture. Verify that the preview clears on closure or dismissal and that missing
+  capture protocols leave icon tiles available.
+- On Hyprland and Sway, change a test window's content while its workspace stays inactive. Check for distinct
+  preview frames or document compositor stalls. On Sway, include hidden tabbed and stacked windows and check
+  physical-output sharpness at fractional scale.
+
+
+## Verified preview behavior
+
+- Live Hyprland and headless Sway 1.12 showed different previews for two same-title
+  windows, activated the chosen ID, and delivered a second color from a deliberately
+  changing client while its workspace stayed inactive.
+- Both compositors cleared a closed window's preview and stopped requesting frames
+  after dismissal. Sway resized a live shared-memory buffer to 700 × 400 and
+  delivered a new frame. Hidden tabbed and stacked Sway windows returned frames for
+  their exact identifiers.
+- With the copy-capture global withheld, the Sway overview opened with icon tiles.
+  Nested Sway at scale 1.25 also rendered previews and passed the resize and
+  dismissal checks. Native Sway physical-output sharpness at fractional scale
+  remains unverified. See [Sway issue #9113](https://github.com/swaywm/sway/issues/9113).

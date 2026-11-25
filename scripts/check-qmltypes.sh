@@ -25,6 +25,7 @@ required_types=(
   "WindowPresentation"
   "WindowSurface"
   "WorkspacePresentation"
+  "OverviewThumbnails"
   "IntegrationLoader"
 )
 

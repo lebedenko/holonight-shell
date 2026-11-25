@@ -70,7 +70,14 @@ void WindowSurface::show(const QString& name, const QRectF& anchor) {
   anchor_ = localAnchor(anchor, screen->geometry());
   emit opened();
   emit changed();
-  const bool opened_surface = openSurface(surfaceSpec(screen, mode_ == 3, workspaceOverview()));
+  auto spec = surfaceSpec(screen, mode_ == 3, workspaceOverview());
+  if (workspaceOverview() && overview_engine_setup_) {
+    spec.before_load = [setup = overview_engine_setup_, decorate = spec.before_load](QQmlEngine* engine) {
+      decorate(engine);
+      setup(*engine);
+    };
+  }
+  const bool opened_surface = openSurface(spec);
   emit changed();
   if (!opened_surface) {
     emit dismissed();

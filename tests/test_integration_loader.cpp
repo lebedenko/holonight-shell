@@ -168,7 +168,7 @@ TEST(IntegrationLoader, RejectsPreviousAbiInLibraryAndCatalog) {
   QFile catalog(isolated.filePath("old.json"));
   ASSERT_TRUE(catalog.open(QIODevice::WriteOnly));
   catalog.write(QJsonDocument(QJsonObject{
-                                  {"iid", "org.holonight.Integration/2.0"},
+                                  {"iid", "org.holonight.Integration/4.0"},
                                   {"id", "old"},
                                   {"library", QFileInfo(OLD_PLUGIN).fileName()},
                                   {"shellVersion", HOLONIGHT_INTEGRATION_VERSION},

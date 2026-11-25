@@ -1,4 +1,6 @@
 add_library(holonight_app STATIC
+    app/OverviewThumbnails.h
+    app/OverviewThumbnails.cpp
     app/BluetoothService.h
     app/BluetoothService.cpp
     app/ControlCommandBuffer.h
@@ -10,6 +12,30 @@ add_library(holonight_app STATIC
     app/SettingsNavigationService.h
     app/SettingsNavigationService.cpp
 )
+
+set(_capture_protocols
+    "${PROJECT_SOURCE_DIR}/protocols/hyprland-toplevel-mapping-v1.xml"
+    "${PROJECT_SOURCE_DIR}/protocols/wlr-foreign-toplevel-management-unstable-v1.xml"
+)
+foreach(_protocol IN ITEMS ext-foreign-toplevel-list ext-image-capture-source ext-image-copy-capture)
+  list(APPEND _capture_protocols "${WAYLAND_PROTOCOLS_PKGDATADIR}/staging/${_protocol}/${_protocol}-v1.xml")
+endforeach()
+foreach(_protocol_xml IN LISTS _capture_protocols)
+  if(NOT EXISTS "${_protocol_xml}")
+    message(FATAL_ERROR "Missing workspace preview Wayland protocol XML: ${_protocol_xml}")
+  endif()
+  get_filename_component(_protocol "${_protocol_xml}" NAME_WE)
+  set(_header "${CMAKE_CURRENT_BINARY_DIR}/${_protocol}-client.h")
+  set(_code "${CMAKE_CURRENT_BINARY_DIR}/${_protocol}-client.c")
+  add_custom_command(OUTPUT "${_header}" "${_code}"
+      COMMAND Wayland::Scanner client-header "${_protocol_xml}" "${_header}"
+      COMMAND Wayland::Scanner private-code "${_protocol_xml}" "${_code}"
+      DEPENDS "${_protocol_xml}" Wayland::Scanner
+      VERBATIM)
+  target_sources(holonight_app PRIVATE "${_header}" "${_code}")
+endforeach()
+target_include_directories(holonight_app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(holonight_app PRIVATE PkgConfig::WAYLAND_CLIENT Qt6::Quick)
 
 target_link_libraries(holonight_app PUBLIC
     HoloNightSystem::Bluetooth

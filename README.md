@@ -257,6 +257,8 @@ Super+Shift+Tab opens the [workspace overview](docs/sdd/workspace-overview.md).
 Use the arrow keys or H/J/K/L to navigate, Tab to switch between workspaces and
 windows, and Enter to activate. Escape or a click outside closes the overview.
 The command-line equivalent is `holonight-shell --toggle-workspace-overview`.
+On Hyprland and Sway, workspace cards show live window previews when the
+compositor provides capture. Icons and titles remain available as a fallback.
 
 The compositor calls `holonight-session-finalize` with its display and compositor
 marker. UWSM waits for `HOLONIGHT_SESSION_READY` before graphical-session activation;

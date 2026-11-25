@@ -35,9 +35,11 @@
 #include "NotificationService.h"
 #include "OsdController.h"
 #include "OsdSurface.h"
+#include "OverviewThumbnails.h"
 #include "PackageUpdatesService.h"
 #include "PortalService.h"
 #include "StorageService.h"
+#include "WindowCatalog.h"
 #include "WindowPresentation.h"
 #include "WindowSurface.h"
 #include "WorkspacePresentation.h"
@@ -209,6 +211,36 @@ void ShellApplication::registerQmlTypes() {
   window_surface_ = new WindowSurface(this);
   auto* window_surface = window_surface_;
   reg(window_surface, "WindowSurface");
+  auto* thumbnails = new OverviewThumbnails(this);
+  reg(thumbnails, "OverviewThumbnails");
+  window_surface->setOverviewEngineSetup([thumbnails](QQmlEngine& engine) { thumbnails->decorateEngine(engine); });
+  connect(window_surface, &WindowSurface::opened, thumbnails, [this, thumbnails, window_surface] {
+    if (!window_surface->workspaceOverview() || idle_service_->sessionLocked()) {
+      return;
+    }
+    const auto name = integration_->backendName();
+    auto backend = OverviewThumbnails::Backend::Unsupported;
+    if (name == QLatin1String("hyprland")) {
+      backend = OverviewThumbnails::Backend::Hyprland;
+    } else if (name == QLatin1String("sway")) {
+      backend = OverviewThumbnails::Backend::Sway;
+    }
+    thumbnails->start(backend, [this, backend](const QString& id) {
+      const auto* window = compositor_->windowCatalog().find(id);
+      if (window == nullptr) {
+        return QString{};
+      }
+      return backend == OverviewThumbnails::Backend::Hyprland ? window->id
+                                                              : window->foreign_toplevel_identifier.value_or(QString{});
+    });
+  });
+  connect(window_surface, &WindowSurface::dismissed, thumbnails, &OverviewThumbnails::stop);
+  connect(idle_service_, &IdleService::sessionLockedChanged, window_surface, [this, thumbnails, window_surface] {
+    if (idle_service_->sessionLocked() && window_surface->workspaceOverview()) {
+      thumbnails->stop();
+      window_surface->hide();
+    }
+  });
   connect(window_surface, &WindowSurface::opened, windows, [windows, window_surface] {
     if (!window_surface->workspaceOverview()) {
       windows->beginOverview();
@@ -216,7 +248,7 @@ void ShellApplication::registerQmlTypes() {
   });
   connect(window_surface, &WindowSurface::dismissed, windows, &WindowPresentation::endOverview);
   connect(control_server_, &ControlServer::toggleWorkspaceOverviewRequested, this, [this, window_surface] {
-    if (workspace_presentation_->overviewAvailable()) {
+    if (workspace_presentation_->overviewAvailable() && !idle_service_->sessionLocked()) {
       window_surface->toggleWorkspaceOverview(resolveOsdMonitor());
     }
   });

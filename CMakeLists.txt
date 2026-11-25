@@ -31,7 +31,9 @@ option(ENABLE_COVERAGE "Instrument for gcov/gcovr coverage reporting" OFF)
 
 install(
   FILES LICENSE THIRD_PARTY_NOTICES.md
+        LICENSES/BSD-3-Clause.txt
         LICENSES/GPL-3.0-or-later.txt
+        LICENSES/HPND-sell-variant.txt
         LICENSES/MIT.txt
   DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/${PROJECT_NAME}"
 )

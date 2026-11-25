@@ -19,6 +19,37 @@ FocusScope {
     property string windowId: ""
     property bool windowNavigation: false
 
+    function requestVisiblePreviews(): void {
+        if (!OverviewThumbnails.active)
+            return
+        const preferred = []
+        const others = []
+        for (let i = 0; i < workspaceRepeater.count; ++i) {
+            const card = workspaceRepeater.itemAt(i)
+            if (!card || !card.visible)
+                continue
+            const top = card.mapToItem(scroller.contentItem, 0, 0).y
+            if (top >= scroller.contentY + scroller.height || top + card.height <= scroller.contentY)
+                continue
+            const workspace = workspaces[i]
+            const ids = workspace.key === workspaceKey ? preferred : others
+            for (const window of workspace.windows)
+                ids.push(window.id)
+        }
+        OverviewThumbnails.setWindows(preferred.concat(others))
+    }
+
+    Timer {
+        id: previewUpdate
+        interval: 0
+        onTriggered: root.requestVisiblePreviews()
+    }
+
+    Connections {
+        target: OverviewThumbnails
+        function onActiveChanged() { previewUpdate.restart() }
+    }
+
     function chooseWorkspace(key: string): void {
         workspaceKey = key
         if (!navigableWindows.some(window => window.id === windowId))
@@ -72,7 +103,12 @@ FocusScope {
         }
     }
 
-    onWorkspacesChanged: if (!selectedWorkspace) workspaceKey = ""
+    onWorkspacesChanged: {
+        if (!selectedWorkspace)
+            workspaceKey = ""
+        previewUpdate.restart()
+    }
+    onWorkspaceKeyChanged: previewUpdate.restart()
     onNavigableWindowsChanged: {
         if (!navigableWindows.some(window => window.id === windowId))
             windowId = ""
@@ -83,6 +119,7 @@ FocusScope {
             ?? workspaces.find(card => card.active && card.output === WindowSurface.screenName)
             ?? workspaces.find(card => card.active) ?? workspaces[0]
         chooseWorkspace(initial?.key ?? "")
+        previewUpdate.restart()
         forceActiveFocus()
     }
 
@@ -178,6 +215,8 @@ FocusScope {
                 contentWidth: width
                 contentHeight: content.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
+                onContentYChanged: previewUpdate.restart()
+                onHeightChanged: previewUpdate.restart()
                 clip: true
 
                 Controls.ScrollBar.vertical: Controls.ScrollBar {
@@ -191,6 +230,7 @@ FocusScope {
 
                     Item {
                         id: workspaceGrid
+                        onCellHeightChanged: previewUpdate.restart()
                         Layout.fillWidth: true
                         readonly property int spacing: 10
                         readonly property int columns: Math.max(1, Math.min(5, Math.floor((width + spacing) / 170)))
@@ -210,6 +250,7 @@ FocusScope {
                                 readonly property var windows: modelData.windows
                                 readonly property var spatial: windows.filter(window => window.rect.width > 0)
                                 readonly property var symbolic: windows.filter(window => window.rect.width <= 0)
+                                Component.onCompleted: previewUpdate.restart()
 
                                 x: (index % workspaceGrid.columns) * (width + workspaceGrid.spacing)
                                 y: Math.floor(index / workspaceGrid.columns) * (height + workspaceGrid.spacing)
@@ -303,6 +344,7 @@ FocusScope {
                                                 delegate: WindowTile {
                                                     required property var modelData
                                                     window: modelData
+                                                    preview: true
                                                     x: modelData.rect.x * arrangement.width
                                                     y: modelData.rect.y * arrangement.height
                                                     width: modelData.rect.width * arrangement.width
@@ -325,6 +367,7 @@ FocusScope {
                                                 delegate: WindowTile {
                                                     required property var modelData
                                                     window: modelData
+                                                    preview: true
                                                     width: (symbols.width + symbols.spacing) / symbols.columns - symbols.spacing
                                                     height: Math.max(1, (symbols.height + symbols.spacing) / symbols.rowsNeeded - symbols.spacing)
                                                 }
@@ -413,6 +456,7 @@ FocusScope {
         objectName: "workspaceWindowTile-" + window.id
         required property var window
         property bool selected: false
+        property bool preview: false
         readonly property string title: window.title || qsTr("Window")
 
         clip: true
@@ -430,7 +474,18 @@ FocusScope {
             onClicked: root.activateWindow(tile.window)
         }
 
+        Image {
+            id: thumbnail
+            anchors.fill: parent
+            anchors.margins: 1
+            source: tile.preview ? OverviewThumbnails.frameUrl(tile.window.id, OverviewThumbnails.revision) : ""
+            cache: false
+            fillMode: Image.PreserveAspectFit
+            visible: status === Image.Ready
+        }
+
         RowLayout {
+            visible: !thumbnail.visible
             anchors.fill: parent
             anchors.margins: 4
             spacing: 5

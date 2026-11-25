@@ -5,6 +5,8 @@
 | Path | Source | Revision | Copyright | License | Modifications |
 |---|---|---|---|---|---|
 | `protocols/ext-idle-notify-v1.xml` | [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols) | Vendored protocol version 2 | Martin Gräßlin; Simon Ser | MIT | None to the embedded notice or protocol contract. |
+| `protocols/hyprland-toplevel-mapping-v1.xml` | [hyprland-protocols](https://github.com/hyprwm/hyprland-protocols/blob/main/protocols/hyprland-toplevel-mapping-v1.xml) | Protocol version 1 | WhySoBad | BSD-3-Clause | None |
+| `protocols/wlr-foreign-toplevel-management-unstable-v1.xml` | [wlr-protocols](https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/blob/master/unstable/wlr-foreign-toplevel-management-unstable-v1.xml) | Protocol version 3, copied from holonight-system-services | Ilia Bozhinov | HPND-sell-variant | None |
 
 The full license texts are installed from `LICENSES/`.
 

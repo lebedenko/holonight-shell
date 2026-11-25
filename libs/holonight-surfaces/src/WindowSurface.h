@@ -7,6 +7,9 @@
 #include <QStringList>
 #include <QtQml/qqml.h>
 
+#include <functional>
+#include <utility>
+
 class WindowSurface final : public TransientSurfaceHost {
   Q_OBJECT
   QML_ELEMENT
@@ -31,6 +34,7 @@ class WindowSurface final : public TransientSurfaceHost {
   [[nodiscard]] QString target() const { return target_; }
   [[nodiscard]] QStringList choices() const { return choices_; }
   [[nodiscard]] bool workspaceOverview() const { return mode_ == kWorkspaceOverviewMode; }
+  void setOverviewEngineSetup(std::function<void(QQmlEngine&)> setup) { overview_engine_setup_ = std::move(setup); }
   void toggleWorkspaceOverview(const QString& screen);
   Q_INVOKABLE void toggle(const QString& screen = {}, const QRectF& anchor = {});
   Q_INVOKABLE void menu(const QString& identifier, const QString& screen, const QRectF& anchor = {},
@@ -56,4 +60,5 @@ class WindowSurface final : public TransientSurfaceHost {
   QString target_;
   QString screen_name_;
   QStringList choices_;
+  std::function<void(QQmlEngine&)> overview_engine_setup_;
 };
