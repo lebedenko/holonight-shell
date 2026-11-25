@@ -32,18 +32,23 @@ bool CompositorService::isOutputEmpty(const QString& output) const {
     return workspace.outputs.contains(output) && workspace.active && workspace.occupied.value_or(true);
   });
 }
-void CompositorService::activateWorkspace(const QString& workspace_id) {
+void CompositorService::activateWorkspace(const QString& workspace_id) { (void)tryActivateWorkspace(workspace_id); }
+bool CompositorService::tryActivateWorkspace(const QString& workspace_id) {
   if (!snapshot_.connected || !snapshot_.capabilities.workspace_activation || workspace_id.isEmpty()) {
-    return;
+    return false;
   }
-  const auto found = std::ranges::find(snapshot_.workspaces, workspace_id, &CompositorWorkspace::id);
-  if (found == snapshot_.workspaces.end() || !found->can_activate) {
-    return;
+  const auto is_target = [&workspace_id](const CompositorWorkspace& workspace) {
+    return workspace.id == workspace_id && workspace.can_activate;
+  };
+  if (!std::ranges::any_of(snapshot_.workspaces, is_target) &&
+      !std::ranges::any_of(snapshot_.special_workspaces, is_target)) {
+    return false;
   }
   emit workspaceActivationRequested(workspace_id);
   if (backend_ != nullptr) {
     backend_->activateWorkspace(workspace_id);
   }
+  return true;
 }
 WindowActivationResult CompositorService::requestWindowActivation(const WindowActivationRequest& request) {
   if (!isValidWindowActivationRequest(request)) {
@@ -81,6 +86,7 @@ void CompositorService::publishSnapshot(CompositorSnapshot snapshot) {
     snapshot.capabilities = {};
     snapshot.focused_output.clear();
     snapshot.workspaces.clear();
+    snapshot.special_workspaces.clear();
     snapshot.windows.clear();
     snapshot.active_windows.clear();
     snapshot.occupied_outputs.clear();

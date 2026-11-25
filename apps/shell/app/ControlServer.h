@@ -17,6 +17,7 @@ class ControlServer : public QObject {
     Unknown,
     ToggleLauncher,
     ToggleWindowOverview,
+    ToggleWorkspaceOverview,
     ToggleSidebar,
     ToggleChat,
   };
@@ -42,6 +43,7 @@ class ControlServer : public QObject {
  Q_SIGNALS:
   void toggleLauncherRequested();
   void toggleWindowOverviewRequested();
+  void toggleWorkspaceOverviewRequested();
   void toggleSidebarRequested(const QString& monitor_name);
   void toggleChatRequested(const QString& monitor_name);
 

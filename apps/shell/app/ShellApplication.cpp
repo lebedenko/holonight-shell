@@ -209,8 +209,23 @@ void ShellApplication::registerQmlTypes() {
   window_surface_ = new WindowSurface(this);
   auto* window_surface = window_surface_;
   reg(window_surface, "WindowSurface");
-  connect(window_surface, &WindowSurface::opened, windows, &WindowPresentation::beginOverview);
+  connect(window_surface, &WindowSurface::opened, windows, [windows, window_surface] {
+    if (!window_surface->workspaceOverview()) {
+      windows->beginOverview();
+    }
+  });
   connect(window_surface, &WindowSurface::dismissed, windows, &WindowPresentation::endOverview);
+  connect(control_server_, &ControlServer::toggleWorkspaceOverviewRequested, this, [this, window_surface] {
+    if (workspace_presentation_->overviewAvailable()) {
+      window_surface->toggleWorkspaceOverview(resolveOsdMonitor());
+    }
+  });
+  connect(workspace_presentation_, &WorkspacePresentation::revisionChanged, window_surface, [this, window_surface] {
+    if (window_surface->visible() && window_surface->workspaceOverview() &&
+        !workspace_presentation_->overviewAvailable()) {
+      window_surface->hide();
+    }
+  });
   connect(control_server_, &ControlServer::toggleWindowOverviewRequested, this, [this, windows, window_surface] {
     if (windows->overviewAccess()) {
       window_surface->toggle(resolveOsdMonitor());

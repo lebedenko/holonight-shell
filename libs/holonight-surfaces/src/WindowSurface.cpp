@@ -10,15 +10,26 @@
 using namespace Holonight::Wayland;
 
 void WindowSurface::toggle(const QString& screen, const QRectF& anchor) {
-  if (hasSurface()) {
+  if (hasSurface() && !workspaceOverview()) {
     hide();
     return;
+  }
+  if (workspaceOverview() && hasSurface()) {
+    hide();
   }
   mode_ = 0;
   target_.clear();
   choices_.clear();
   beside_anchor_ = false;
   show(screen, anchor);
+}
+void WindowSurface::toggleWorkspaceOverview(const QString& screen) {
+  const bool closing = hasSurface() && workspaceOverview();
+  hide();
+  if (!closing) {
+    mode_ = kWorkspaceOverviewMode;
+    show(screen);
+  }
 }
 void WindowSurface::menu(const QString& identifier, const QString& screen, const QRectF& anchor, bool beside) {
   hide();
@@ -59,16 +70,16 @@ void WindowSurface::show(const QString& name, const QRectF& anchor) {
   anchor_ = localAnchor(anchor, screen->geometry());
   emit opened();
   emit changed();
-  const bool opened_surface = openSurface(surfaceSpec(screen, mode_ == 3));
+  const bool opened_surface = openSurface(surfaceSpec(screen, mode_ == 3, workspaceOverview()));
   emit changed();
   if (!opened_surface) {
     emit dismissed();
   }
 }
-LayerSurfaceSpec WindowSurface::surfaceSpec(QScreen* screen, bool /*desktop_menu*/) {
+LayerSurfaceSpec WindowSurface::surfaceSpec(QScreen* screen, bool /*desktop_menu*/, bool workspace_overview) {
   return {
       .output = screen,
-      .name_space = QStringLiteral("window-overview"),
+      .name_space = workspace_overview ? QStringLiteral("workspace-overview") : QStringLiteral("window-overview"),
       .layer = Layer::Overlay,
       .anchors = Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
       .width = 0,
@@ -76,7 +87,8 @@ LayerSurfaceSpec WindowSurface::surfaceSpec(QScreen* screen, bool /*desktop_menu
       // All menu anchors use the full output coordinate space.
       .exclusive_zone = -1,
       .keyboard_interactivity = KeyboardInteractivity::Exclusive,
-      .qml_url = QUrl(QStringLiteral("qrc:/HolonightShell/Windows/WindowOverlay.qml")),
+      .qml_url = QUrl(workspace_overview ? QStringLiteral("qrc:/HolonightShell/Windows/WorkspaceOverview.qml")
+                                         : QStringLiteral("qrc:/HolonightShell/Windows/WindowOverlay.qml")),
       .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
       .color = Qt::transparent,
       .before_load =

@@ -28,6 +28,7 @@ class WindowCatalog {
       }
     }
   }
+  [[nodiscard]] const QList<CompositorWindow>& windows() const { return windows_; }
   [[nodiscard]] const CompositorWindow* find(const QString& identifier) const {
     for (const auto& window : windows_) {
       if (window.id == identifier) {

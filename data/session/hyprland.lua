@@ -1,5 +1,6 @@
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.bind("SUPER + C", hl.dsp.window.close())
+hl.bind("SUPER + SHIFT + TAB", hl.dsp.exec_cmd("holonight-shell --toggle-workspace-overview"))
 hl.bind("SUPER + E", hl.dsp.exec_cmd("uwsm app -- hn-files"))
 for _, direction in ipairs({"left", "right", "up", "down"}) do
     hl.bind("SUPER + " .. direction, hl.dsp.focus({ direction = direction }))

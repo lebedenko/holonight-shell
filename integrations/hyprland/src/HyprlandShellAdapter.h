@@ -17,6 +17,9 @@ class HyprlandShellAdapter final : public CompositorBackend, public NumberedWork
   }
   void start() override { backend_->start(); }
   void activateWorkspace(const QString& identifier) override { backend_->activateWorkspace(identifier); }
+  WindowCommandResult requestWindowCommand(const QString& identifier, WindowCommand command) override {
+    return backend_->requestWindowCommand(identifier, command);
+  }
   WindowActivationResult requestWindowActivation(const WindowActivationRequest& request) override {
     return backend_->requestWindowActivation(request);
   }

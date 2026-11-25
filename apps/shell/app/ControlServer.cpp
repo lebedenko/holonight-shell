@@ -38,6 +38,9 @@ QString ControlServer::socketPath() {
 
 ControlServer::DecodedCommand ControlServer::decodeCommand(const QByteArray& command) {
   const QByteArray trimmed = command.trimmed();
+  if (trimmed == QByteArrayLiteral("toggle-workspace-overview")) {
+    return {.type = CommandType::ToggleWorkspaceOverview};
+  }
   if (trimmed == QByteArrayLiteral("toggle-window-overview")) {
     return {.type = CommandType::ToggleWindowOverview};
   }
@@ -81,6 +84,9 @@ void ControlServer::handleConnection() {
 void ControlServer::handleCommand(const QByteArray& command) {
   const DecodedCommand decoded = decodeCommand(command);
   switch (decoded.type) {
+    case CommandType::ToggleWorkspaceOverview:
+      emit toggleWorkspaceOverviewRequested();
+      break;
     case CommandType::ToggleWindowOverview:
       emit toggleWindowOverviewRequested();
       break;

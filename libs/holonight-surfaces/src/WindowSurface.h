@@ -30,19 +30,23 @@ class WindowSurface final : public TransientSurfaceHost {
   [[nodiscard]] int mode() const { return mode_; }
   [[nodiscard]] QString target() const { return target_; }
   [[nodiscard]] QStringList choices() const { return choices_; }
+  [[nodiscard]] bool workspaceOverview() const { return mode_ == kWorkspaceOverviewMode; }
+  void toggleWorkspaceOverview(const QString& screen);
   Q_INVOKABLE void toggle(const QString& screen = {}, const QRectF& anchor = {});
   Q_INVOKABLE void menu(const QString& identifier, const QString& screen, const QRectF& anchor = {},
                         bool beside = false);
   Q_INVOKABLE void chooser(const QStringList& ids, const QString& screen, const QRectF& anchor = {});
   Q_INVOKABLE void desktopMenu(const QString& screen, qreal position_x = -1, qreal position_y = -1);
   Q_INVOKABLE void hide();
-  [[nodiscard]] static Holonight::Wayland::LayerSurfaceSpec surfaceSpec(QScreen* screen, bool desktop_menu = false);
+  [[nodiscard]] static Holonight::Wayland::LayerSurfaceSpec surfaceSpec(QScreen* screen, bool desktop_menu = false,
+                                                                        bool workspace_overview = false);
  Q_SIGNALS:
   void changed();
   void opened();
   void dismissed();
 
  private:
+  static constexpr int kWorkspaceOverviewMode = 4;
   void show(const QString& name, const QRectF& anchor = {});
   QRectF anchor_;
   bool beside_anchor_{false};

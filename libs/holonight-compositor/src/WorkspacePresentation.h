@@ -7,12 +7,17 @@ class WorkspacePresentation final : public QObject {
   QML_ELEMENT
   QML_SINGLETON
   Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+  Q_PROPERTY(QVariantMap overview READ overview NOTIFY revisionChanged)
   Q_PROPERTY(bool sectionVisible READ sectionVisible NOTIFY revisionChanged)
   Q_PROPERTY(bool useNumericWorkspacePresentation READ useNumericWorkspacePresentation NOTIFY revisionChanged)
   Q_PROPERTY(int workspaceDisplayCount READ workspaceDisplayCount WRITE setWorkspaceDisplayCount NOTIFY
                  workspaceDisplayCountChanged)
  public:
   WorkspacePresentation(CompositorService* service, NumberedWorkspaceProvider* provider, QObject* parent = nullptr);
+  [[nodiscard]] bool overviewAvailable() const;
+  [[nodiscard]] QVariantMap overview() const;
+  Q_INVOKABLE bool activateOverviewWorkspace(const QString& id, int slot);
+  Q_INVOKABLE bool activateOverviewWindow(const QString& id, const QString& workspace_id);
   [[nodiscard]] int revision() const { return service_->revision(); }
   [[nodiscard]] bool useNumericWorkspacePresentation() const { return eligible_; }
   [[nodiscard]] bool sectionVisible() const {

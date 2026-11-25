@@ -202,6 +202,7 @@ class Sessions(unittest.TestCase):
             'hyprland': ('hypr/hyprland.lua', '''
 hl.dsp.exec_cmd("holonight-shell --toggle-launcher")
 hl.dsp.exec_cmd("holonight-shell --toggle-window-overview")
+hl.dsp.exec_cmd("holonight-shell --toggle-workspace-overview")
 hl.window_rule({ match = { class = "^holonight-polkit-agent$" } })
 hl.exec_cmd("nc -U /run/holonight-shell/control.sock")
 '''),

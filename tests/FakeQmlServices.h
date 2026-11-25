@@ -31,9 +31,11 @@
 #include <QDirIterator>
 #include <QEventLoop>
 #include <QFile>
+#include <QGuiApplication>
 #include <QPointF>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QStringListModel>
@@ -1571,10 +1573,67 @@ class FakeWindowSurface : public QObject {
   QStringList choices_;
 };
 
+class TestWindowCommandBackend : public CompositorBackend {
+ public:
+  void start() override {}
+  void activateWorkspace(const QString&) override {}
+  WindowCommandResult requestWindowCommand(const QString& id, WindowCommand command) override {
+    if (command != WindowCommand::Activate) {
+      return WindowCommandResult::Unsupported;
+    }
+    activated_id = id;
+    return WindowCommandResult::Accepted;
+  }
+
+  QString activated_id;
+};
+
 class CompositorTestSeed : public QObject {
   Q_OBJECT
  public:
   explicit CompositorTestSeed(CompositorService& service) : service_(service) {}
+  Q_INVOKABLE QString activatedWindow() const {
+    return static_cast<TestWindowCommandBackend*>(service_.backend())->activated_id;
+  }
+  Q_INVOKABLE void seedWorkspaceOverview(bool membership, bool first = true, bool reversed = false) {
+    static_cast<TestWindowCommandBackend*>(service_.backend())->activated_id.clear();
+    CompositorSnapshot snapshot{
+        .connected = true,
+        .capabilities = {.window_listing = true,
+                         .workspace_listing = true,
+                         .workspace_activation = true,
+                         .window_workspace_membership = membership},
+        .workspaces = {{.id = "1",
+                        .display_name = "1",
+                        .active = true,
+                        .focused = true,
+                        .occupied = membership ? std::optional(true) : std::nullopt}},
+    };
+    const auto* screen = QGuiApplication::primaryScreen();
+    const QRectF bounds = screen ? QRectF(screen->geometry()) : QRectF{};
+    if (screen != nullptr) {
+      snapshot.workspaces.first().outputs = {screen->name()};
+    }
+    const auto append = [&snapshot, membership, bounds](const QString& id) {
+      std::optional<QRectF> rect;
+      if (membership && id == QStringLiteral("first") && bounds.isValid()) {
+        rect.emplace(bounds.x(), bounds.y(), bounds.width() / 2, bounds.height());
+      }
+      snapshot.windows.append({.id = id,
+                               .title = "Duplicate title",
+                               .operations = {WindowCommand::Activate},
+                               .workspace_id = membership ? std::optional(QStringLiteral("1")) : std::nullopt,
+                               .layout_rect = rect});
+    };
+    if (first && !reversed) {
+      append(QStringLiteral("first"));
+    }
+    append(QStringLiteral("second"));
+    if (first && reversed) {
+      append(QStringLiteral("first"));
+    }
+    service_.publishSnapshotForTest(std::move(snapshot));
+  }
   Q_INVOKABLE void updateWindowTitle(const QString& identifier, const QString& title) {
     auto snapshot = service_.snapshot();
     snapshot.active_windows[QStringLiteral("DP-1")].title = title;
@@ -1853,7 +1912,7 @@ class FakeQmlServices {
   FakeIdleService idle_;
   ConfigService config_service_;
   // Record activation requests without sending commands to a real compositor.
-  CompositorService compositor_;
+  CompositorService compositor_{std::make_unique<TestWindowCommandBackend>()};
   WindowPresentation windows_{&compositor_, true};
   FakeWindowSurface window_surface_;
   CompositorTestSeed compositor_test_seed_{compositor_};

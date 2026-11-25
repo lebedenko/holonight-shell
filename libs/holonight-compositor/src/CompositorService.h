@@ -62,6 +62,7 @@ class CompositorService final : public QObject {
   Q_INVOKABLE [[nodiscard]] QString activeWindowCategory(const QString& output) const;
   Q_INVOKABLE [[nodiscard]] bool isOutputEmpty(const QString& output) const;
   Q_INVOKABLE void activateWorkspace(const QString& workspace_id);
+  [[nodiscard]] bool tryActivateWorkspace(const QString& workspace_id);
   [[nodiscard]] WindowActivationResult requestWindowActivation(const WindowActivationRequest& request);
   QAbstractItemModel* toplevels() { return &toplevel_model_; }
   [[nodiscard]] bool canListWindows() const { return snapshot_.capabilities.window_listing; }

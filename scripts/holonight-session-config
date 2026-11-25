@@ -189,7 +189,7 @@ def preflight(compositor, selected, config_home, data):
                 inspect_command(shlex.join(rest), path, number, depth + 1)
                 continue
             client = name == 'holonight-shell' and len(words) == 2 and words[1] in (
-                '--toggle-launcher', '--toggle-window-overview')
+                '--toggle-launcher', '--toggle-window-overview', '--toggle-workspace-overview')
             service_start = (name == 'systemctl' and
                              (any(w in ('start', 'restart', 'try-restart') for w in words[1:])
                               or ('enable' in words[1:] and '--now' in words[1:])))

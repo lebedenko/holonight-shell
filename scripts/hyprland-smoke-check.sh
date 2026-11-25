@@ -127,6 +127,11 @@ Sidebar:
   4. Optional socket probe for the first monitor:
      printf 'sidebar:toggle:${monitor_name:-<monitor-name>}' | socat - UNIX-CONNECT:${control_socket}
 
+Workspace overview:
+  1. Focus a second output and press Super+Shift+Tab. Check that one overlay opens on the focused output and shows workspaces from both outputs.
+  2. Use Tab to enter the window list. Activate one of two windows with the same title and verify that the selected client receives focus.
+  3. Check focus restoration after Escape and outside click. Remove the focused output while the overlay is open, then reopen it on a remaining output.
+
 Launcher:
   1. Run: ${binary} --toggle-launcher
   2. The launcher opens on the focused monitor.

@@ -56,6 +56,8 @@ TEST(ControlCommandBuffer, RejectsOversizedCommand) {
 }
 
 TEST(ControlServer, DecodesWindowOverview) {
+  EXPECT_EQ(ControlServer::decodeCommand("toggle-workspace-overview").type,
+            ControlServer::CommandType::ToggleWorkspaceOverview);
   EXPECT_EQ(ControlServer::decodeCommand("toggle-window-overview").type,
             ControlServer::CommandType::ToggleWindowOverview);
 }

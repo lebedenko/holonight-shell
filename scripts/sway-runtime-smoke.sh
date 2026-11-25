@@ -72,7 +72,7 @@ sway_command 'workspace --no-auto-back-and-forth number 1'
 assert_workspace 1
 
 XDG_RUNTIME_DIR="${session_runtime}" WAYLAND_DISPLAY="${wayland_display}" SWAYSOCK="${sway_socket}" \
-  XDG_CURRENT_DESKTOP=sway timeout 12s "${shell_binary}" --debug --no-log-file >"${shell_log}" 2>&1 &
+  XDG_CURRENT_DESKTOP=sway timeout 16s "${shell_binary}" --debug --no-log-file >"${shell_log}" 2>&1 &
 shell_pid=$!
 capture_bar() {
   sleep 2
@@ -87,6 +87,16 @@ shell_process="$(pgrep -P "${shell_pid}" -x holonight-shell)"
 grep -q 'libholonight_backend_sway' "/proc/${shell_process}/maps"
 ! grep -Eq 'libholonight_backend_(hyprland|wayland)' "/proc/${shell_process}/maps"
 assert_workspace 1
+env XDG_RUNTIME_DIR="${session_runtime}" "${shell_binary}" --toggle-workspace-overview
+sleep 0.3
+if command -v wtype >/dev/null; then
+  env XDG_RUNTIME_DIR="${session_runtime}" WAYLAND_DISPLAY="${wayland_display}" \
+    wtype -s 300 -k Right -s 100 -k Return -s 200
+  assert_workspace 2
+  echo "Workspace overview activated a synthesized numbered slot"
+else
+  env XDG_RUNTIME_DIR="${session_runtime}" "${shell_binary}" --toggle-workspace-overview
+fi
 sway_command 'workspace --no-auto-back-and-forth number 5'
 capture_bar switched
 assert_workspace 5
@@ -102,7 +112,7 @@ shell_status=$?
 shell_pid=""
 set -e
 [[ ${shell_status} -eq 0 || ${shell_status} -eq 124 ]]
-! grep -Eiq 'fatal|failed to load|segmentation fault|assertion.*failed' "${shell_log}"
+! grep -Eiq 'fatal|failed to load|segmentation fault|assertion.*failed|WorkspaceOverview.*(Error|polish\(\) loop)|ReferenceError|TypeError' "${shell_log}"
 
 SWAYSOCK="${sway_socket}" swaymsg exit >/dev/null || true
 wait "${sway_pid}" || true

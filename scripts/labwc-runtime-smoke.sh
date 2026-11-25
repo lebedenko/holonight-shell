@@ -137,6 +137,28 @@ PYXML
   [[ "$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-activated")" == "${expected}" ]]
   echo 'Output removal dismissed the overview; reopening and activation on the remaining output passed'
 fi
+# Exercise the separate workspace overview and its global window list.
+"${shell_binary}" --toggle-workspace-overview
+sleep 0.3
+if command -v grim >/dev/null; then grim "${artifact_dir}/labwc-workspace-overview.png"; fi
+if command -v wtype >/dev/null; then
+  wtype -s 300 -k Tab -s 100 -k Return -s 200
+  selected="$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-activated")"
+  [[ "${selected}" == labwc-taskbar-first || "${selected}" == labwc-taskbar-second ]]
+  "${shell_binary}" --toggle-workspace-overview
+  sleep 0.3
+  wtype -s 300 -k Tab -s 100 -k Right -s 100 -k Return -s 200
+  [[ "$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-activated")" != "${selected}" ]]
+  "${shell_binary}" --toggle-workspace-overview
+  sleep 0.3
+  selected="$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-activated")"
+  wtype -s 300 -k Escape -s 200
+  [[ "$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-activated")" == "${selected}" ]]
+  echo 'Workspace overview global window activation and focus restoration passed'
+else
+  "${shell_binary}" --toggle-workspace-overview
+fi
+! grep -Eq '(WorkspaceOverview|WindowOverlay|WindowTaskbar).*(Error|polish\(\) loop)|ReferenceError|TypeError' "${HOME}/shell.log"
 # The compositor must survive a development shell restart.
 kill "${shell_pid}"
 wait "${shell_pid}" || true
