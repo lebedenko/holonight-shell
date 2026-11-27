@@ -34,6 +34,7 @@ class NotificationRuleModel : public QAbstractListModel {
   Q_ENUM(Roles)
 
   static constexpr qsizetype kMaxRuleCount = 256;
+  static QString normalizedDesktopEntryId(QString desktop_entry);
 
   explicit NotificationRuleModel(QObject* parent = nullptr);
   explicit NotificationRuleModel(NotificationRuleStore* store, const DesktopEntryScanner& scanner,
@@ -61,7 +62,6 @@ class NotificationRuleModel : public QAbstractListModel {
  private:
   void persist(const QString& action) const;
   [[nodiscard]] DesktopEntry displayDesktopEntry(const AppNotificationRule& rule) const;
-  static QString normalizedDesktopEntryId(QString desktop_entry);
   static QHash<QString, DesktopEntry> desktopEntriesById(const DesktopEntryScanner& scanner);
   static QList<AppNotificationRule> prunedRules(const QList<AppNotificationRule>& rules,
                                                 const QSet<QString>& installed_ids);

@@ -119,3 +119,30 @@ TEST(NotificationHover, hoverPausesAndResumesTimer) {
   EXPECT_EQ(closed.front().at(0).toUInt(), notif_id);
   EXPECT_EQ(closed.front().at(1).toUInt(), static_cast<uint>(NotifCloseReason::Expired));  // 1
 }
+
+TEST(NotificationHover, groupPausesNewArrivalsAndExpiresMembersIndependently) {
+  NotificationService service(nullptr, nullptr);
+  QSignalSpy closed(&service, &NotificationService::notificationClosed);
+  const QString monitor = QStringLiteral("DP-1");
+  auto data = makeNotif(monitor, 80);
+  data.app_name = QStringLiteral("Chat");
+  const uint32_t first = service.addOrReplace(data);
+  service.setGroupHovered(first, true);
+  data.expire_timeout_ms = 500;
+  const uint32_t second = service.addOrReplace(data);
+  data.expire_timeout_ms = 300;
+  data.id = second;
+  EXPECT_EQ(service.addOrReplace(data), second);
+
+  EXPECT_FALSE(closed.wait(600));
+  service.setGroupHovered(first, false);
+  ASSERT_TRUE(closed.wait(2000));
+  ASSERT_EQ(closed.size(), 1);
+  EXPECT_EQ(closed.front().at(0).toUInt(), first);
+  EXPECT_EQ(service.toastGroupsForMonitor(monitor)->rowCount(), 1);
+
+  ASSERT_TRUE(closed.wait(2000));
+  ASSERT_EQ(closed.size(), 2);
+  EXPECT_EQ(closed.back().at(0).toUInt(), second);
+  EXPECT_EQ(service.toastGroupsForMonitor(monitor)->rowCount(), 0);
+}

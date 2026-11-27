@@ -15,6 +15,7 @@ class CompositorService;
 class NotificationRuleModel;
 class NotificationStore;
 class QTimer;
+class ToastListModel;
 
 // QML-facing notification model and business logic. Owns the full notification
 // lifecycle: ID allocation, replace semantics, per-monitor visible/queue placement,
@@ -22,8 +23,7 @@ class QTimer;
 // lives in NotificationServer, which drives this class.
 //
 // The base QAbstractListModel exposes every live notification (visible + queued) in a
-// flat row order; QML consumes per-monitor, visible-only slices via
-// visibleModelForMonitor(), which returns a QSortFilterProxyModel.
+// flat row order. ToastStack consumes a separate per-monitor group model.
 class NotificationService : public QAbstractListModel {
   Q_OBJECT
   QML_ELEMENT
@@ -76,10 +76,22 @@ class NotificationService : public QAbstractListModel {
   // True while the monitor still has any visible or queued notification.
   [[nodiscard]] bool hasNotificationsForMonitor(const QString& monitor_name) const;
 
-  // Per-monitor, visible-only slice of the model for ToastStack.qml. Returns a cached
+  // Per-monitor, visible-only slice of individual notifications. Returns a cached
   // QSortFilterProxyModel (one per monitor) filtering MonitorRole == monitor_name and
   // lifecycle == Visible. Ownership stays with this service.
   Q_INVOKABLE QAbstractItemModel* visibleModelForMonitor(const QString& monitor_name);
+
+  enum ToastRoles : quint16 {
+    GroupIdRole = Qt::UserRole + 1,
+    PreviewRole,
+    MembersRole,
+    MemberCountRole,
+  };
+  Q_ENUM(ToastRoles)
+
+  Q_INVOKABLE QAbstractItemModel* toastGroupsForMonitor(const QString& monitor_name);
+  Q_INVOKABLE void dismissGroup(uint group_id);
+  Q_INVOKABLE void setGroupHovered(uint group_id, bool hovered);
 
   // Emits actionInvoked(notif_id, action_key) for the D-Bus relay, then closes the
   // notification with reason Closed — unless it is resident, which suppresses the close (REQ-F-026).
@@ -127,11 +139,17 @@ class NotificationService : public QAbstractListModel {
   // visible set when under max_visible; on overflow enqueues (FIFO), except a Critical
   // notification bumps the oldest non-critical visible one to the queue FRONT and takes its slot.
   void place(uint32_t notif_id, const QString& monitor_name);
+  [[nodiscard]] uint32_t matchingGroup(const QList<uint32_t>& groups, const QString& identity) const;
+  [[nodiscard]] uint32_t previewId(uint32_t group_id) const;
+  void setToastLifecycle(uint32_t notif_id, NotifLifecycle lifecycle);
+  void syncToastGroups(const QString& monitor_name);
+  void removeToastGroup(uint32_t group_id);
+
   // Promotes the front of a monitor's queue into its visible set when a slot frees up.
   void promoteFromQueue(const QString& monitor_name);
   // Removes a notification entirely: stops its timer, drops it from the visible/queue sets and
   // the model, emits notificationClosed(reason), then promotes the next queued one.
-  void closeNotification(uint32_t notif_id, NotifCloseReason reason);
+  void closeNotification(uint32_t notif_id, NotifCloseReason reason, bool promote = true);
   // Starts a fresh single-shot auto-dismiss timer (effective_timeout_ms); no-op when <= 0.
   void armTimeout(uint32_t notif_id);
   // Stops and disposes a notification's timer, if any.
@@ -153,9 +171,20 @@ class NotificationService : public QAbstractListModel {
   bool daemon_conflict_{false};
   QString daemon_conflict_owner_;
 
+  struct ToastGroup {
+    QString monitor;
+    QString identity;
+    QList<uint32_t> members;
+    ToastListModel* model{nullptr};
+    bool hovered{false};
+  };
+
+  QHash<uint32_t, ToastGroup> toast_groups_;
+  QHash<uint32_t, uint32_t> group_by_notification_;
+  QHash<QString, ToastListModel*> toast_models_;
   QHash<uint32_t, NotificationData> all_notifications_;  // id → data
-  QHash<QString, QList<uint32_t>> visible_by_monitor_;   // monitor → ordered visible ids
-  QHash<QString, QList<uint32_t>> queue_by_monitor_;     // monitor → FIFO queued ids
+  QHash<QString, QList<uint32_t>> visible_by_monitor_;   // monitor → ordered visible group ids
+  QHash<QString, QList<uint32_t>> queue_by_monitor_;     // monitor → FIFO queued group ids
   QList<uint32_t> row_order_;                            // flat model order (id per row)
   QHash<QString, QAbstractItemModel*> visible_models_;   // monitor → cached visible proxy
   QHash<uint32_t, QTimer*> timers_;                      // id → active auto-dismiss timer

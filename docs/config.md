@@ -89,7 +89,7 @@ refresh_interval = 600 # seconds; must be > 0
 
 [notifications]
 default_timeout_ms = 5000 # auto-dismiss delay for normal/low urgency; must be > 0
-max_visible = 3 # concurrent on-screen toasts per monitor; accepted: 1-10
+max_visible = 3 # concurrent on-screen toast groups per monitor; accepted: 1-10
 
 [osd]
 enabled = true            # master switch for the on-screen display
@@ -166,7 +166,15 @@ See the [design](sdd/weather-settings-sync.md).
 
 Notifications are served by the in-process freedesktop notification daemon. `notifications.default_timeout_ms`
 sets the auto-dismiss delay for normal/low urgency notifications; critical notifications stay until dismissed.
-`notifications.max_visible` limits concurrent on-screen toasts per monitor and must be in the accepted range.
+`notifications.max_visible` limits concurrent on-screen toast groups per monitor and must be in the accepted range.
+
+Notifications from the same app share a live toast on each monitor. The shell uses the
+normalized `desktop-entry` hint when present, then the trimmed app name. Notifications
+without either identifier have their own toast. The collapsed toast shows the newest
+critical entry if there is one, or the newest entry otherwise. Use the count button to
+expand the group and scroll through its live entries. Each entry has its own actions,
+close button, and expiry time. The collapsed close button dismisses the group. Hovering
+over the toast pauses every member's timer, including for entries that arrive during hover.
 
 The on-screen display is a transient overlay that reports volume, brightness, and keyboard-layout changes. It is
 event-driven: no surface exists until the first displayable change, so nothing appears at login. `osd.enabled = false`

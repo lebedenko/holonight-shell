@@ -26,7 +26,7 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Session | Canvas-drawn power button (top bar); session actions (lock, log out, sleep, reboot, shut down) are in the right sidebar |
 | Status popups | Click Network / Audio / Battery / Keyboard to open a positioned popup below the widget (notch aligned to widget center, per-id sizing) via `StatusPopupSurface`; dismiss by re-clicking, switching widgets, clicking outside, or Esc. The Audio popup is a mini-pavucontrol (Output / Input / Applications tabs with per-row mute + volume slider, click-row-to-set-default, and a Master Volume bar). The Battery popup is a compact panel: charge percent + fill bar, charge state with time-to-empty/full, conditional Health and Cycle-count rows, and a power-profile selector (Power Saver / Balanced / Performance circle buttons) backed by power-profiles-daemon — hidden when the daemon is absent |
 | Tooltips | 450 ms hover-delay tooltips on every widget via `TooltipSurface` |
-| Notifications | In-process freedesktop notification daemon (owns `org.freedesktop.Notifications`); HUD-styled toasts on the focused monitor with actions, body markup (`<b>/<i>/<u>/<a>`), per-urgency/category accent (critical red, IM/call/presence violet, else cyan), hover-pause timeouts, replace semantics, and a per-monitor critical-priority overflow queue (`max_visible`, default 3). Critical notifications (urgency=2) are persistent until dismissed and always bypass DND. Configurable via `[notifications]`. A topbar bell icon shows a pulsing violet badge when unread history entries exist; click opens the sidebar. History is persisted to `~/.local/state/holonight/notifications/history.json` (XDG_STATE_HOME). Dismissed notifications are never stored. Configurable via `[notifications.history]`. If another notification daemon already owns the bus name at startup, a diagnostic appears in the sidebar Notifications tab |
+| Notifications | In-process freedesktop notification daemon (owns `org.freedesktop.Notifications`); HUD-styled toasts grouped by app on the focused monitor with actions, body markup (`<b>/<i>/<u>/<a>`), per-urgency/category accent (critical red, IM/call/presence violet, else cyan), hover-pause timeouts, replace semantics, and a per-monitor critical-priority overflow queue (`max_visible`, default 3). Critical notifications (urgency=2) are persistent until dismissed and always bypass DND. Configurable via `[notifications]`. A topbar bell icon shows a pulsing violet badge when unread history entries exist; click opens the sidebar. History is persisted to `~/.local/state/holonight/notifications/history.json` (XDG_STATE_HOME). Dismissed notifications are never stored. Configurable via `[notifications.history]`. If another notification daemon already owns the bus name at startup, a diagnostic appears in the sidebar Notifications tab |
 
 ### Wallpaper
 
@@ -465,7 +465,7 @@ url = "https://calendar.google.com/calendar/ical/en.ukrainian%23holiday%40group.
 
 [notifications]
 default_timeout_ms = 5000  # auto-dismiss delay for normal/low urgency; must be > 0
-max_visible = 3            # concurrent on-screen toasts per monitor; accepted: 1-10
+max_visible = 3            # concurrent on-screen toast groups per monitor; accepted: 1-10
 
 [notifications.history]
 enabled = true

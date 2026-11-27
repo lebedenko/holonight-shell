@@ -159,7 +159,8 @@ Notifications:
   3. The toast appears on the focused monitor with the default accent and times out.
   4. Run: notify-send -t 0 -u critical "Holonight critical" "sticky toast"
   5. The critical toast stays until dismissed and uses the critical accent.
-  6. Run several sticky notifications and verify queue overflow respects notifications.max_visible.
+  6. Send sticky notifications with distinct --app-name values and verify queue overflow
+     respects notifications.max_visible.
   7. Click the notification bell and verify the sidebar history reflects unread notifications.
   8. Keep a terminal focused with a floating application on the same workspace. Type continuously
      while sending notifications from another terminal. Verify typing stays in the terminal through
@@ -171,6 +172,12 @@ Notifications:
   10. Verify notifications layers already exist before the first toast, stay mapped when the stack
       empties, and do not emit openlayer/closelayer events during normal toast lifecycles. With an
       empty stack, click through its former area to the application underneath. Repeat after hotplug.
+  11. Send a same-app burst while a terminal has focus:
+      for i in \$(seq 1 25); do notify-send --app-name "Toast burst" -t 0 "Message \$i"; done
+      Verify there is one toast with a count of 25. Expand it, verify the surface stays within
+      the output, and scroll to the oldest entry. Dismiss one entry, scroll back up, and collapse
+      the group. Dismiss it with the collapsed close button. Check that terminal focus survives resizing
+      and scrolling, and that clicks pass through the former toast area when the stack empties.
 
 Widgets (connected Hyprland or Sway with occupancy support):
   1. Move to an empty workspace and verify desktop widgets appear above the wallpaper and below normal windows.

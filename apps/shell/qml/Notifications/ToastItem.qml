@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Controls as Controls
 import HolonightShell
 import Holonight.Core
 import Holonight.Components
@@ -16,8 +17,14 @@ Item {
   id: root
 
   required property var model
+  property bool framed: true
+  property bool animateEntry: true
+  property int groupCount: 1
 
-  readonly property int notifId: root.model.notifId ?? 0
+  signal expandRequested()
+  signal closeRequested()
+
+  readonly property real notifId: root.model.notifId ?? 0
   readonly property string summaryText: root.model.summary ?? ""
   readonly property string bodyText: root.model.body ?? ""
   readonly property string appIconName: root.model.appIcon ?? ""
@@ -87,7 +94,7 @@ Item {
 
   // Fade + slide-down entry. enterProgress drives both opacity and a non-layout Translate so
   // the slide does not fight the Column positioner that owns this item's y.
-  property real enterProgress: 0
+  property real enterProgress: animateEntry ? 0 : 1
   opacity: root.enterProgress
   transform: Translate {
     y: (1 - root.enterProgress) * -12
@@ -102,6 +109,7 @@ Item {
   // HUD frame background, drawn first so the glow and content render above it.
   HudFrame {
     id: frame
+    visible: root.framed
     anchors.fill: parent
     variant: HudFrame.Popup
     frameInset: 1
@@ -116,6 +124,7 @@ Item {
 
   // Soft ambient glow keyed to the accent. Declared before content so content stays on top.
   MultiEffect {
+    visible: root.framed
     source: frame
     anchors.fill: frame
     shadowEnabled: true
@@ -133,16 +142,6 @@ Item {
     z: 1
     acceptedButtons: Qt.LeftButton
     onClicked: root.activateBody()
-  }
-
-  // Hover pauses the auto-dismiss timer; leaving resumes it with the remaining time.
-  HoverHandler {
-    onHoveredChanged: {
-      if (hovered)
-        NotificationService.hoverEntered(root.notifId);
-      else
-        NotificationService.hoverLeft(root.notifId);
-    }
   }
 
   Timer {
@@ -229,6 +228,8 @@ Item {
       spacing: 5
 
       HnLabel {
+        id: summaryLabel
+        objectName: "toastSummary"
         width: parent.width
         rawText: root.summaryText
         role: HnTypographyRole.Subheading
@@ -256,7 +257,8 @@ Item {
       id: utilityRow
       anchors {
         right: headerArea.right
-        top: headerArea.top
+        verticalCenter: textColumn.top
+        verticalCenterOffset: summaryLabel.height / 2
       }
       spacing: 10
 
@@ -271,9 +273,24 @@ Item {
         horizontalAlignment: Text.AlignRight
       }
 
+      Controls.ToolButton {
+        objectName: "expandToastGroup"
+        visible: root.groupCount > 1
+        anchors.verticalCenter: parent.verticalCenter
+        height: Math.max(HnMetrics.controlHeight(HnControlSize.Xs), implicitContentHeight)
+        implicitWidth: Math.max(height, implicitContentWidth + leftPadding + rightPadding)
+        padding: HnMetrics.horizontalPadding(HnControlSize.Xs)
+        verticalPadding: 0
+        text: root.groupCount + " ▾"
+        Accessible.name: qsTr("Expand group of %1 notifications").arg(root.groupCount)
+        onClicked: root.expandRequested()
+      }
+
       Item {
+        objectName: "closeToastEntry"
         width: 24
         height: 24
+        anchors.verticalCenter: parent.verticalCenter
         z: 4
 
         Rectangle {
@@ -310,8 +327,14 @@ Item {
           id: closeHover
         }
 
-        TapHandler {
-          onTapped: NotificationService.dismiss(root.notifId)
+        MouseArea {
+          anchors.fill: parent
+          onClicked: {
+            if (root.groupCount > 1)
+              root.closeRequested();
+            else
+              NotificationService.dismiss(root.notifId);
+          }
         }
       }
     }

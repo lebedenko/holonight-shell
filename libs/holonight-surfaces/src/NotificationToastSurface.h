@@ -47,6 +47,7 @@ class NotificationToastSurface : public TransientSurfaceHost {
   void onSurfaceTerminated() override;
 
   QString current_screen_;
+  QMetaObject::Connection screen_geometry_connection_;
   int applied_height_ = -1;
   bool applied_input_ = false;
 };

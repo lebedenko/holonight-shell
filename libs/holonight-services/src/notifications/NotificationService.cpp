@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QTimer>
 #include <QVariantList>
@@ -18,6 +19,60 @@
 #include <algorithm>
 #include <limits>
 #include <utility>
+
+// Reconcile rows by ID so a changed preview or member count keeps its QML delegate.
+class ToastListModel : public QAbstractListModel {
+ public:
+  ToastListModel(QHash<int, QByteArray> roles, QObject* parent)
+      : QAbstractListModel(parent), roles_(std::move(roles)) {}
+
+  int rowCount(const QModelIndex& parent = {}) const override {
+    return parent.isValid() ? 0 : static_cast<int>(rows_.size());
+  }
+
+  QVariant data(const QModelIndex& index, int role) const override {
+    if (!index.isValid() || index.row() < 0 || index.row() >= rows_.size()) {
+      return {};
+    }
+    return rows_.at(index.row()).second.value(QString::fromLatin1(roles_.value(role)));
+  }
+
+  QHash<int, QByteArray> roleNames() const override { return roles_; }
+
+  using Row = QPair<uint32_t, QVariantMap>;
+
+  void sync(const QList<Row>& rows) {
+    QSet<uint32_t> ids;
+    ids.reserve(rows.size());
+    for (const auto& row : rows) {
+      ids.insert(row.first);
+    }
+    for (int row = rowCount() - 1; row >= 0; --row) {
+      if (!ids.contains(rows_.at(row).first)) {
+        beginRemoveRows({}, row, row);
+        rows_.removeAt(row);
+        endRemoveRows();
+      }
+    }
+    // Existing IDs keep their relative order. New groups append, while new
+    // members are inserted in arrival order, including when queues merge.
+    for (int row = 0; row < rows.size(); ++row) {
+      const Row& entry = rows.at(row);
+      if (row >= rows_.size() || rows_.at(row).first != entry.first) {
+        beginInsertRows({}, row, row);
+        rows_.insert(row, entry);
+        endInsertRows();
+      } else if (rows_.at(row).second != entry.second) {
+        rows_.replace(row, entry);
+        emit dataChanged(index(row), index(row));
+      }
+    }
+  }
+
+ private:
+  QHash<int, QByteArray> roles_;
+  QList<Row> rows_;
+};
 
 namespace {
 
@@ -44,6 +99,16 @@ class NotificationVisibleFilterModel : public QSortFilterProxyModel {
  private:
   QString monitor_name_;
 };
+
+QString toastIdentity(const NotificationData& data) {
+  const QString desktop_entry =
+      NotificationRuleModel::normalizedDesktopEntryId(data.hints.value(QStringLiteral("desktop-entry")).toString());
+  if (!desktop_entry.isEmpty()) {
+    return QStringLiteral("desktop:") + desktop_entry;
+  }
+  const QString app_name = data.app_name.trimmed();
+  return app_name.isEmpty() ? QString{} : QStringLiteral("name:") + app_name;
+}
 
 QString accentKindString(NotifAccentKind accent) {
   switch (accent) {
@@ -211,7 +276,7 @@ uint32_t NotificationService::addOrReplace(NotificationData data) {
   if (data.id != 0) {
     const auto existing = all_notifications_.constFind(data.id);
     if (existing != all_notifications_.constEnd()) {
-      // monitor_name is immutable after arrival; lifecycle/placement is preserved.
+      // A replacement keeps its monitor, group, and arrival order.
       data.monitor_name = existing->monitor_name;
       data.lifecycle = existing->lifecycle;
       data.created_at_ms = existing->created_at_ms;
@@ -226,6 +291,7 @@ uint32_t NotificationService::addOrReplace(NotificationData data) {
         const QModelIndex idx = index(row);
         emit dataChanged(idx, idx);
       }
+      syncToastGroups(data.monitor_name);
       emit notificationUpdated(data.id);
       return data.id;
     }
@@ -257,49 +323,124 @@ uint32_t NotificationService::addOrReplace(NotificationData data) {
 // get-or-default-insert semantics (a missing monitor key yields a fresh empty list); the ids
 // are always known-present, so the bounds-access check does not apply.
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-void NotificationService::place(uint32_t notif_id, const QString& monitor_name) {
-  QList<uint32_t>& visible = visible_by_monitor_[monitor_name];
-  QList<uint32_t>& queue = queue_by_monitor_[monitor_name];
-  NotificationData& notif = all_notifications_[notif_id];
-
-  QHash<uint32_t, NotifUrgency> visible_urgencies;
-  visible_urgencies.reserve(visible.size());
-  for (uint32_t visible_id : std::as_const(visible)) {
-    visible_urgencies.insert(visible_id, all_notifications_[visible_id].urgency);
+uint32_t NotificationService::matchingGroup(const QList<uint32_t>& groups, const QString& identity) const {
+  if (!identity.isEmpty()) {
+    for (uint32_t group_id : groups) {
+      if (toast_groups_.value(group_id).identity == identity) {
+        return group_id;
+      }
+    }
   }
+  return 0;
+}
 
-  const NotificationPlacementDecision decision =
-      placeNotification(visible, queue, notif_id, notif.urgency, visible_urgencies, max_visible_);
-  if (decision.bumped_id != 0) {
-    stopTimeout(decision.bumped_id);
-    all_notifications_[decision.bumped_id].lifecycle = NotifLifecycle::Queued;
-    emitRowChangedForId(decision.bumped_id);
+uint32_t NotificationService::previewId(uint32_t group_id) const {
+  const auto& members = toast_groups_.constFind(group_id)->members;
+  for (uint32_t member : members) {
+    if (all_notifications_.constFind(member)->urgency == NotifUrgency::Critical) {
+      return member;
+    }
   }
+  return members.front();
+}
 
-  notif.lifecycle = decision.lifecycle;
-  if (decision.lifecycle == NotifLifecycle::Visible) {
+void NotificationService::setToastLifecycle(uint32_t notif_id, NotifLifecycle lifecycle) {
+  all_notifications_[notif_id].lifecycle = lifecycle;
+  if (lifecycle == NotifLifecycle::Visible) {
     armTimeout(notif_id);
+  } else {
+    stopTimeout(notif_id);
   }
   emitRowChangedForId(notif_id);
+}
+
+void NotificationService::place(uint32_t notif_id, const QString& monitor_name) {
+  auto& visible = visible_by_monitor_[monitor_name];
+  auto& queue = queue_by_monitor_[monitor_name];
+  const auto& notif = *all_notifications_.constFind(notif_id);
+  const auto urgency = notif.urgency;
+  const QString identity = toastIdentity(notif);
+
+  uint32_t group_id = matchingGroup(visible, identity);
+  if (group_id != 0) {
+    toast_groups_[group_id].members.prepend(notif_id);
+    group_by_notification_.insert(notif_id, group_id);
+    setToastLifecycle(notif_id, NotifLifecycle::Visible);
+    syncToastGroups(monitor_name);
+    return;
+  }
+
+  QHash<uint32_t, NotifUrgency> visible_urgencies;
+  for (uint32_t visible_id : std::as_const(visible)) {
+    visible_urgencies.insert(visible_id, all_notifications_.constFind(previewId(visible_id))->urgency);
+  }
+  // A critical arrival can take a slot even when this app has queued work.
+  const bool can_preempt =
+      urgency == NotifUrgency::Critical &&
+      std::ranges::any_of(visible_urgencies, [](NotifUrgency visible) { return visible != NotifUrgency::Critical; });
+  if (visible.size() >= max_visible_ && !can_preempt) {
+    group_id = matchingGroup(queue, identity);
+    if (group_id != 0) {
+      toast_groups_[group_id].members.prepend(notif_id);
+      group_by_notification_.insert(notif_id, group_id);
+      setToastLifecycle(notif_id, NotifLifecycle::Queued);
+      emit queueChanged(monitor_name);
+      return;
+    }
+  }
+
+  toast_groups_.insert(notif_id, {.monitor = monitor_name, .identity = identity, .members = {notif_id}});
+  group_by_notification_.insert(notif_id, notif_id);
+  const auto decision = placeNotification(visible, queue, notif_id, urgency, visible_urgencies, max_visible_);
+  if (decision.bumped_id != 0) {
+    auto& bumped = toast_groups_[decision.bumped_id];
+    bumped.hovered = false;
+    for (uint32_t member : std::as_const(bumped.members)) {
+      setToastLifecycle(member, NotifLifecycle::Queued);
+    }
+  }
+  setToastLifecycle(notif_id, decision.lifecycle);
+  syncToastGroups(monitor_name);
   if (decision.queue_changed) {
     emit queueChanged(monitor_name);
   }
 }
 
 void NotificationService::promoteFromQueue(const QString& monitor_name) {
-  QList<uint32_t>& visible = visible_by_monitor_[monitor_name];
-  QList<uint32_t>& queue = queue_by_monitor_[monitor_name];
-  const std::optional<uint32_t> promoted_id = promoteQueuedNotification(visible, queue, max_visible_);
-  if (!promoted_id) {
-    return;
+  auto& visible = visible_by_monitor_[monitor_name];
+  auto& queue = queue_by_monitor_[monitor_name];
+  while (!queue.isEmpty() && visible.size() < max_visible_) {
+    const uint32_t group_id = queue.takeFirst();
+    const auto& group = *toast_groups_.constFind(group_id);
+    const auto members = group.members;
+    const uint32_t match = matchingGroup(visible, group.identity);
+    if (match == 0) {
+      visible.append(group_id);
+    } else {
+      auto& dest = toast_groups_[match].members;
+      dest.append(members);
+      std::ranges::sort(dest, [this](uint32_t lhs, uint32_t rhs) { return rowForId(lhs) > rowForId(rhs); });
+      for (uint32_t member : members) {
+        group_by_notification_.insert(member, match);
+      }
+      removeToastGroup(group_id);
+    }
+    for (uint32_t member : members) {
+      setToastLifecycle(member, NotifLifecycle::Visible);
+    }
   }
-  all_notifications_[*promoted_id].lifecycle = NotifLifecycle::Visible;
-  armTimeout(*promoted_id);
-  emitRowChangedForId(*promoted_id);
-  emit queueChanged(monitor_name);
 }
 
-void NotificationService::closeNotification(uint32_t notif_id, NotifCloseReason reason) {
+void NotificationService::removeToastGroup(uint32_t group_id) {
+  const ToastGroup group = toast_groups_.take(group_id);
+  visible_by_monitor_[group.monitor].removeOne(group_id);
+  queue_by_monitor_[group.monitor].removeOne(group_id);
+  if (group.model != nullptr) {
+    group.model->deleteLater();
+  }
+}
+
+void NotificationService::closeNotification(uint32_t notif_id, NotifCloseReason reason, bool promote) {
   const auto found = all_notifications_.constFind(notif_id);
   if (found == all_notifications_.constEnd()) {
     return;  // unknown id: no-op, no signal (matches CloseNotification spec)
@@ -326,8 +467,11 @@ void NotificationService::closeNotification(uint32_t notif_id, NotifCloseReason 
   }
 
   stopTimeout(notif_id);
-  visible_by_monitor_[monitor_name].removeOne(notif_id);
-  queue_by_monitor_[monitor_name].removeOne(notif_id);
+  const uint32_t group_id = group_by_notification_.take(notif_id);
+  if (group_id != 0 && toast_groups_[group_id].members.removeOne(notif_id) &&
+      toast_groups_[group_id].members.isEmpty()) {
+    removeToastGroup(group_id);
+  }
 
   const int row = rowForId(notif_id);
   if (row >= 0) {
@@ -340,8 +484,11 @@ void NotificationService::closeNotification(uint32_t notif_id, NotifCloseReason 
   }
 
   emit notificationClosed(notif_id, static_cast<uint>(reason));
-  promoteFromQueue(monitor_name);
-  emit queueChanged(monitor_name);
+  if (promote) {
+    promoteFromQueue(monitor_name);
+    syncToastGroups(monitor_name);
+    emit queueChanged(monitor_name);
+  }
 
   if (write_history) {
     history_.append(hist_item);
@@ -367,7 +514,9 @@ void NotificationService::armTimeout(uint32_t notif_id) {
     timers_.insert(notif_id, timer);
   }
   timer->setInterval(notif.effective_timeout_ms);
-  timer->start();
+  if (!toast_groups_.value(group_by_notification_.value(notif_id)).hovered) {
+    timer->start();
+  }
 }
 
 void NotificationService::stopTimeout(uint32_t notif_id) {
@@ -405,7 +554,7 @@ void NotificationService::hoverEntered(uint notif_id) {
   }
   QTimer* timer = timers_.value(notif_id, nullptr);
   if (timer != nullptr && timer->isActive()) {
-    all_notifications_[notif_id].remaining_timeout_ms = timer->remainingTime();
+    all_notifications_[notif_id].remaining_timeout_ms = std::max(1, timer->remainingTime());
     timer->stop();
   }
 }
@@ -416,12 +565,11 @@ void NotificationService::hoverLeft(uint notif_id) {
   }
   QTimer* timer = timers_.value(notif_id, nullptr);
   const int remaining = all_notifications_[notif_id].remaining_timeout_ms;
-  if (timer != nullptr && remaining > 0) {
+  if (timer != nullptr && !timer->isActive() && remaining > 0) {
     timer->setInterval(remaining);
     timer->start();
   }
 }
-// NOLINTEND(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
 
 void NotificationService::emitRowChangedForId(uint32_t notif_id) {
   const int row = rowForId(notif_id);
@@ -442,6 +590,84 @@ QAbstractItemModel* NotificationService::visibleModelForMonitor(const QString& m
   return proxy;
 }
 
+QAbstractItemModel* NotificationService::toastGroupsForMonitor(const QString& monitor_name) {
+  if (auto* model = toast_models_.value(monitor_name)) {
+    return model;
+  }
+  auto* model = new ToastListModel(
+      {{GroupIdRole, "groupId"}, {PreviewRole, "preview"}, {MembersRole, "members"}, {MemberCountRole, "memberCount"}},
+      this);
+  toast_models_.insert(monitor_name, model);
+  syncToastGroups(monitor_name);
+  return model;
+}
+
+void NotificationService::syncToastGroups(const QString& monitor_name) {
+  auto* model = toast_models_.value(monitor_name);
+  if (model == nullptr) {
+    return;
+  }
+  const auto roles = roleNames();
+  QList<ToastListModel::Row> groups;
+  for (uint32_t group_id : visible_by_monitor_.value(monitor_name)) {
+    auto& group = toast_groups_[group_id];
+    if (group.model == nullptr) {
+      group.model = new ToastListModel(roles, this);
+    }
+    const uint32_t preview_id = previewId(group_id);
+    QVariantMap preview;
+    QList<ToastListModel::Row> members;
+    for (uint32_t member : std::as_const(group.members)) {
+      const QModelIndex row = index(rowForId(member));
+      QVariantMap entry;
+      for (auto role = roles.cbegin(); role != roles.cend(); ++role) {
+        entry.insert(QString::fromLatin1(role.value()), row.data(role.key()));
+      }
+      if (member == preview_id) {
+        preview = entry;
+      }
+      members.append({member, entry});
+    }
+    group.model->sync(members);
+    groups.append({group_id,
+                   {{QStringLiteral("groupId"), group_id},
+                    {QStringLiteral("preview"), preview},
+                    {QStringLiteral("members"), QVariant::fromValue<QAbstractItemModel*>(group.model)},
+                    {QStringLiteral("memberCount"), static_cast<int>(members.size())}}});
+  }
+  model->sync(groups);
+}
+
+void NotificationService::dismissGroup(uint group_id) {
+  const auto group = toast_groups_.value(group_id);
+  for (uint32_t notif_id : group.members) {
+    closeNotification(notif_id, NotifCloseReason::Dismissed, false);
+  }
+  if (!group.members.isEmpty()) {
+    promoteFromQueue(group.monitor);
+    syncToastGroups(group.monitor);
+    emit queueChanged(group.monitor);
+  }
+}
+
+void NotificationService::setGroupHovered(uint group_id, bool hovered) {
+  auto group = toast_groups_.find(group_id);
+  if (group == toast_groups_.end() || group->hovered == hovered ||
+      !visible_by_monitor_.value(group->monitor).contains(group_id)) {
+    return;
+  }
+  group->hovered = hovered;
+  for (uint32_t member : std::as_const(group->members)) {
+    if (hovered) {
+      hoverEntered(member);
+    } else {
+      hoverLeft(member);
+    }
+  }
+}
+
+// NOLINTEND(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+
 int NotificationService::rowForId(uint32_t notif_id) const { return static_cast<int>(row_order_.indexOf(notif_id)); }
 
 uint32_t NotificationService::allocateNotificationId() {
@@ -450,7 +676,7 @@ uint32_t NotificationService::allocateNotificationId() {
     if (next_id_ == 0) {
       next_id_ = 1;
     }
-    if (candidate != 0 && !all_notifications_.contains(candidate)) {
+    if (candidate != 0 && !all_notifications_.contains(candidate) && !toast_groups_.contains(candidate)) {
       return candidate;
     }
   }

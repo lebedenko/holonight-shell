@@ -5,11 +5,11 @@ import Holonight.Core
 import Holonight.Controls
 
 // Outlined HUD-style action button: transparent fill, accent-colored border (HoloNight design
-// calls for outlined, not filled, buttons). A tap invokes the notification action over D-Bus.
+// calls for outlined, not filled, buttons). A click invokes the notification action over D-Bus.
 Item {
   id: root
 
-  required property int notifId
+  required property real notifId
   required property color accentColor
   required property string actionKey
   required property string label
@@ -53,7 +53,8 @@ Item {
     id: hover
   }
 
-  TapHandler {
-    onTapped: NotificationService.invokeAction(root.notifId, root.actionKey)
+  MouseArea {
+    anchors.fill: parent
+    onClicked: NotificationService.invokeAction(root.notifId, root.actionKey)
   }
 }

@@ -6,7 +6,7 @@ import QtQuick
 Flow {
   id: root
 
-  required property int notifId
+  required property real notifId
   required property color accentColor
   required property var actions
 
@@ -15,6 +15,7 @@ Flow {
   Repeater {
     model: root.actions
     delegate: ToastActionButton {
+      objectName: "toastActionButton"
       required property var modelData
 
       width: Math.min(implicitWidth, root.width)

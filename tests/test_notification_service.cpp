@@ -244,3 +244,108 @@ TEST(NotificationService, defaultActionInvocationEmitsAndClosesNonResident) {
   EXPECT_EQ(closed.front().at(1).toUInt(), static_cast<uint>(NotifCloseReason::Closed));
   EXPECT_EQ(service.rowCount(), 0);
 }
+
+TEST(NotificationService, toastGroupsUseAppIdentityAndMonitorAtCapacity) {
+  NotificationService service(nullptr, nullptr);
+  const QString monitor = QStringLiteral("DP-1");
+  auto* groups = service.toastGroupsForMonitor(monitor);
+  auto first = makeNotif(monitor);
+  first.hints.insert(QStringLiteral("desktop-entry"), QStringLiteral(" org.example.Chat.desktop "));
+  const uint32_t first_id = service.addOrReplace(first);
+  const uint32_t unidentified = service.addOrReplace(makeNotif(monitor));
+  const uint32_t also_unidentified = service.addOrReplace(makeNotif(monitor));
+
+  auto second = makeNotif(monitor, NotifUrgency::Normal, QStringLiteral("second"));
+  second.app_name = QStringLiteral("Different display name");
+  second.hints.insert(QStringLiteral("desktop-entry"), QStringLiteral("org.example.Chat"));
+  const uint32_t second_id = service.addOrReplace(second);
+  second.monitor_name = QStringLiteral("DP-2");
+  const uint32_t other_monitor = service.addOrReplace(second);
+  EXPECT_EQ(visibleIds(service, monitor), (QList<uint32_t>{first_id, unidentified, also_unidentified, second_id}));
+  EXPECT_EQ(visibleIds(service, second.monitor_name), (QList<uint32_t>{other_monitor}));
+
+  ASSERT_EQ(groups->rowCount(), 3);
+  const auto row = groups->index(0, 0);
+  EXPECT_EQ(row.data(NotificationService::GroupIdRole).toUInt(), first_id);
+  EXPECT_EQ(row.data(NotificationService::MemberCountRole).toInt(), 2);
+  auto* members = row.data(NotificationService::MembersRole).value<QAbstractItemModel*>();
+  ASSERT_NE(members, nullptr);
+  EXPECT_EQ(members->index(0, 0).data(NotificationService::NotifIdRole).toUInt(), second_id);
+  EXPECT_EQ(members->index(1, 0).data(NotificationService::NotifIdRole).toUInt(), first_id);
+
+  second.id = second_id;
+  second.summary = QStringLiteral("replacement");
+  EXPECT_EQ(service.addOrReplace(second), second_id);
+  EXPECT_EQ(groups->rowCount(), 3);
+  EXPECT_EQ(members->rowCount(), 2);
+  EXPECT_EQ(row.data(NotificationService::PreviewRole).toMap().value(QStringLiteral("summary")).toString(),
+            second.summary);
+  service.dismiss(first_id);
+  EXPECT_EQ(row.data(NotificationService::GroupIdRole).toUInt(), first_id);
+  EXPECT_EQ(row.data(NotificationService::MemberCountRole).toInt(), 1);
+}
+
+TEST(NotificationService, criticalPreemptionAndFifoPromotionOperateOnGroups) {
+  NotificationService service(nullptr, nullptr);
+  const QString monitor = QStringLiteral("DP-1");
+  auto* groups = service.toastGroupsForMonitor(monitor);
+  auto normal = makeNotif(monitor);
+  normal.app_name = QStringLiteral(" Chat ");
+  const uint32_t first = service.addOrReplace(normal);
+  normal.app_name = QStringLiteral("Chat");
+  const uint32_t second = service.addOrReplace(normal);
+  const uint32_t third = service.addOrReplace(makeNotif(monitor));
+  const uint32_t fourth = service.addOrReplace(makeNotif(monitor));
+
+  auto queued = makeNotif(monitor);
+  queued.app_name = QStringLiteral("Mail");
+  const uint32_t waiting = service.addOrReplace(queued);
+  const uint32_t waiting_next = service.addOrReplace(queued);
+  auto critical = queued;
+  critical.urgency = NotifUrgency::Critical;
+  const uint32_t urgent = service.addOrReplace(critical);
+  EXPECT_EQ(visibleIds(service, monitor), (QList<uint32_t>{third, fourth, urgent}));
+
+  // The preempted group returns before the original queue head.
+  service.dismiss(third);
+  EXPECT_EQ(visibleIds(service, monitor), (QList<uint32_t>{first, second, fourth, urgent}));
+  // The original queue head merges into the visible critical group.
+  service.dismiss(fourth);
+  EXPECT_EQ(visibleIds(service, monitor), (QList<uint32_t>{first, second, waiting, waiting_next, urgent}));
+  ASSERT_EQ(groups->rowCount(), 2);
+  const uint32_t newest = service.addOrReplace(queued);
+  const auto row = groups->index(0, 0);
+  EXPECT_EQ(row.data(NotificationService::GroupIdRole).toUInt(), urgent);
+  EXPECT_EQ(row.data(NotificationService::MemberCountRole).toInt(), 4);
+  EXPECT_EQ(row.data(NotificationService::PreviewRole).toMap().value(QStringLiteral("notifId")).toUInt(), urgent);
+  auto* members = row.data(NotificationService::MembersRole).value<QAbstractItemModel*>();
+  ASSERT_NE(members, nullptr);
+  EXPECT_EQ(members->index(0, 0).data(NotificationService::NotifIdRole).toUInt(), newest);
+}
+
+TEST(NotificationService, dismissGroupClosesEachMemberAndThenPromotes) {
+  NotificationService service(nullptr, nullptr);
+  const QString monitor = QStringLiteral("DP-1");
+  auto data = makeNotif(monitor);
+  data.app_name = QStringLiteral("Chat");
+  const uint32_t first = service.addOrReplace(data);
+  const uint32_t second = service.addOrReplace(data);
+  const uint32_t third = service.addOrReplace(makeNotif(monitor));
+  const uint32_t fourth = service.addOrReplace(makeNotif(monitor));
+  const uint32_t waiting = service.addOrReplace(makeNotif(monitor));
+  auto* groups = service.toastGroupsForMonitor(monitor);
+
+  QSignalSpy closed(&service, &NotificationService::notificationClosed);
+  QSignalSpy queue_changed(&service, &NotificationService::queueChanged);
+  service.dismissGroup(first);
+
+  ASSERT_EQ(closed.size(), 2);
+  EXPECT_EQ(closed.at(0).at(0).toUInt(), second);
+  EXPECT_EQ(closed.at(1).at(0).toUInt(), first);
+  for (const auto& signal : closed) {
+    EXPECT_EQ(signal.at(1).toUInt(), static_cast<uint>(NotifCloseReason::Dismissed));
+  }
+  EXPECT_EQ(queue_changed.size(), 1);
+  EXPECT_EQ(visibleIds(service, monitor), (QList<uint32_t>{third, fourth, waiting}));
+  EXPECT_EQ(groups->rowCount(), 3);
+}

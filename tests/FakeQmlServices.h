@@ -1,6 +1,5 @@
 #pragma once
 
-#include "OverviewThumbnails.h"
 #include "AudioService.h"
 #include "BatteryService.h"
 #include "BatteryState.h"
@@ -13,6 +12,7 @@
 #include "IntegrationLoader.h"
 #include "MprisDbus.h"
 #include "MprisService.h"
+#include "OverviewThumbnails.h"
 #include "PackageUpdatesService.h"
 #include "PowerProfilesService.h"
 #include "ShellRuntime.h"
@@ -706,6 +706,10 @@ class FakeNotificationModel : public QAbstractListModel {
     MonitorRole,
     LifecycleRole,
     CreatedAtMsRole,
+    GroupIdRole,
+    PreviewRole,
+    MembersRole,
+    MemberCountRole,
   };
 
   [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override {
@@ -743,6 +747,14 @@ class FakeNotificationModel : public QAbstractListModel {
         return item.value(QStringLiteral("lifecycle"));
       case CreatedAtMsRole:
         return item.value(QStringLiteral("createdAtMs"));
+      case GroupIdRole:
+        return item.value(QStringLiteral("groupId"));
+      case PreviewRole:
+        return item.value(QStringLiteral("preview"));
+      case MembersRole:
+        return item.value(QStringLiteral("members"));
+      case MemberCountRole:
+        return item.value(QStringLiteral("memberCount"));
       default:
         return {};
     }
@@ -750,11 +762,22 @@ class FakeNotificationModel : public QAbstractListModel {
 
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override {
     return {
-        {NotifIdRole, "notifId"},       {SummaryRole, "summary"},     {BodyRole, "body"},
-        {AppIconRole, "appIcon"},       {ActionsRole, "actions"},     {HasDefaultActionRole, "hasDefaultAction"},
-        {AccentKindRole, "accentKind"}, {UrgencyRole, "urgency"},     {IsResidentRole, "isResident"},
-        {MonitorRole, "monitor"},       {LifecycleRole, "lifecycle"}, {CreatedAtMsRole, "createdAtMs"},
+        {NotifIdRole, "notifId"},         {SummaryRole, "summary"},     {BodyRole, "body"},
+        {AppIconRole, "appIcon"},         {ActionsRole, "actions"},     {HasDefaultActionRole, "hasDefaultAction"},
+        {AccentKindRole, "accentKind"},   {UrgencyRole, "urgency"},     {IsResidentRole, "isResident"},
+        {MonitorRole, "monitor"},         {LifecycleRole, "lifecycle"}, {CreatedAtMsRole, "createdAtMs"},
+        {GroupIdRole, "groupId"},         {PreviewRole, "preview"},     {MembersRole, "members"},
+        {MemberCountRole, "memberCount"},
     };
+  }
+
+  void setGroup(const QVariantMap& group) {
+    if (list_.isEmpty()) {
+      setNotifications({group});
+    } else {
+      list_.replace(0, group);
+      emit dataChanged(index(0), index(0));
+    }
   }
 
   void setNotifications(const QVariantList& list) {
@@ -781,8 +804,8 @@ class FakeNotificationService : public QObject {
  public:
   [[nodiscard]] bool daemonConflict() const { return false; }
   [[nodiscard]] QString daemonConflictOwner() const { return {}; }
-  FakeNotificationService() : visible_model_(this) {
-    visible_model_.setNotifications({
+  FakeNotificationService() : groups_(this), members_(this) {
+    setToastGroup({
         QVariantMap{
             {QStringLiteral("notifId"), 42},
             {QStringLiteral("summary"), QStringLiteral("Test Notification")},
@@ -798,9 +821,9 @@ class FakeNotificationService : public QObject {
 
   [[nodiscard]] int unreadCount() const { return unread_count_; }
   [[nodiscard]] QString unreadAppNames() const { return unread_app_names_; }
-  [[nodiscard]] uint32_t lastActionId() const { return last_action_id_; }
-  [[nodiscard]] QString lastActionKey() const { return last_action_key_; }
-  [[nodiscard]] uint32_t lastDismissId() const { return last_dismiss_id_; }
+  [[nodiscard]] Q_INVOKABLE uint32_t lastActionId() const { return last_action_id_; }
+  [[nodiscard]] Q_INVOKABLE QString lastActionKey() const { return last_action_key_; }
+  [[nodiscard]] Q_INVOKABLE uint32_t lastDismissId() const { return last_dismiss_id_; }
 
   void setUnreadState(int count, const QString& app_names) {
     unread_count_ = count;
@@ -817,8 +840,20 @@ class FakeNotificationService : public QObject {
     return history_groups_.mid(0, max_groups);
   }
 
-  [[nodiscard]] Q_INVOKABLE QAbstractItemModel* visibleModelForMonitor(const QString& /*monitor_name*/) {
-    return &visible_model_;
+  [[nodiscard]] Q_INVOKABLE QAbstractItemModel* toastGroupsForMonitor(const QString& /*monitor_name*/) {
+    return &groups_;
+  }
+
+  Q_INVOKABLE void setToastGroup(const QVariantList& entries) {
+    members_.setNotifications(entries);
+    if (entries.isEmpty()) {
+      groups_.setNotifications({});
+      return;
+    }
+    groups_.setGroup({{QStringLiteral("groupId"), 42},
+                      {QStringLiteral("preview"), entries.front()},
+                      {QStringLiteral("members"), QVariant::fromValue<QAbstractItemModel*>(&members_)},
+                      {QStringLiteral("memberCount"), static_cast<int>(entries.size())}});
   }
 
   Q_INVOKABLE void invokeAction(uint32_t notif_id, const QString& action_key) {
@@ -827,8 +862,8 @@ class FakeNotificationService : public QObject {
   }
 
   Q_INVOKABLE void dismiss(uint32_t notif_id) { last_dismiss_id_ = notif_id; }
-  Q_INVOKABLE void hoverEntered(uint32_t /*notif_id*/) {}
-  Q_INVOKABLE void hoverLeft(uint32_t /*notif_id*/) {}
+  Q_INVOKABLE void dismissGroup(uint32_t group_id) { last_dismiss_id_ = group_id; }
+  Q_INVOKABLE void setGroupHovered(uint32_t /*group_id*/, bool /*hovered*/) {}
 
  Q_SIGNALS:
   void unreadCountChanged();
@@ -843,7 +878,8 @@ class FakeNotificationService : public QObject {
   uint32_t last_action_id_{0};
   QString last_action_key_;
   uint32_t last_dismiss_id_{0};
-  FakeNotificationModel visible_model_;
+  FakeNotificationModel groups_;
+  FakeNotificationModel members_;
 };
 
 class FakeCalendarService : public QObject {
