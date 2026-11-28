@@ -48,7 +48,7 @@ class WindowPresentation final : public QObject {
   [[nodiscard]] int revision() const { return service_->revision(); }
   [[nodiscard]] bool enabled() const { return task_management_ && service_->canListWindows(); }
   [[nodiscard]] bool taskbarEnabled() const { return enabled() && taskbar_enabled_; }
-  [[nodiscard]] bool overviewAccess() const { return enabled() && overview_access_; }
+  [[nodiscard]] bool overviewAccess() const { return service_->canListWindows() && overview_access_; }
   [[nodiscard]] bool desktopMenu() const { return task_management_ && desktop_menu_; }
   void configure(bool enabled, bool grouped, bool overview_access, bool desktop_menu) {
     taskbar_enabled_ = enabled;
