@@ -260,6 +260,11 @@ The command-line equivalent is `holonight-shell --toggle-workspace-overview`.
 On Hyprland and Sway, workspace cards show live window previews when the
 compositor provides capture. Icons and titles remain available as a fallback.
 
+Use `holonight-shell --toggle-window-overview` to open or close the searchable
+window switcher. Type to filter windows and press Enter to activate the selection.
+The switcher can open independently of the taskbar on compositors that provide
+window listing. Set `overview_access = false` in `[bar.taskbar]` to disable it.
+
 The compositor calls `holonight-session-finalize` with its display and compositor
 marker. UWSM waits for `HOLONIGHT_SESSION_READY` before graphical-session activation;
 its bounded timeout handles incomplete startup. Finalization then queues the shell

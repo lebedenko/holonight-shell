@@ -84,3 +84,20 @@ TEST(WindowPresentation, PolicyGroupingSearchAndFrozenOrdering) {
   service.publishSnapshotForTest({});
   EXPECT_TRUE(tasks.overview().isEmpty());
 }
+
+TEST(WindowPresentation, OverviewAccessWhenTaskManagementIsUnavailable) {
+  CompositorService service;
+  WindowPresentation windows(&service, false);
+  service.publishSnapshotForTest({.connected = true, .capabilities = {.window_listing = true}});
+
+  EXPECT_FALSE(windows.taskbarEnabled());
+  EXPECT_TRUE(windows.overviewAccess());
+
+  windows.configure(true, true, false, false);
+  EXPECT_FALSE(windows.overviewAccess());
+
+  windows.configure(true, true, true, false);
+  EXPECT_TRUE(windows.overviewAccess());
+  service.publishSnapshotForTest({.connected = true});
+  EXPECT_FALSE(windows.overviewAccess());
+}
