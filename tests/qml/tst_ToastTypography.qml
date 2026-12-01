@@ -6,7 +6,18 @@ import Holonight.Core
 TestCase {
     name: "ToastTypography"
     visible: true
+    width: 500
+    height: 240
     when: windowShown
+
+    MouseArea {
+        id: outsideStack
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: 20
+        height: 20
+        hoverEnabled: true
+    }
 
     Component {
         id: stackComponent
@@ -75,16 +86,20 @@ TestCase {
         mouseClick(expand)
 
         const collapse = findChild(stack, "collapseToastGroup")
-        verify(collapse.visible)
+        verify(collapse)
+        collapse.hoverEnabled = true
+        tryCompare(collapse, "visible", true)
+        tryCompare(stack, "contentHeight", 200)
         tryVerify(() => collapse.y > 0)
-        mouseMove(collapse)
+        mouseMove(outsideStack, outsideStack.width / 2, outsideStack.height / 2)
+        tryCompare(outsideStack, "containsMouse", true)
+        mouseMove(collapse, collapse.width / 2, collapse.height / 2)
         tryCompare(collapse, "hovered", true)
         verify(collapse.background.mapToItem(collapse.parent, 0, 0).y > 1)
         const members = findChild(stack, "toastMembers")
         compare(members.count, 2)
         compare(members.itemAt(0).notifId, 58)
         compare(members.itemAt(1).notifId, 57)
-        tryCompare(stack, "contentHeight", 200)
 
         const action = findChild(members.itemAt(0), "toastActionButton")
         verify(action)

@@ -94,8 +94,8 @@ std::unique_ptr<QObject> createQmlObject(QQmlEngine* engine, const QUrl& url, co
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void expectBatteryIndicatorState(QQmlEngine* engine, const QString& source_root, int percent, bool charging,
-                                 bool discharging, bool fully_charged, bool high_discharging, bool low, bool critical,
-                                 bool pulse_glow, const QColor& glow_color) {
+                                 bool discharging, bool fully_charged, const QString& cue_state, bool low,
+                                 bool critical, bool glow_enabled, const QColor& glow_color) {
   const auto object = createQmlObject(
       engine, QUrl::fromLocalFile(source_root + QStringLiteral("/apps/shell/qml/Topbar/BatteryIndicator.qml")),
       {
@@ -106,16 +106,15 @@ void expectBatteryIndicatorState(QQmlEngine* engine, const QString& source_root,
       });
   ASSERT_NE(object, nullptr);
 
-  EXPECT_EQ(object->property("highDischarging").toBool(), high_discharging);
+  EXPECT_EQ(object->property("cueState").toString(), cue_state);
   EXPECT_EQ(object->property("low").toBool(), low);
   EXPECT_EQ(object->property("critical").toBool(), critical);
-  EXPECT_EQ(object->property("pulseGlow").toBool(), pulse_glow);
   EXPECT_EQ(object->property("statusGlowColor").value<QColor>(), glow_color);
 
   auto* icon = object->findChild<QObject*>(QStringLiteral("batteryIcon"));
   ASSERT_NE(icon, nullptr);
   EXPECT_EQ(icon->property("charging").toBool(), charging);
-  EXPECT_EQ(icon->property("glowEnabled").toBool(), pulse_glow);
+  EXPECT_EQ(icon->property("glowEnabled").toBool(), glow_enabled);
   EXPECT_EQ(icon->property("glowColor").value<QColor>(), glow_color);
 }
 
@@ -439,16 +438,16 @@ TEST(QmlSmoke, LoadsTopbarTrayAndStatusComponentsWithFakeServices) {
       }
   )");
 
-  expectBatteryIndicatorState(&engine, source_root, 100, false, false, true, false, false, false, false,
-                              QColor(QStringLiteral("#56d7ff")));
-  expectBatteryIndicatorState(&engine, source_root, 74, false, true, false, true, false, false, true,
-                              QColor(QStringLiteral("#56d7ff")));
-  expectBatteryIndicatorState(&engine, source_root, 19, false, true, false, false, true, false, true,
+  expectBatteryIndicatorState(&engine, source_root, 100, false, false, true, QStringLiteral("idle"), false, false,
+                              false, QColor(QStringLiteral("#56d7ff")));
+  expectBatteryIndicatorState(&engine, source_root, 74, false, true, false, QStringLiteral("discharging"), false, false,
+                              true, QColor(QStringLiteral("#56d7ff")));
+  expectBatteryIndicatorState(&engine, source_root, 19, false, true, false, QStringLiteral("low"), true, false, true,
                               QColor(QStringLiteral("#ff718c")));
-  expectBatteryIndicatorState(&engine, source_root, 9, false, true, false, false, true, true, true,
+  expectBatteryIndicatorState(&engine, source_root, 9, false, true, false, QStringLiteral("critical"), true, true, true,
                               QColor(QStringLiteral("#ff718c")));
-  expectBatteryIndicatorState(&engine, source_root, 8, true, false, false, false, false, false, true,
-                              QColor(QStringLiteral("#9a8cff")));
+  expectBatteryIndicatorState(&engine, source_root, 8, true, false, false, QStringLiteral("charging"), false, false,
+                              true, QColor(QStringLiteral("#9a8cff")));
 
   services.notifications().setHistoryGroups({
       QVariantMap{
