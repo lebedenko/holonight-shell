@@ -26,18 +26,18 @@ class ToastListModel : public QAbstractListModel {
   ToastListModel(QHash<int, QByteArray> roles, QObject* parent)
       : QAbstractListModel(parent), roles_(std::move(roles)) {}
 
-  int rowCount(const QModelIndex& parent = {}) const override {
+  [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override {
     return parent.isValid() ? 0 : static_cast<int>(rows_.size());
   }
 
-  QVariant data(const QModelIndex& index, int role) const override {
+  [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override {
     if (!index.isValid() || index.row() < 0 || index.row() >= rows_.size()) {
       return {};
     }
     return rows_.at(index.row()).second.value(QString::fromLatin1(roles_.value(role)));
   }
 
-  QHash<int, QByteArray> roleNames() const override { return roles_; }
+  [[nodiscard]] QHash<int, QByteArray> roleNames() const override { return roles_; }
 
   using Row = QPair<uint32_t, QVariantMap>;
 

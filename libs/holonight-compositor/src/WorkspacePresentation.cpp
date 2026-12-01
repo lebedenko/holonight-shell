@@ -140,9 +140,8 @@ QVariantMap WorkspacePresentation::overview() const {
   QVariantList other_windows;
   QHash<QString, QRectF> workspace_rects;
   auto workspaces = snapshot.workspaces + snapshot.special_workspaces;
-  auto outputFor = [](const CompositorWorkspace& workspace) { return workspace.outputs.value(0); };
   for (const auto& workspace : workspaces) {
-    workspace_rects.insert(workspace.id, output_rects.value(outputFor(workspace)));
+    workspace_rects.insert(workspace.id, output_rects.value(workspace.outputs.value(0)));
   }
 
   for (const auto& window : service_->windowCatalog().windows()) {
@@ -171,6 +170,19 @@ QVariantMap WorkspacePresentation::overview() const {
     }
   }
 
+  orderOverviewWorkspaces(workspaces, membership);
+
+  QVariantList cards;
+  for (const auto& workspace : workspaces) {
+    cards.append(
+        overviewCard(workspace, workspace_rects.value(workspace.id), by_workspace.value(workspace.id), membership));
+  }
+  return {{QStringLiteral("workspaces"), cards},
+          {QStringLiteral("otherWindows"), other_windows},
+          {QStringLiteral("membership"), membership}};
+}
+
+void WorkspacePresentation::orderOverviewWorkspaces(QList<CompositorWorkspace>& workspaces, bool membership) const {
   if (eligible_) {
     for (int slot = 1; slot <= 10; ++slot) {
       if (slots_.key(slot).isEmpty()) {
@@ -186,40 +198,36 @@ QVariantMap WorkspacePresentation::overview() const {
   } else {
     std::ranges::stable_sort(workspaces, {}, &CompositorWorkspace::stable_order);
   }
+}
 
-  QVariantList cards;
-  for (const auto& workspace : workspaces) {
-    const bool synthetic = workspace.id.isEmpty();
-    const int number = synthetic ? workspace.stable_order : (eligible_ ? slots_.value(workspace.id) : 0);
-    const auto windows = by_workspace.value(workspace.id);
-    const auto frame = workspace_rects.value(workspace.id);
-    cards.append(QVariantMap{
-        {QStringLiteral("key"),
-         number > 0 ? QStringLiteral("slot:") + QString::number(number) : QStringLiteral("workspace:") + workspace.id},
-        {QStringLiteral("id"), workspace.id},
-        {QStringLiteral("slot"), synthetic ? workspace.stable_order : 0},
-        {QStringLiteral("name"), workspace.display_name},
-        {QStringLiteral("output"), outputFor(workspace)},
-        {QStringLiteral("active"), workspace.active},
-        {QStringLiteral("focused"), workspace.focused},
-        {QStringLiteral("actionable"), workspace.can_activate},
-        {QStringLiteral("empty"), workspace.occupied == false},
-        {QStringLiteral("countKnown"),
-         membership && workspace.occupied.has_value() && (!*workspace.occupied || !windows.isEmpty())},
-        {QStringLiteral("aspect"), frame.isValid() ? frame.width() / frame.height() : 1.6},
-        {QStringLiteral("windows"), windows},
-    });
-  }
-  return {{QStringLiteral("workspaces"), cards},
-          {QStringLiteral("otherWindows"), other_windows},
-          {QStringLiteral("membership"), membership}};
+QVariantMap WorkspacePresentation::overviewCard(const CompositorWorkspace& workspace, const QRectF& frame,
+                                                const QVariantList& windows, bool membership) const {
+  const bool synthetic = workspace.id.isEmpty();
+  const int assigned_slot = eligible_ && !synthetic ? slots_.value(workspace.id) : 0;
+  const int number = synthetic ? workspace.stable_order : assigned_slot;
+  return {
+      {QStringLiteral("key"),
+       number > 0 ? QStringLiteral("slot:") + QString::number(number) : QStringLiteral("workspace:") + workspace.id},
+      {QStringLiteral("id"), workspace.id},
+      {QStringLiteral("slot"), synthetic ? workspace.stable_order : 0},
+      {QStringLiteral("name"), workspace.display_name},
+      {QStringLiteral("output"), workspace.outputs.value(0)},
+      {QStringLiteral("active"), workspace.active},
+      {QStringLiteral("focused"), workspace.focused},
+      {QStringLiteral("actionable"), workspace.can_activate},
+      {QStringLiteral("empty"), workspace.occupied == false},
+      {QStringLiteral("countKnown"),
+       membership && workspace.occupied.has_value() && (!*workspace.occupied || !windows.isEmpty())},
+      {QStringLiteral("aspect"), frame.isValid() ? frame.width() / frame.height() : 1.6},
+      {QStringLiteral("windows"), windows},
+  };
 }
 
 bool WorkspacePresentation::activateOverviewWorkspace(const QString& workspace_id, int slot) {
   if (!overviewAvailable()) {
     return false;
   }
-  if (workspace_id.isEmpty() && eligible_ && provider_ && slot >= 1 && slot <= 10) {
+  if (workspace_id.isEmpty() && eligible_ && provider_ != nullptr && slot >= 1 && slot <= 10) {
     const QString existing_id = slots_.key(slot);
     if (!existing_id.isEmpty()) {
       return service_->tryActivateWorkspace(existing_id);

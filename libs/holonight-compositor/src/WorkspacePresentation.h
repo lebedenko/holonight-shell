@@ -42,6 +42,10 @@ class WorkspacePresentation final : public QObject {
   void workspaceDisplayCountChanged();
 
  private:
+  void orderOverviewWorkspaces(QList<CompositorWorkspace>& workspaces, bool membership) const;
+  [[nodiscard]] QVariantMap overviewCard(const CompositorWorkspace& workspace, const QRectF& frame,
+                                         const QVariantList& windows, bool membership) const;
+
   CompositorService* service_;
   NumberedWorkspaceProvider* provider_;
   QHash<QString, int> slots_;

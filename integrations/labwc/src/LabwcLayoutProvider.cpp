@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <functional>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <vector>
@@ -53,7 +54,7 @@ QString LayoutState::layoutName() const {
 class LabwcLayoutProvider::Connection {
  public:
   explicit Connection(LabwcLayoutProvider& provider) : provider_(provider), display_(wl_display_connect(nullptr)) {
-    if (!display_) {
+    if (display_ == nullptr) {
       return;
     }
     registry_ = wl_display_get_registry(display_);
@@ -72,11 +73,23 @@ class LabwcLayoutProvider::Connection {
     flush();
   }
 
+  Connection(const Connection&) = delete;
+  Connection& operator=(const Connection&) = delete;
+  Connection(Connection&&) = delete;
+  Connection& operator=(Connection&&) = delete;
   ~Connection() { close(); }
 
  private:
   struct Seat {
-    Connection& connection;
+    Seat(Connection& owner, uint32_t global_name, wl_seat* seat_proxy)
+        : connection(owner), id(global_name), proxy(seat_proxy) {}
+
+    Seat(const Seat&) = delete;
+    Seat& operator=(const Seat&) = delete;
+    Seat(Seat&&) = delete;
+    Seat& operator=(Seat&&) = delete;
+
+    std::reference_wrapper<Connection> connection;
     uint32_t id;
     wl_seat* proxy;
     QString name;
@@ -96,7 +109,7 @@ class LabwcLayoutProvider::Connection {
     write_.reset();
     releaseKeyboard();
     seats_.clear();
-    if (display_) {
+    if (display_ != nullptr) {
       wl_registry_destroy(registry_);
       wl_display_disconnect(display_);
       display_ = nullptr;
@@ -119,7 +132,7 @@ class LabwcLayoutProvider::Connection {
   }
 
   void releaseKeyboard() {
-    if (!keyboard_) {
+    if (keyboard_ == nullptr) {
       return;
     }
     if (wl_keyboard_get_version(keyboard_) >= WL_KEYBOARD_RELEASE_SINCE_VERSION) {
@@ -135,7 +148,7 @@ class LabwcLayoutProvider::Connection {
   void selectKeyboard() {
     Seat* selected = nullptr;
     for (const auto& seat : seats_) {
-      if (seat->keyboard_capable && (!selected || (seat->name == "seat0" && selected->name != "seat0"))) {
+      if (seat->keyboard_capable && (selected == nullptr || (seat->name == "seat0" && selected->name != "seat0"))) {
         selected = seat.get();
       }
     }
@@ -145,7 +158,7 @@ class LabwcLayoutProvider::Connection {
 
     releaseKeyboard();
     provider_.setLayoutName({});
-    if (selected) {
+    if (selected != nullptr) {
       selected_ = selected;
       keyboard_ = wl_seat_get_keyboard(selected->proxy);
       wl_keyboard_add_listener(keyboard_, &keyboard_listener_, this);
@@ -153,7 +166,6 @@ class LabwcLayoutProvider::Connection {
   }
 
   static const wl_registry_listener registry_listener_;
-  static const wl_seat_listener seat_listener_;
   static const wl_keyboard_listener keyboard_listener_;
 
   LabwcLayoutProvider& provider_;
@@ -169,50 +181,49 @@ class LabwcLayoutProvider::Connection {
 
 const wl_registry_listener LabwcLayoutProvider::Connection::registry_listener_{
     .global =
-        [](void* data, wl_registry* registry, uint32_t id, const char* interface, uint32_t version) {
+        [](void* data, wl_registry* registry, uint32_t global_name, const char* interface, uint32_t version) {
           if (std::strcmp(interface, wl_seat_interface.name) == 0) {
             auto& connection = *static_cast<Connection*>(data);
-            auto* proxy =
-                static_cast<wl_seat*>(wl_registry_bind(registry, id, &wl_seat_interface, std::min(version, 7U)));
-            auto seat = std::unique_ptr<Seat>(new Seat{.connection = connection, .id = id, .proxy = proxy});
-            wl_seat_add_listener(proxy, &seat_listener_, seat.get());
+            auto* proxy = static_cast<wl_seat*>(
+                wl_registry_bind(registry, global_name, &wl_seat_interface, std::min(version, 7U)));
+            auto seat = std::make_unique<Seat>(connection, global_name, proxy);
+            static constexpr wl_seat_listener kSeatListener{
+                .capabilities =
+                    [](void* data, wl_seat*, uint32_t capabilities) {
+                      auto& seat = *static_cast<Seat*>(data);
+                      seat.keyboard_capable = (capabilities & WL_SEAT_CAPABILITY_KEYBOARD) != 0;
+                      seat.connection.get().selectKeyboard();
+                    },
+                .name =
+                    [](void* data, wl_seat*, const char* name) {
+                      auto& seat = *static_cast<Seat*>(data);
+                      seat.name = QString::fromUtf8(name);
+                      seat.connection.get().selectKeyboard();
+                    },
+            };
+            wl_seat_add_listener(proxy, &kSeatListener, seat.get());
             connection.seats_.push_back(std::move(seat));
           }
         },
     .global_remove =
-        [](void* data, wl_registry*, uint32_t id) {
+        [](void* data, wl_registry*, uint32_t global_name) {
           auto& connection = *static_cast<Connection*>(data);
           for (const auto& seat : connection.seats_) {
-            if (seat->id == id) {
+            if (seat->id == global_name) {
               seat->keyboard_capable = false;
             }
           }
           connection.selectKeyboard();
-          std::erase_if(connection.seats_, [id](const auto& seat) { return seat->id == id; });
-        },
-};
-
-const wl_seat_listener LabwcLayoutProvider::Connection::seat_listener_{
-    .capabilities =
-        [](void* data, wl_seat*, uint32_t capabilities) {
-          auto& seat = *static_cast<Seat*>(data);
-          seat.keyboard_capable = (capabilities & WL_SEAT_CAPABILITY_KEYBOARD) != 0;
-          seat.connection.selectKeyboard();
-        },
-    .name =
-        [](void* data, wl_seat*, const char* name) {
-          auto& seat = *static_cast<Seat*>(data);
-          seat.name = QString::fromUtf8(name);
-          seat.connection.selectKeyboard();
+          std::erase_if(connection.seats_, [global_name](const auto& seat) { return seat->id == global_name; });
         },
 };
 
 const wl_keyboard_listener LabwcLayoutProvider::Connection::keyboard_listener_{
     .keymap =
-        [](void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) {
+        [](void* data, wl_keyboard*, uint32_t format, int32_t descriptor, uint32_t size) {
           auto& connection = *static_cast<Connection*>(data);
           if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0) {
-            void* text = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+            void* text = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, descriptor, 0);
             if (text != MAP_FAILED) {
               auto bytes = QByteArrayView(static_cast<const char*>(text), size);
               if (bytes.back() == '\0') {
@@ -226,7 +237,7 @@ const wl_keyboard_listener LabwcLayoutProvider::Connection::keyboard_listener_{
           } else {
             connection.layout_.replaceKeymap({});
           }
-          ::close(fd);
+          ::close(descriptor);
           connection.provider_.setLayoutName(connection.layout_.layoutName());
         },
     .enter = [](void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) {},
