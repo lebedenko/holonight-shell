@@ -1637,12 +1637,12 @@ class FakeWindowSurface : public QObject {
 class TestWindowCommandBackend : public CompositorBackend {
  public:
   void start() override {}
-  void activateWorkspace(const QString&) override {}
-  WindowCommandResult requestWindowCommand(const QString& id, WindowCommand command) override {
+  void activateWorkspace([[maybe_unused]] const QString& workspace_id) override {}
+  WindowCommandResult requestWindowCommand(const QString& window_id, WindowCommand command) override {
     if (command != WindowCommand::Activate) {
       return WindowCommandResult::Unsupported;
     }
-    activated_id = id;
+    activated_id = window_id;
     return WindowCommandResult::Accepted;
   }
 
@@ -1653,11 +1653,11 @@ class CompositorTestSeed : public QObject {
   Q_OBJECT
  public:
   explicit CompositorTestSeed(CompositorService& service) : service_(service) {}
-  Q_INVOKABLE QString activatedWindow() const {
-    return static_cast<TestWindowCommandBackend*>(service_.backend())->activated_id;
+  Q_INVOKABLE [[nodiscard]] QString activatedWindow() const {
+    return dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).activated_id;
   }
   Q_INVOKABLE void seedWorkspaceOverview(bool membership, bool first = true, bool reversed = false) {
-    static_cast<TestWindowCommandBackend*>(service_.backend())->activated_id.clear();
+    dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).activated_id.clear();
     CompositorSnapshot snapshot{
         .connected = true,
         .capabilities = {.window_listing = true,
@@ -1671,16 +1671,16 @@ class CompositorTestSeed : public QObject {
                         .occupied = membership ? std::optional(true) : std::nullopt}},
     };
     const auto* screen = QGuiApplication::primaryScreen();
-    const QRectF bounds = screen ? QRectF(screen->geometry()) : QRectF{};
+    const QRectF bounds = screen != nullptr ? QRectF(screen->geometry()) : QRectF{};
     if (screen != nullptr) {
       snapshot.workspaces.first().outputs = {screen->name()};
     }
-    const auto append = [&snapshot, membership, bounds](const QString& id) {
+    const auto append = [&snapshot, membership, bounds](const QString& window_id) {
       std::optional<QRectF> rect;
-      if (membership && id == QStringLiteral("first") && bounds.isValid()) {
+      if (membership && window_id == QStringLiteral("first") && bounds.isValid()) {
         rect.emplace(bounds.x(), bounds.y(), bounds.width() / 2, bounds.height());
       }
-      snapshot.windows.append({.id = id,
+      snapshot.windows.append({.id = window_id,
                                .title = "Duplicate title",
                                .operations = {WindowCommand::Activate},
                                .workspace_id = membership ? std::optional(QStringLiteral("1")) : std::nullopt,

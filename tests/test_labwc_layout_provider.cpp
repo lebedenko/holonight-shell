@@ -5,6 +5,7 @@
 #include <QTemporaryFile>
 #include <QTest>
 
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <gtest/gtest.h>
@@ -18,9 +19,10 @@ class TestSeat {
  public:
   explicit TestSeat(wl_display* display) {
     wl_global_create(display, &wl_seat_interface, 7, this,
-                     [](wl_client* client, void* data, uint32_t version, uint32_t id) {
+                     [](wl_client* client, void* data, uint32_t version, uint32_t resource_id) {
                        auto& seat = *static_cast<TestSeat*>(data);
-                       seat.resource = wl_resource_create(client, &wl_seat_interface, static_cast<int>(version), id);
+                       seat.resource =
+                           wl_resource_create(client, &wl_seat_interface, static_cast<int>(version), resource_id);
                        wl_resource_set_implementation(seat.resource, &seat_requests_, &seat, nullptr);
                        wl_seat_send_name(seat.resource, "seat0");
                        wl_seat_send_capabilities(seat.resource, WL_SEAT_CAPABILITY_KEYBOARD);
@@ -37,9 +39,10 @@ class TestSeat {
 const struct wl_seat_interface TestSeat::seat_requests_{
     .get_pointer = nullptr,
     .get_keyboard =
-        [](wl_client* client, wl_resource* resource, uint32_t id) {
+        [](wl_client* client, wl_resource* resource, uint32_t resource_id) {
           auto& seat = *static_cast<TestSeat*>(wl_resource_get_user_data(resource));
-          seat.keyboard = wl_resource_create(client, &wl_keyboard_interface, wl_resource_get_version(resource), id);
+          seat.keyboard =
+              wl_resource_create(client, &wl_keyboard_interface, wl_resource_get_version(resource), resource_id);
           static const struct wl_keyboard_interface keyboard_requests{
               .release = [](wl_client*, wl_resource* resource) { wl_resource_destroy(resource); }};
           wl_resource_set_implementation(seat.keyboard, &keyboard_requests, &seat, [](wl_resource* keyboard) {
@@ -77,8 +80,8 @@ TEST(LabwcLayoutProviderTest, WaitsForGroupDeduplicatesClearsAndHandlesReplaceme
   // Destroy server-side resources while the seat listener data is still alive.
   const auto destroy_clients = [&server](wl_display*) { wl_display_destroy_clients(server.get()); };
   const std::unique_ptr<wl_display, decltype(destroy_clients)> clients(server.get(), destroy_clients);
-  int sockets[2];
-  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets), 0);
+  std::array<int, 2> sockets{};
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets.data()), 0);
   ASSERT_NE(wl_client_create(server.get(), sockets[0]), nullptr);
   auto* loop = wl_display_get_event_loop(server.get());
   QSocketNotifier server_socket(wl_event_loop_get_fd(loop), QSocketNotifier::Read);
