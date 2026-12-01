@@ -68,6 +68,8 @@ using namespace HoloNight::ShellConfig;
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QLoggingCategory>
+#include <QPointer>
+#include <QQuickView>
 #include <QScreen>
 #include <QSet>
 #include <QTimer>
@@ -75,6 +77,10 @@ using namespace HoloNight::ShellConfig;
 #include <QtQml/qqmlengine.h>
 #include <QtWaylandClient/QWaylandClientExtension>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <holonight/wayland/layershellcontext.h>
 #include <utility>
 
@@ -107,6 +113,80 @@ void warnUnknownMonitors(const WidgetDefinition& def, const QSet<QString>& conne
 }
 
 }  // namespace
+
+class ShellFrameProfiler : public QObject {
+ public:
+  using Clock = std::chrono::steady_clock;
+
+  ShellFrameProfiler(int seconds, QObject* parent)
+      : QObject(parent), start_(Clock::now()), deadline_(start_ + std::chrono::seconds(seconds)) {
+    timer_.setSingleShot(true);
+    timer_.setTimerType(Qt::PreciseTimer);
+    connect(&timer_, &QTimer::timeout, this, &ShellFrameProfiler::report);
+    scheduleReport();
+  }
+
+  void watch(PerMonitorLayerManager* manager, const QString& name) {
+    connect(manager, &PerMonitorLayerManager::surfaceCreated, this,
+            [this, name](QQuickView* view, const QString& output) {
+              auto counter = std::make_shared<std::atomic<quint64>>(0);
+              const auto connection = connect(
+                  view, &QQuickWindow::frameSwapped, this,
+                  [counter, deadline = deadline_] {
+                    if (Clock::now() < deadline) {
+                      counter->fetch_add(1, std::memory_order_relaxed);
+                    }
+                  },
+                  Qt::DirectConnection);
+              surfaces_.push_back({view, name, output, next_id_++, std::move(counter), connection});
+            });
+  }
+
+ private:
+  struct Surface {
+    QPointer<QQuickView> view;
+    QString name;
+    QString output;
+    quint64 id;
+    std::shared_ptr<std::atomic<quint64>> count;
+    QMetaObject::Connection connection;
+  };
+
+  void scheduleReport() {
+    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline_ - Clock::now());
+    timer_.start(std::clamp(remaining, std::chrono::milliseconds(0), std::chrono::milliseconds(10000)));
+  }
+
+  void report() {
+    const auto now = Clock::now();
+    const bool finished = now >= deadline_;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::min(now, deadline_) - start_);
+    for (const auto& surface : surfaces_) {
+      qInfo() << "Shell frame profile" << "surface" << surface.name << "output" << surface.output << "id" << surface.id
+              << "elapsed_ms" << elapsed.count() << "frames_total" << surface.count->load(std::memory_order_relaxed);
+      if (finished) {
+        disconnect(surface.connection);
+      }
+    }
+    if (finished) {
+      qInfo() << "Shell frame profile finished" << "elapsed_ms" << elapsed.count();
+    }
+    // The application logger writes info messages to stdout, which can be buffered when redirected to the journal.
+    std::fflush(stdout);
+    if (finished) {
+      deleteLater();
+      return;
+    }
+    std::erase_if(surfaces_, [](const Surface& surface) { return surface.view.isNull(); });
+    scheduleReport();
+  }
+
+  Clock::time_point start_;
+  Clock::time_point deadline_;
+  QTimer timer_;
+  quint64 next_id_ = 1;
+  std::vector<Surface> surfaces_;
+};
 
 ShellApplication::ShellApplication(QObject* parent)
     : QObject(parent),
@@ -436,6 +516,12 @@ void ShellApplication::startShell() {
     return;
   }
 
+  bool valid_seconds = false;
+  const int profile_seconds = qEnvironmentVariableIntValue("HOLONIGHT_SHELL_PROFILE_SECONDS", &valid_seconds);
+  if (valid_seconds && profile_seconds > 0) {
+    frame_profiler_ = new ShellFrameProfiler(profile_seconds, this);
+  }
+
   layer_shell_manager_ = std::make_unique<LayerShellManager>(tray_model_, this);
   background_manager_ = std::make_unique<BackgroundManager>(config_service_, this);
   const auto update_desktop_input = [this] {
@@ -510,6 +596,10 @@ void ShellApplication::startLayerSurfaces() {
   connect(sidebar_manager_.get(), &SidebarManager::sidebarOpened, notification_service_,
           &NotificationService::onSidebarOpened);
 
+  if (frame_profiler_) {
+    frame_profiler_->watch(layer_shell_manager_.get(), QStringLiteral("bar"));
+    frame_profiler_->watch(background_manager_.get(), QStringLiteral("background"));
+  }
   layer_shell_manager_->start();
   background_manager_->start();
   sidebar_manager_->start();
@@ -631,6 +721,9 @@ void ShellApplication::rebuildWidgets() {
     } else {
       manager = std::make_unique<WidgetManager>(defs.at(i), cfg.margin, static_cast<int>(i), blockersForWidget(defs, i),
                                                 compositor_, this);
+    }
+    if (frame_profiler_) {
+      frame_profiler_->watch(manager.get(), QStringLiteral("widget[%1]").arg(i));
     }
     manager->start();
     widget_managers_.push_back(std::move(manager));

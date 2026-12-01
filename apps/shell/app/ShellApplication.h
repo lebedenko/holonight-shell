@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 #include <memory>
@@ -31,6 +32,7 @@ class BatteryService;
 class KeyboardLayoutService;
 class LayerShellManager;
 class PerMonitorLayerManager;
+class ShellFrameProfiler;
 class LauncherService;
 class MprisArtworkCache;
 class MprisService;
@@ -179,6 +181,7 @@ class ShellApplication : public QObject {
   ControlServer* control_server_ = nullptr;
   std::unique_ptr<LayerShellManager> layer_shell_manager_;
   std::unique_ptr<BackgroundManager> background_manager_;
+  QPointer<ShellFrameProfiler> frame_profiler_;
   std::unique_ptr<SidebarManager> sidebar_manager_;
   // Element type is the common base, not WidgetManager, since WidgetType::Mpris definitions
   // construct a MprisWidgetManager instead (rebuildWidgets()'s switch on def.type).

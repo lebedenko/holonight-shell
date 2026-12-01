@@ -134,7 +134,11 @@ void PerMonitorLayerManager::createSurface(QScreen* screen) {
   if (auto old = surfaces_.find(output_name); old != surfaces_.end()) {
     old->second.host->close();
   }
+  auto* view = host->view();
   surfaces_.insert_or_assign(output_name, MonitorSurface{.screen = screen, .host = std::move(host)});
+  if (view != nullptr) {
+    emit surfaceCreated(view, output_name);
+  }
 }
 
 void PerMonitorLayerManager::handleScreenAdded(QScreen* screen) {

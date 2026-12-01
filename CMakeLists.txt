@@ -27,6 +27,7 @@ set(CMAKE_AUTORCC ON)
 
 include(GNUInstallDirs)
 option(BUILD_TESTS "Build unit tests using installed prerequisites" OFF)
+option(HOLONIGHT_SHELL_PROFILE_SYMBOLS "Keep DWARF in optimized shell targets" OFF)
 option(ENABLE_COVERAGE "Instrument for gcov/gcovr coverage reporting" OFF)
 
 install(
@@ -199,6 +200,14 @@ add_subdirectory(qml/HoloNight)
 add_subdirectory(qml/Authentication)
 add_subdirectory(apps/shell)
 add_subdirectory(apps/authentication)
+
+if(HOLONIGHT_SHELL_PROFILE_SYMBOLS)
+  foreach(target IN ITEMS holonight-shell holonight_app holonight_core holonight_services
+                          holonight_surfaces holonight_platform holonight_compositor
+                          holonight_integration holonight_shell_config holonight_components)
+    target_compile_options(${target} PRIVATE "$<$<CONFIG:Release>:-g>")
+  endforeach()
+endif()
 
 set(HOLONIGHT_INSTALL_SOURCE_DIR "${PROJECT_SOURCE_DIR}")
 configure_file(cmake/InstallIntegration.cmake.in ${PROJECT_BINARY_DIR}/InstallIntegration.cmake @ONLY)

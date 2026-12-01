@@ -38,6 +38,9 @@ class PerMonitorLayerManager : public QObject {
   // Enumerate the current monitors and wire hotplug. The application gates this on LayerShellContext.
   void start();
 
+ Q_SIGNALS:
+  void surfaceCreated(QQuickView* view, const QString& output_name);
+
  protected:
   void rebuildSurfaces();
 
