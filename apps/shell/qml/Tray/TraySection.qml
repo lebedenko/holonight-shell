@@ -6,6 +6,7 @@ import Holonight.Controls
 import "../Controls"
 
 import "../Topbar"
+import "." as Tray
 
 BarSection {
     id: root
@@ -46,6 +47,54 @@ BarSection {
     readonly property bool overflowed: root.overflowCount > 0
     property bool expanded: false
 
+    property var badgeStates: new Map()
+    property var pendingBadgePulses: new Set()
+
+    function updateBadgeStates() {
+        const next = new Map()
+        for (let row = 0; row < TrayModel.rowCount(); ++row) {
+            const idx = TrayModel.index(row, 0)
+            const key = TrayModel.data(idx, TrayModel.ItemKeyRole)
+            const status = TrayModel.data(idx, TrayModel.StatusRole)
+            const badged = status === "NeedsAttention" || !!TrayModel.data(idx, TrayModel.HasUnreadRole)
+            next.set(key, badged)
+            if (!badged || status === "Passive" || !root.visible)
+                root.pendingBadgePulses.delete(key)
+            else if (root.badgeStates.get(key) === false)
+                root.pendingBadgePulses.add(key)
+        }
+        for (const key of root.pendingBadgePulses) {
+            if (!next.has(key))
+                root.pendingBadgePulses.delete(key)
+        }
+        root.badgeStates = next
+        if (root.pendingBadgePulses.size > 0)
+            Qt.callLater(root.playPendingBadgePulses)
+    }
+
+    function playPendingBadgePulses() {
+        for (let slot = 0; slot < trayRepeater.count; ++slot) {
+            const delegate = trayRepeater.itemAt(slot) as Tray.TrayItem
+            if (delegate && root.pendingBadgePulses.has(delegate.itemKey))
+                delegate.pulseBadge()
+        }
+        root.pendingBadgePulses.clear()
+    }
+
+    Component.onCompleted: root.updateBadgeStates()
+
+    onVisibleChanged: {
+        if (!root.visible)
+            root.pendingBadgePulses.clear()
+    }
+
+    Connections {
+        target: TrayModel
+        function onRevisionChanged() {
+            root.updateBadgeStates()
+        }
+    }
+
     implicitWidth: trayRow.implicitWidth > 0
         ? root.contentLeftMargin + trayRow.implicitWidth + root.contentRightMargin
         : 0
@@ -82,10 +131,12 @@ BarSection {
         spacing: root.itemSpacing
 
         Repeater {
+            id: trayRepeater
             model: root.displayedItems
-            delegate: TrayItem {
+            delegate: Tray.TrayItem {
                 required property var modelData
 
+                objectName: "trayItem-" + itemKey
                 size: root.itemSize
                 barMonitorName: root.barMonitorName
 

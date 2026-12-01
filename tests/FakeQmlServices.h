@@ -1309,8 +1309,13 @@ class FakeTopbarTestSeed : public QObject {
 
  public:
   FakeTopbarTestSeed(FakeWeatherService& weather, AudioService& audio, BatteryService& battery,
-                     FakeKeyboardLayoutService& keyboard_layout, FakeNetworkService& network)
-      : weather_(weather), audio_(audio), battery_(battery), keyboard_layout_(keyboard_layout), network_(network) {}
+                     FakeKeyboardLayoutService& keyboard_layout, FakeNetworkService& network, TrayModel& tray)
+      : weather_(weather),
+        audio_(audio),
+        battery_(battery),
+        keyboard_layout_(keyboard_layout),
+        network_(network),
+        tray_(tray) {}
 
   Q_INVOKABLE void reset() {
     weather_.setHasData(true);
@@ -1331,12 +1336,31 @@ class FakeTopbarTestSeed : public QObject {
   Q_INVOKABLE void setKeyboardLayoutCode(const QString& value) { keyboard_layout_.setLayoutCode(value); }
   Q_INVOKABLE void setNetworkAvailable(bool value) { network_.setAvailable(value); }
 
+  Q_INVOKABLE void setTrayItem(const QString& key, const QString& status, bool unread = false) {
+    TrayItem item;
+    item.title = key;
+    item.status = status;
+    item.has_unread = unread;
+    if (tray_.itemForKey(key) != nullptr) {
+      tray_.updateItem(key, item);
+    } else {
+      tray_.addItem(item, key);
+    }
+  }
+
+  Q_INVOKABLE void clearTray() {
+    while (tray_.rowCount() > 0) {
+      tray_.removeItem(tray_.data(tray_.index(0), TrayModel::ItemKeyRole).toString());
+    }
+  }
+
  private:
   FakeWeatherService& weather_;
   AudioService& audio_;
   BatteryService& battery_;
   FakeKeyboardLayoutService& keyboard_layout_;
   FakeNetworkService& network_;
+  TrayModel& tray_;
 };
 
 class TestBluetoothBackend : public HoloNight::System::BluetoothBackend {
@@ -1815,7 +1839,7 @@ class FakeQmlServices {
       : battery_(std::make_unique<NullDbusPropertyClient>()),
         audio_(AudioService::SkipInit),
         power_profiles_(PowerProfilesService::SkipInit),
-        topbar_test_seed_(weather_, audio_, battery_, keyboard_layout_, network_) {
+        topbar_test_seed_(weather_, audio_, battery_, keyboard_layout_, network_, tray_model_) {
     compositor_.publishSnapshotForTest({
         .connected = true,
         .focused_output = QStringLiteral("DP-1"),

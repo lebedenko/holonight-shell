@@ -169,12 +169,30 @@ Item {
         }
     }
 
+    readonly property bool canPulseBadge: root.showShellBadge && root.visible && root.status !== "Passive"
+
+    function pulseBadge() {
+        if (root.canPulseBadge) {
+            root.resetBadgePulse()
+            badgePulse.start()
+        }
+    }
+
+    function resetBadgePulse() {
+        badgePulse.stop()
+        badgePulse.value = 0.25
+    }
+
+    onCanPulseBadgeChanged: {
+        if (!root.canPulseBadge)
+            root.resetBadgePulse()
+    }
+
     SequentialAnimation {
         id: badgePulse
-        running: root.showShellBadge
-        loops: Animation.Infinite
+        objectName: "trayBadgePulse"
 
-        property real value: 0.0
+        property real value: 0.25
 
         NumberAnimation {
             target: badgePulse
