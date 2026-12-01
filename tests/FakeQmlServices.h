@@ -825,7 +825,7 @@ class FakeNotificationService : public QObject {
   [[nodiscard]] Q_INVOKABLE QString lastActionKey() const { return last_action_key_; }
   [[nodiscard]] Q_INVOKABLE uint32_t lastDismissId() const { return last_dismiss_id_; }
 
-  void setUnreadState(int count, const QString& app_names) {
+  Q_INVOKABLE void setUnreadState(int count, const QString& app_names) {
     unread_count_ = count;
     unread_app_names_ = app_names;
     emit unreadCountChanged();

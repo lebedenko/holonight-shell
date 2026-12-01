@@ -13,11 +13,18 @@ Item {
     property bool fullyCharged: false
     property bool present: true
 
-    readonly property bool charged: fullyCharged && !charging && !discharging
-    readonly property bool highDischarging: discharging && percent >= 20
-    readonly property bool low: discharging && percent < 20
-    readonly property bool critical: discharging && percent < 10
-    readonly property bool pulseGlow: root.charging || root.highDischarging || root.low
+    readonly property string cueState: fullyCharged ? "idle"
+        : charging ? "charging"
+        : !discharging ? "idle"
+        : percent < 10 ? "critical"
+        : percent < 20 ? "low" : "discharging"
+    readonly property bool low: cueState === "low" || cueState === "critical"
+    readonly property bool critical: cueState === "critical"
+    readonly property real restingGlow: cueState === "charging" ? 0.55
+        : cueState === "critical" ? 0.34 : 0.28
+    readonly property int glowDuration: cueState === "critical" ? 320
+        : cueState === "charging" ? 620 : 700
+    property bool completed: false
     readonly property color statusGlowColor: charging
         ? HoloniightPalette.accentViolet
         : low
@@ -28,9 +35,30 @@ Item {
     width: 40
     height: 24
 
-    QtObject {
-        id: glowPulse
-        property real value: root.charging ? 0.55 : (root.critical ? 0.34 : 0.28)
+    Component.onCompleted: completed = true
+
+    function resetCue() {
+        glowPulse.stop()
+        glowPulse.intensity = 0
+        criticalPulse.stop()
+        batteryIcon.glyphScale = 1.0
+    }
+
+    onCueStateChanged: {
+        if (!completed)
+            return
+
+        resetCue()
+        if (visible && cueState !== "idle") {
+            glowPulse.start()
+            if (cueState === "critical")
+                criticalPulse.start()
+        }
+    }
+
+    onVisibleChanged: {
+        if (completed && !visible)
+            resetCue()
     }
 
     BarIcon {
@@ -40,40 +68,39 @@ Item {
         name: root.low ? "battery_low" : "battery"
         batteryPercent: root.percent
         charging: root.charging
-        glowEnabled: root.pulseGlow
-        glowOpacity: glowPulse.value
+        glowEnabled: root.cueState !== "idle"
+        glowOpacity: root.restingGlow + glowPulse.intensity
         glowColor: root.statusGlowColor
         glowBlur: root.charging ? 0.92 : (root.critical ? 0.86 : 0.78)
         glowScale: root.charging ? 1.32 : (root.critical ? 1.28 : 1.22)
-    }
 
-    Behavior on percent {
-        NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-    }
-
-    SequentialAnimation {
-        running: root.visible && root.pulseGlow
-        loops: Animation.Infinite
-
-        NumberAnimation {
-            target: glowPulse
-            property: "value"
-            to: root.critical ? 0.94 : 0.72
-            duration: root.critical ? 320 : (root.charging ? 620 : 700)
-            easing.type: Easing.InOutSine
-        }
-        NumberAnimation {
-            target: glowPulse
-            property: "value"
-            to: root.charging ? 0.55 : (root.critical ? 0.34 : 0.28)
-            duration: root.critical ? 320 : (root.charging ? 620 : 700)
-            easing.type: Easing.InOutSine
+        Behavior on batteryPercent {
+            NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
         }
     }
 
     SequentialAnimation {
-        running: root.visible && root.critical
-        loops: Animation.Infinite
+        id: glowPulse
+        property real intensity: 0
+
+        NumberAnimation {
+            target: glowPulse
+            property: "intensity"
+            to: (root.cueState === "critical" ? 0.94 : 0.72) - root.restingGlow
+            duration: root.glowDuration
+            easing.type: Easing.InOutSine
+        }
+        NumberAnimation {
+            target: glowPulse
+            property: "intensity"
+            to: 0
+            duration: root.glowDuration
+            easing.type: Easing.InOutSine
+        }
+    }
+
+    SequentialAnimation {
+        id: criticalPulse
 
         NumberAnimation {
             target: batteryIcon
@@ -88,14 +115,6 @@ Item {
             to: 1.0
             duration: 260
             easing.type: Easing.InOutSine
-        }
-    }
-
-    states: State {
-        name: "idle"
-        when: !root.critical
-        PropertyChanges {
-            batteryIcon.glyphScale: 1.0
         }
     }
 }

@@ -12,6 +12,22 @@ BarSection {
 
     readonly property int unreadCount: NotificationService.unreadCount
     readonly property string tooltipAppNames: NotificationService.unreadAppNames
+    property int previousUnreadCount: -1
+
+    Component.onCompleted: previousUnreadCount = unreadCount
+
+    onUnreadCountChanged: {
+        if (previousUnreadCount < 0)
+            return
+
+        if (unreadCount === 0 || unreadCount > previousUnreadCount) {
+            badgePulse.stop()
+            badgePulse.value = 0.25
+            if (unreadCount > 0)
+                badgePulse.start()
+        }
+        previousUnreadCount = unreadCount
+    }
 
     implicitWidth: 40
 
@@ -62,6 +78,7 @@ BarSection {
     // Glow declared BEFORE the dot so the dot renders on top.
     MultiEffect {
         source: badgeDot
+        objectName: "notificationBadgeGlow"
         anchors.fill: badgeDot
         visible: root.unreadCount > 0
         shadowEnabled: true
@@ -89,8 +106,6 @@ BarSection {
 
     SequentialAnimation {
         id: badgePulse
-        running: root.unreadCount > 0
-        loops: Animation.Infinite
         property real value: 0.25
         NumberAnimation {
             target: badgePulse; property: "value"
