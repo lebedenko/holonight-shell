@@ -37,6 +37,7 @@ class LauncherService;
 class MprisArtworkCache;
 class MprisService;
 class LauncherSurface;
+class OverviewThumbnails;
 class WindowSurface;
 class RecentAppsTracker;
 class NetworkService;
@@ -101,6 +102,7 @@ class ShellApplication : public QObject {
   // (with a 3s fallback that aborts with its diagnostic), then starts all managers.
   void startLayerSurfacesWhenReady();
   void startLayerSurfaces();
+  void setupOverviewThumbnails(OverviewThumbnails* thumbnails, WindowSurface* window_surface);
   void connectSessionFailureNotifications();
   void connectNotificationRuleFailureNotifications();
   // (Re)build the desktop-widget managers from the current config: resolve per-widget collision

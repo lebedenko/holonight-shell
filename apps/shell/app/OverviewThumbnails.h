@@ -5,6 +5,7 @@
 #include <QUrl>
 #include <QtQml/qqml.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -18,10 +19,11 @@ class OverviewThumbnails final : public QObject {
   Q_PROPERTY(quint32 revision READ revision NOTIFY framesChanged)
 
  public:
-  enum class Backend { Unsupported, Hyprland, Sway };
+  enum class Backend : std::uint8_t { Unsupported, Hyprland, Sway };
   using ResolveIdentifier = std::function<QString(const QString&)>;
 
   explicit OverviewThumbnails(QObject* parent = nullptr);
+  Q_DISABLE_COPY_MOVE(OverviewThumbnails)
   ~OverviewThumbnails() override;
   void start(Backend backend, ResolveIdentifier resolve);
   void stop();
@@ -29,7 +31,7 @@ class OverviewThumbnails final : public QObject {
   [[nodiscard]] bool active() const;
   [[nodiscard]] quint32 revision() const { return revision_; }
   Q_INVOKABLE void setWindows(const QStringList& ids);
-  Q_INVOKABLE QUrl frameUrl(const QString& id, quint32 revision) const;
+  Q_INVOKABLE [[nodiscard]] QUrl frameUrl(const QString& window_id, quint32 revision) const;
 
  signals:
   void activeChanged();

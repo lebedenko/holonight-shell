@@ -215,11 +215,11 @@ QVariantMap WorkspacePresentation::overview() const {
           {QStringLiteral("membership"), membership}};
 }
 
-bool WorkspacePresentation::activateOverviewWorkspace(const QString& id, int slot) {
+bool WorkspacePresentation::activateOverviewWorkspace(const QString& workspace_id, int slot) {
   if (!overviewAvailable()) {
     return false;
   }
-  if (id.isEmpty() && eligible_ && provider_ && slot >= 1 && slot <= 10) {
+  if (workspace_id.isEmpty() && eligible_ && provider_ && slot >= 1 && slot <= 10) {
     const QString existing_id = slots_.key(slot);
     if (!existing_id.isEmpty()) {
       return service_->tryActivateWorkspace(existing_id);
@@ -227,21 +227,21 @@ bool WorkspacePresentation::activateOverviewWorkspace(const QString& id, int slo
     activateNumberedSlot(slot);
     return true;
   }
-  return service_->tryActivateWorkspace(id);
+  return service_->tryActivateWorkspace(workspace_id);
 }
 
-bool WorkspacePresentation::activateOverviewWindow(const QString& id, const QString& workspace_id) {
+bool WorkspacePresentation::activateOverviewWindow(const QString& window_id, const QString& workspace_id) {
   if (!overviewAvailable()) {
     return false;
   }
-  const auto* window = service_->windowCatalog().find(id);
+  const auto* window = service_->windowCatalog().find(window_id);
   if (window == nullptr || window->workspace_id.value_or(QString{}) != workspace_id ||
       !window->operations.contains(WindowCommand::Activate)) {
     return false;
   }
   if (window->minimized && window->operations.contains(WindowCommand::Restore)) {
-    service_->commandWindow(id, static_cast<int>(WindowCommand::Restore));
+    service_->commandWindow(window_id, static_cast<int>(WindowCommand::Restore));
   }
-  return service_->commandWindow(id, static_cast<int>(WindowCommand::Activate)) ==
+  return service_->commandWindow(window_id, static_cast<int>(WindowCommand::Activate)) ==
          static_cast<int>(WindowCommandResult::Accepted);
 }

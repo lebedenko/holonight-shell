@@ -81,6 +81,7 @@ class NotificationService : public QAbstractListModel {
   // lifecycle == Visible. Ownership stays with this service.
   Q_INVOKABLE QAbstractItemModel* visibleModelForMonitor(const QString& monitor_name);
 
+  // NOLINTNEXTLINE(cppcoreguidelines-use-enum-class): Qt role API.
   enum ToastRoles : quint16 {
     GroupIdRole = Qt::UserRole + 1,
     PreviewRole,

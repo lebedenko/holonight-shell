@@ -41,18 +41,18 @@ class OverviewThumbnails::Frames {
     explicit Provider(std::shared_ptr<Frames> frames)
         : QQuickImageProvider(QQuickImageProvider::Image), frames_(std::move(frames)) {}
 
-    QImage requestImage(const QString& key, QSize* size, const QSize&) override {
-      const auto id = key.section(u'/', 0, 0);
+    QImage requestImage(const QString& key, QSize* size, [[maybe_unused]] const QSize& requested_size) override {
+      const auto window_id = key.section(u'/', 0, 0);
       const auto revision = key.section(u'/', 1, 1).toUInt();
       QMutexLocker lock(&frames_->mutex);
-      const auto it = frames_->images.constFind(id);
-      if (it == frames_->images.cend() || it->revision != revision) {
+      const auto frame = frames_->images.constFind(window_id);
+      if (frame == frames_->images.cend() || frame->revision != revision) {
         return {};
       }
       if (size != nullptr) {
-        *size = it->image.size();
+        *size = frame->image.size();
       }
-      return it->image;
+      return frame->image;
     }
 
    private:
@@ -66,14 +66,13 @@ class OverviewThumbnails::Frames {
 class OverviewThumbnails::Connection {
  public:
   Connection(OverviewThumbnails& owner, Backend backend, ResolveIdentifier resolve)
-      : owner_(owner), backend_(backend), resolve_(std::move(resolve)) {
-    display_ = wl_display_connect(nullptr);
+      : owner_(owner), backend_(backend), resolve_(std::move(resolve)), display_(wl_display_connect(nullptr)) {
     if (display_ == nullptr) {
       return;
     }
-    const int fd = wl_display_get_fd(display_);
-    reader_ = std::make_unique<QSocketNotifier>(fd, QSocketNotifier::Read);
-    writer_ = std::make_unique<QSocketNotifier>(fd, QSocketNotifier::Write);
+    const int descriptor = wl_display_get_fd(display_);
+    reader_ = std::make_unique<QSocketNotifier>(descriptor, QSocketNotifier::Read);
+    writer_ = std::make_unique<QSocketNotifier>(descriptor, QSocketNotifier::Write);
     writer_->setEnabled(false);
     QObject::connect(reader_.get(), &QSocketNotifier::activated, &timer_, [this] {
       if (wl_display_dispatch(display_) < 0) {
@@ -93,6 +92,10 @@ class OverviewThumbnails::Connection {
     flush();
   }
 
+  Connection(const Connection&) = delete;
+  Connection& operator=(const Connection&) = delete;
+  Connection(Connection&&) = delete;
+  Connection& operator=(Connection&&) = delete;
   ~Connection() { disconnect(); }
   [[nodiscard]] bool active() const { return display_ != nullptr && supported(); }
   void setWindows(const QStringList& ids) {
@@ -102,7 +105,15 @@ class OverviewThumbnails::Connection {
 
  private:
   struct Toplevel {
-    Connection& connection;
+    Toplevel(Connection& owner, ext_foreign_toplevel_handle_v1* toplevel_handle)
+        : connection(owner), handle(toplevel_handle) {}
+
+    Toplevel(const Toplevel&) = delete;
+    Toplevel& operator=(const Toplevel&) = delete;
+    Toplevel(Toplevel&&) = delete;
+    Toplevel& operator=(Toplevel&&) = delete;
+
+    std::reference_wrapper<Connection> connection;
     ext_foreign_toplevel_handle_v1* handle;
     QString identifier{};
     QString address{};
@@ -113,9 +124,17 @@ class OverviewThumbnails::Connection {
   };
 
   struct Stream {
-    Connection& connection;
-    Toplevel& toplevel;
-    QString id;
+    Stream(Connection& owner, Toplevel& captured_toplevel, QString identifier)
+        : connection(owner), toplevel(captured_toplevel), window_id(std::move(identifier)) {}
+
+    Stream(const Stream&) = delete;
+    Stream& operator=(const Stream&) = delete;
+    Stream(Stream&&) = delete;
+    Stream& operator=(Stream&&) = delete;
+
+    std::reference_wrapper<Connection> connection;
+    std::reference_wrapper<Toplevel> toplevel;
+    QString window_id;
     ext_image_capture_source_v1* source{};
     ext_image_copy_capture_session_v1* session{};
     ext_image_copy_capture_frame_v1* frame{};
@@ -166,26 +185,26 @@ class OverviewThumbnails::Connection {
     }
 
     bool allocateBuffer() {
-      const auto length = qint64(size.width()) * size.height() * 4;
+      const auto length = static_cast<qint64>(size.width()) * size.height() * 4;
       if (length <= 0 || length > kMaxBufferBytes) {
         return false;
       }
-      const int fd = memfd_create("holonight-overview", MFD_CLOEXEC);
-      if (fd < 0) {
+      const int descriptor = memfd_create("holonight-overview", MFD_CLOEXEC);
+      if (descriptor < 0) {
         return false;
       }
-      if (ftruncate(fd, length) == 0) {
-        pixels = mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+      if (ftruncate(descriptor, length) == 0) {
+        pixels = mmap(nullptr, static_cast<size_t>(length), PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
       }
       if (pixels != MAP_FAILED) {
-        bytes = length;
-        auto* pool = wl_shm_create_pool(connection.shm_, fd, static_cast<int>(bytes));
+        bytes = static_cast<size_t>(length);
+        auto* pool = wl_shm_create_pool(connection.get().shm_, descriptor, static_cast<int>(bytes));
         buffer = wl_shm_pool_create_buffer(pool, 0, size.width(), size.height(), size.width() * 4, format);
         wl_shm_pool_destroy(pool);
         buffer_size = size;
         buffer_format = format;
       }
-      close(fd);
+      close(descriptor);
       return buffer != nullptr;
     }
 
@@ -198,7 +217,7 @@ class OverviewThumbnails::Connection {
         releaseBuffer();
       }
       if (buffer == nullptr && !allocateBuffer()) {
-        connection.clearFrame(id);
+        connection.get().clearFrame(window_id);
         return;
       }
       frame = ext_image_copy_capture_session_v1_create_frame(session);
@@ -227,15 +246,15 @@ class OverviewThumbnails::Connection {
         image = image.transformed(QTransform().rotate((flipped ? -90 : 90) * rotation));
       }
       finishFrame();
-      if (!stopped && !toplevel.closed && has_shm) {
-        connection.publish(id, std::move(image));
+      if (!stopped && !toplevel.get().closed && has_shm) {
+        connection.get().publish(window_id, std::move(image));
       }
     }
 
     void stop() {
       stopped = true;
       finishFrame();
-      connection.clearFrame(id);
+      connection.get().clearFrame(window_id);
     }
 
     static const ext_image_copy_capture_frame_v1_listener kFrameListener;
@@ -243,41 +262,42 @@ class OverviewThumbnails::Connection {
     static const ext_image_copy_capture_session_v1_listener kSessionListener;
   };
 
-  void publish(const QString& id, QImage image) {
+  void publish(const QString& window_id, QImage image) {
     if (image.isNull()) {
       return;
     }
     {
       QMutexLocker lock(&owner_.frames_->mutex);
-      owner_.frames_->images.insert(encode(id), {std::move(image), owner_.revision_ + 1});
+      owner_.frames_->images.insert(encode(window_id),
+                                    Frames::Frame{.image = std::move(image), .revision = owner_.revision_ + 1});
     }
     owner_.notifyFrames();
   }
 
-  void clearFrame(const QString& id) {
+  void clearFrame(const QString& window_id) {
     bool removed = false;
     {
       QMutexLocker lock(&owner_.frames_->mutex);
-      removed = owner_.frames_->images.remove(encode(id));
+      removed = owner_.frames_->images.remove(encode(window_id));
     }
     if (removed) {
       owner_.notifyFrames();
     }
   }
 
-  static QString encode(const QString& id) { return QString::fromLatin1(id.toUtf8().toHex()); }
+  static QString encode(const QString& window_id) { return QString::fromLatin1(window_id.toUtf8().toHex()); }
 
   void closeToplevel(Toplevel& toplevel) {
     toplevel.closed = true;
-    for (auto& [id, stream] : streams_) {
-      if (&stream->toplevel == &toplevel) {
+    for (auto& [window_id, stream] : streams_) {
+      if (&stream->toplevel.get() == &toplevel) {
         stream->stop();
       }
     }
   }
 
   void addToplevel(ext_foreign_toplevel_handle_v1* handle) {
-    auto toplevel = std::unique_ptr<Toplevel>(new Toplevel{*this, handle});
+    auto toplevel = std::make_unique<Toplevel>(*this, handle);
     ext_foreign_toplevel_handle_v1_add_listener(handle, &kToplevelListener, toplevel.get());
     if (mapping_ != nullptr) {
       auto* mapping = hyprland_toplevel_mapping_manager_v1_get_window_for_toplevel(mapping_, handle);
@@ -292,7 +312,7 @@ class OverviewThumbnails::Connection {
     mappings_.erase(mapping);
   }
 
-  Toplevel* findToplevel(const QString& identifier) const {
+  [[nodiscard]] Toplevel* findToplevel(const QString& identifier) const {
     if (identifier.isEmpty()) {
       return nullptr;
     }
@@ -330,46 +350,46 @@ class OverviewThumbnails::Connection {
 
   void reconcile() {
     std::map<QString, Toplevel*> wanted;
-    for (const auto& id : desired_) {
-      if (auto* toplevel = findToplevel(resolve_(id)); toplevel != nullptr) {
-        wanted.emplace(id, toplevel);
+    for (const auto& window_id : desired_) {
+      if (auto* toplevel = findToplevel(resolve_(window_id)); toplevel != nullptr) {
+        wanted.emplace(window_id, toplevel);
         if (wanted.size() >= kStreamLimit) {
           break;
         }
       }
     }
-    for (auto it = streams_.begin(); it != streams_.end();) {
-      const auto found = wanted.find(it->first);
-      if (found == wanted.end() || found->second != &it->second->toplevel) {
-        clearFrame(it->first);
-        it = streams_.erase(it);
+    for (auto stream_entry = streams_.begin(); stream_entry != streams_.end();) {
+      const auto wanted_entry = wanted.find(stream_entry->first);
+      if (wanted_entry == wanted.end() || wanted_entry->second != &stream_entry->second->toplevel.get()) {
+        clearFrame(stream_entry->first);
+        stream_entry = streams_.erase(stream_entry);
       } else {
-        if (it->second->stopped && it->second->session != nullptr) {
-          it->second->releaseSession();
+        if (stream_entry->second->stopped && stream_entry->second->session != nullptr) {
+          stream_entry->second->releaseSession();
         }
-        ++it;
+        ++stream_entry;
       }
     }
-    for (auto it = mappings_.begin(); it != mappings_.end();) {
-      if (it->second->closed) {
-        hyprland_toplevel_window_mapping_handle_v1_destroy(it->first);
-        it = mappings_.erase(it);
+    for (auto mapping_entry = mappings_.begin(); mapping_entry != mappings_.end();) {
+      if (mapping_entry->second->closed) {
+        hyprland_toplevel_window_mapping_handle_v1_destroy(mapping_entry->first);
+        mapping_entry = mappings_.erase(mapping_entry);
       } else {
-        ++it;
+        ++mapping_entry;
       }
     }
     std::erase_if(toplevels_, [](const auto& pair) { return pair.second->closed; });
-    for (const auto& [id, toplevel] : wanted) {
-      if (!streams_.contains(id)) {
-        auto stream = std::unique_ptr<Stream>(new Stream{*this, *toplevel, id});
+    for (const auto& [window_id, toplevel] : wanted) {
+      if (!streams_.contains(window_id)) {
+        auto stream = std::make_unique<Stream>(*this, *toplevel, window_id);
         stream->source = ext_foreign_toplevel_image_capture_source_manager_v1_create_source(source_, toplevel->handle);
         stream->session = ext_image_copy_capture_manager_v1_create_session(capture_, stream->source, 0);
         ext_image_copy_capture_session_v1_add_listener(stream->session, &Stream::kSessionListener, stream.get());
-        streams_.emplace(id, std::move(stream));
+        streams_.emplace(window_id, std::move(stream));
       }
     }
     const auto now = clock_.elapsed();
-    for (auto& [id, stream] : streams_) {
+    for (auto& [window_id, stream] : streams_) {
       stream->request(now);
     }
   }
@@ -426,15 +446,14 @@ class OverviewThumbnails::Connection {
   template <typename T>
   void bind(T*& target, uint32_t name, const wl_interface& interface) {
     if (target == nullptr) {
-      target = static_cast<T*>(wl_registry_bind(registry_, name, &interface, 1));
-      globals_.insert(name, reinterpret_cast<wl_proxy*>(target));
+      void* bound = wl_registry_bind(registry_, name, &interface, 1);
+      target = static_cast<T*>(bound);
+      globals_.insert(name, static_cast<wl_proxy*>(bound));
     }
   }
 
   static const wl_callback_listener kSyncListener;
   static const wl_registry_listener kRegistryListener;
-
-  static const ext_foreign_toplevel_list_v1_listener kListListener;
 
   static const ext_foreign_toplevel_handle_v1_listener kToplevelListener;
 
@@ -447,7 +466,7 @@ class OverviewThumbnails::Connection {
   QElapsedTimer clock_;
   std::unique_ptr<QSocketNotifier> reader_;
   std::unique_ptr<QSocketNotifier> writer_;
-  wl_display* display_{};
+  wl_display* display_;
   wl_registry* registry_{};
   wl_callback* initial_sync_{};
   wl_shm* shm_{};
@@ -477,17 +496,17 @@ const ext_image_copy_capture_frame_v1_listener OverviewThumbnails::Connection::S
           if (reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_STOPPED) {
             stream.stop();
           } else {
-            stream.connection.clearFrame(stream.id);
+            stream.connection.get().clearFrame(stream.window_id);
           }
         },
 };
 
 const ext_image_copy_capture_session_v1_listener OverviewThumbnails::Connection::Stream::kSessionListener{
     .buffer_size =
-        [](void* data, auto*, uint32_t w, uint32_t h) {
+        [](void* data, auto*, uint32_t width, uint32_t height) {
           auto& stream = *static_cast<Stream*>(data);
-          stream.pending_size = w <= kMaxBufferBytes / 4 && h <= kMaxBufferBytes / 4
-                                    ? QSize(static_cast<int>(w), static_cast<int>(h))
+          stream.pending_size = width <= kMaxBufferBytes / 4 && height <= kMaxBufferBytes / 4
+                                    ? QSize(static_cast<int>(width), static_cast<int>(height))
                                     : QSize{};
         },
     .shm_format =
@@ -508,7 +527,7 @@ const ext_image_copy_capture_session_v1_listener OverviewThumbnails::Connection:
           stream.has_shm = stream.pending_shm && !stream.size.isEmpty();
           stream.pending_shm = false;
           if (!stream.has_shm) {
-            stream.connection.clearFrame(stream.id);
+            stream.connection.get().clearFrame(stream.window_id);
           }
         },
     .stopped = [](void* data, auto*) { static_cast<Stream*>(data)->stop(); },
@@ -535,6 +554,11 @@ const wl_registry_listener OverviewThumbnails::Connection::kRegistryListener{
           } else if (std::strcmp(interface, ext_foreign_toplevel_list_v1_interface.name) == 0 &&
                      self.list_ == nullptr) {
             self.bind(self.list_, name, ext_foreign_toplevel_list_v1_interface);
+            static constexpr ext_foreign_toplevel_list_v1_listener kListListener{
+                .toplevel = [](void* data, auto*,
+                               auto* handle) { static_cast<Connection*>(data)->addToplevel(handle); },
+                .finished = [](void* data, auto*) { static_cast<Connection*>(data)->lost_globals_ = true; },
+            };
             ext_foreign_toplevel_list_v1_add_listener(self.list_, &kListListener, &self);
           } else if (std::strcmp(interface, ext_foreign_toplevel_image_capture_source_manager_v1_interface.name) == 0) {
             self.bind(self.source_, name, ext_foreign_toplevel_image_capture_source_manager_v1_interface);
@@ -554,16 +578,11 @@ const wl_registry_listener OverviewThumbnails::Connection::kRegistryListener{
         },
 };
 
-const ext_foreign_toplevel_list_v1_listener OverviewThumbnails::Connection::kListListener{
-    .toplevel = [](void* data, auto*, auto* handle) { static_cast<Connection*>(data)->addToplevel(handle); },
-    .finished = [](void* data, auto*) { static_cast<Connection*>(data)->lost_globals_ = true; },
-};
-
 const ext_foreign_toplevel_handle_v1_listener OverviewThumbnails::Connection::kToplevelListener{
     .closed =
         [](void* data, auto*) {
           auto& entry = *static_cast<Toplevel*>(data);
-          entry.connection.closeToplevel(entry);
+          entry.connection.get().closeToplevel(entry);
         },
     .done = [](void* data, auto*) { static_cast<Toplevel*>(data)->announced = true; },
     .title = [](void*, auto*, const char*) {},
@@ -576,12 +595,12 @@ const ext_foreign_toplevel_handle_v1_listener OverviewThumbnails::Connection::kT
 
 const hyprland_toplevel_window_mapping_handle_v1_listener OverviewThumbnails::Connection::kMappingListener{
     .window_address =
-        [](void* data, auto* mapping, uint32_t hi, uint32_t lo) {
+        [](void* data, auto* mapping, uint32_t high, uint32_t low) {
           auto& entry = *static_cast<Toplevel*>(data);
-          entry.address = QStringLiteral("0x") + QString::number((quint64(hi) << 32U) | lo, 16);
-          entry.connection.finishMapping(mapping);
+          entry.address = QStringLiteral("0x") + QString::number((static_cast<quint64>(high) << 32U) | low, 16);
+          entry.connection.get().finishMapping(mapping);
         },
-    .failed = [](void* data, auto* mapping) { static_cast<Toplevel*>(data)->connection.finishMapping(mapping); },
+    .failed = [](void* data, auto* mapping) { static_cast<Toplevel*>(data)->connection.get().finishMapping(mapping); },
 };
 
 OverviewThumbnails::OverviewThumbnails(QObject* parent) : QObject(parent), frames_(std::make_shared<Frames>()) {}
@@ -615,14 +634,15 @@ void OverviewThumbnails::setWindows(const QStringList& ids) {
   }
 }
 
-QUrl OverviewThumbnails::frameUrl(const QString& id, quint32) const {
-  const auto key = Connection::encode(id);
+QUrl OverviewThumbnails::frameUrl(const QString& window_id, [[maybe_unused]] quint32 revision) const {
+  // The revision argument makes QML bindings reevaluate when the frames change.
+  const auto key = Connection::encode(window_id);
   QMutexLocker lock(&frames_->mutex);
-  const auto it = frames_->images.constFind(key);
-  if (it == frames_->images.cend()) {
+  const auto frame = frames_->images.constFind(key);
+  if (frame == frames_->images.cend()) {
     return {};
   }
-  return QUrl(QStringLiteral("image://overview-thumbnail/%1/%2").arg(key).arg(it->revision));
+  return {QStringLiteral("image://overview-thumbnail/%1/%2").arg(key).arg(frame->revision)};
 }
 
 void OverviewThumbnails::notifyFrames() {

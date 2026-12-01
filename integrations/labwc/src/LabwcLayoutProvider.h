@@ -7,6 +7,10 @@
 class LabwcLayoutProvider final : public NamedKeyboardLayoutProvider {
  public:
   LabwcLayoutProvider();
+  LabwcLayoutProvider(const LabwcLayoutProvider&) = delete;
+  LabwcLayoutProvider& operator=(const LabwcLayoutProvider&) = delete;
+  LabwcLayoutProvider(LabwcLayoutProvider&&) = delete;
+  LabwcLayoutProvider& operator=(LabwcLayoutProvider&&) = delete;
   ~LabwcLayoutProvider() override;
   void start() override;
 

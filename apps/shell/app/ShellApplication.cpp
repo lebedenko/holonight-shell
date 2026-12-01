@@ -138,7 +138,12 @@ class ShellFrameProfiler : public QObject {
                     }
                   },
                   Qt::DirectConnection);
-              surfaces_.push_back({view, name, output, next_id_++, std::move(counter), connection});
+              surfaces_.push_back({.view = view,
+                                   .name = name,
+                                   .output = output,
+                                   .id = next_id_++,
+                                   .count = std::move(counter),
+                                   .connection = connection});
             });
   }
 
@@ -258,6 +263,37 @@ ShellApplication::ShellApplication(QObject* parent)
 
 ShellApplication::~ShellApplication() = default;
 
+void ShellApplication::setupOverviewThumbnails(OverviewThumbnails* thumbnails, WindowSurface* window_surface) {
+  window_surface->setOverviewEngineSetup([thumbnails](QQmlEngine& engine) { thumbnails->decorateEngine(engine); });
+  connect(window_surface, &WindowSurface::opened, thumbnails, [this, thumbnails, window_surface] {
+    if (!window_surface->workspaceOverview() || idle_service_->sessionLocked()) {
+      return;
+    }
+    const auto name = integration_->backendName();
+    auto backend = OverviewThumbnails::Backend::Unsupported;
+    if (name == QLatin1String("hyprland")) {
+      backend = OverviewThumbnails::Backend::Hyprland;
+    } else if (name == QLatin1String("sway")) {
+      backend = OverviewThumbnails::Backend::Sway;
+    }
+    thumbnails->start(backend, [this, backend](const QString& window_id) {
+      const auto* window = compositor_->windowCatalog().find(window_id);
+      if (window == nullptr) {
+        return QString{};
+      }
+      return backend == OverviewThumbnails::Backend::Hyprland ? window->id
+                                                              : window->foreign_toplevel_identifier.value_or(QString{});
+    });
+  });
+  connect(window_surface, &WindowSurface::dismissed, thumbnails, &OverviewThumbnails::stop);
+  connect(idle_service_, &IdleService::sessionLockedChanged, window_surface, [this, thumbnails, window_surface] {
+    if (idle_service_->sessionLocked() && window_surface->workspaceOverview()) {
+      thumbnails->stop();
+      window_surface->hide();
+    }
+  });
+}
+
 void ShellApplication::registerQmlTypes() {
   if (registered_) {
     return;
@@ -293,34 +329,7 @@ void ShellApplication::registerQmlTypes() {
   reg(window_surface, "WindowSurface");
   auto* thumbnails = new OverviewThumbnails(this);
   reg(thumbnails, "OverviewThumbnails");
-  window_surface->setOverviewEngineSetup([thumbnails](QQmlEngine& engine) { thumbnails->decorateEngine(engine); });
-  connect(window_surface, &WindowSurface::opened, thumbnails, [this, thumbnails, window_surface] {
-    if (!window_surface->workspaceOverview() || idle_service_->sessionLocked()) {
-      return;
-    }
-    const auto name = integration_->backendName();
-    auto backend = OverviewThumbnails::Backend::Unsupported;
-    if (name == QLatin1String("hyprland")) {
-      backend = OverviewThumbnails::Backend::Hyprland;
-    } else if (name == QLatin1String("sway")) {
-      backend = OverviewThumbnails::Backend::Sway;
-    }
-    thumbnails->start(backend, [this, backend](const QString& id) {
-      const auto* window = compositor_->windowCatalog().find(id);
-      if (window == nullptr) {
-        return QString{};
-      }
-      return backend == OverviewThumbnails::Backend::Hyprland ? window->id
-                                                              : window->foreign_toplevel_identifier.value_or(QString{});
-    });
-  });
-  connect(window_surface, &WindowSurface::dismissed, thumbnails, &OverviewThumbnails::stop);
-  connect(idle_service_, &IdleService::sessionLockedChanged, window_surface, [this, thumbnails, window_surface] {
-    if (idle_service_->sessionLocked() && window_surface->workspaceOverview()) {
-      thumbnails->stop();
-      window_surface->hide();
-    }
-  });
+  setupOverviewThumbnails(thumbnails, window_surface);
   connect(window_surface, &WindowSurface::opened, windows, [windows, window_surface] {
     if (!window_surface->workspaceOverview()) {
       windows->beginOverview();
