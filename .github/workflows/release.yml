@@ -5,25 +5,28 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  # Build gate: the tag must compile, test, and lint cleanly before anything
-  # is published. Uses the same integration command as the Acceptance workflow.
-  build-gate:
-    name: Build gate
+  quick-check:
+    name: Quick checks
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Container acceptance and Release integration
-        run: python3 scripts/ci/container.py integration
+      - run: python3 scripts/ci/container.py quick
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-checks
+          path: |
+            build/acceptance/*/acceptance.log
+            build/acceptance/*/report.json
 
-  # Publish: only runs if the build gate passed. Packages a source tarball
-  # from the tag and creates the GitHub Release. Runs on the bare host runner
-  # (not the container) so the preinstalled `git` and `gh` CLI are available.
   publish:
     name: Publish release
-    needs: build-gate
+    needs: quick-check
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
 
     steps:

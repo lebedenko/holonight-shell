@@ -7,7 +7,7 @@
 # Validates preconditions, bumps the single-source-of-truth version in
 # CMakeLists.txt, commits the bump, and creates an annotated `vX.Y.Z` tag.
 # By default it stops there and prints the push/publish commands; pass
-# --publish to push the tag and create the GitHub Release via `gh`.
+# --publish to push the tag and trigger the GitHub Release workflow.
 #
 # The CHANGELOG entry for the target version must already exist and be
 # committed before running this script — the script verifies but never edits it.
@@ -60,9 +60,8 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
 # --- Clean working tree check -----------------------------------------------
-if [[ -n "$(git status --porcelain -- src/ CMakeLists.txt CHANGELOG.md scripts/)" ]]; then
-  echo "Error: dirty working tree. Commit or stash changes in src/, CMakeLists.txt," >&2
-  echo "       CHANGELOG.md, or scripts/ before running the release script." >&2
+if [[ -n "$(git status --porcelain)" ]]; then
+  echo "Error: dirty working tree. Commit or stash changes before running the release script." >&2
   exit 1
 fi
 echo "Working tree clean."
@@ -105,23 +104,29 @@ else
   echo "Committed version bump."
 fi
 
+candidate=$(git rev-parse HEAD)
+python3 scripts/ci/container.py integration --reuse
+if [[ "$(git rev-parse HEAD)" != "$candidate" || -n "$(git status --porcelain)" ]]; then
+  echo "Error: the release checkout changed during integration." >&2
+  exit 1
+fi
+
 # --- Create annotated tag ---------------------------------------------------
-git tag -a "${TAG}" -m "Release ${TAG}"
+git tag -a "${TAG}" "$candidate" -m "Release ${TAG}"
 echo "Annotated tag '${TAG}' created on $(git rev-parse --short HEAD)."
 
 # --- Publish or print next steps --------------------------------------------
 if [[ "$PUBLISH" -eq 1 ]]; then
-  echo "Pushing ${TAG} and creating the GitHub Release..."
+  echo "Pushing ${TAG} to trigger the GitHub Release workflow..."
   git push origin "${TAG}"
-  gh release create "${TAG}" --generate-notes
-  echo "Published ${TAG}. CI will build the gate and attach the source tarball."
+  echo "Pushed ${TAG}. CI will run the quick checks and publish the source tarball."
 else
   echo ""
   echo "Release ${TAG} is ready locally. To publish:"
   echo "  git push origin HEAD       # if the bump commit is not yet on the remote branch"
   echo "  git push origin ${TAG}     # pushing the tag triggers the release workflow"
   echo ""
-  echo "The CI release workflow builds the tag, packages the source tarball,"
+  echo "The CI release workflow checks the tag, packages the source tarball,"
   echo "and creates the GitHub Release automatically. Re-run with --publish to"
-  echo "push the tag and create the release from here instead."
+  echo "push the tag from here instead."
 fi

@@ -19,4 +19,4 @@ package_acceptance() {
   build/package-consumer/holonight-shell-config-consumer
 }
 package_acceptance
-python3 scripts/quality.py tidy --build build/package-consumer
+python3 scripts/shell_tidy.py --build build/package-consumer

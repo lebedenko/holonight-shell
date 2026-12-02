@@ -148,6 +148,18 @@ tasks:
     desc: Authoritative container acceptance
     cmds:
     - python3 scripts/ci/container.py check {{.CLI_ARGS}}
+  check:quick:
+    desc: Run source-only checks in the pinned image
+    cmds:
+    - python3 scripts/ci/container.py quick
+  check:nightly:
+    desc: Run full acceptance with pinned providers
+    cmds:
+    - python3 scripts/ci/container.py nightly
+  check:clang-tidy:
+    desc: Replay clang-tidy with a prepared pinned acceptance build
+    cmds:
+    - python3 scripts/ci/container.py clang-tidy {{.CLI_ARGS}}
   configure:
     desc: configure
     cmds:
@@ -184,7 +196,7 @@ tasks:
   tidy:
     desc: tidy
     cmds:
-    - python3 scripts/quality.py tidy --build build/{{.PRESET}}
+    - python3 scripts/shell_tidy.py --build build/{{.PRESET}}
   check:integration:
     desc: Container acceptance plus Release staging and runtime checks
     cmds:

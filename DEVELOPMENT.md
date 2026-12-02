@@ -23,16 +23,81 @@ uses its existing isolation and does not require nested Bubblewrap. Logs remain 
 `/usr/bin/python3 scripts/run-isolated-test.py --hide-host --build-dir /path/to/build
 ctest --test-dir /path/to/build --output-on-failure`.
 
-`task format` uses the pinned image. `task check` is the acceptance gate: fresh provider
-builds, build, tests, format, static analysis, applicable QML checks and REUSE.
-`task check:integration` adds Release staging and project runtime checks. GitHub invokes
-the same launcher with `integration`; no additional validation is hidden in the workflow.
-The only host launcher prerequisites are Python 3, Git, tar and Docker, plus Task for aliases.
-Builds and clang-tidy use all available CPUs by default (`nproc` inside the container).
-Set `JOBS=4 task check` to override the job count. Native component builds use Ninja
-defaults; use `CMAKE_BUILD_PARALLEL_LEVEL=4 task build` to limit those.
-Image, tool versions and the selected job count appear in the acceptance log. Logs and fresh builds stay under
-ignored `build/acceptance/`; downloaded sources are reused under `build/sources/`.
+## Quality checks
+
+| When | Command | Coverage |
+| --- | --- | --- |
+| While editing | `task test -- -R PATTERN`, individual checks, or `task check:clang-tidy` | Affected native tests or pinned analysis of selected sources |
+| Shell pull requests and release tags | `task check:quick` | Pinned C/C++ formatting, QML import policy, architecture boundaries and REUSE licensing |
+| Local nightly | `task check:nightly` | Full `task check`, including pinned provider builds, Debug build, serial CTest, clang-tidy, QML checks and the installed package consumer |
+| Release and integration milestones | `task check:integration -- --reuse` | Full nightly checks, Release staging and staged portal checks |
+
+`task format` uses the same pinned formatter. The launcher requires Python 3, Git,
+tar and Docker. Builds and clang-tidy use the container's CPU count by default.
+Set `JOBS=4` to limit them. Native builds use Ninja defaults and accept
+`CMAKE_BUILD_PARALLEL_LEVEL=4`.
+
+Every launcher run writes `report.json` under ignored `build/acceptance/` with
+the revision, dirty state, image, applicable provider revisions, phase timings
+and outcome. The adjacent `acceptance.log` records diagnostics and tool versions.
+Provider sources are cached under `build/sources/`.
+
+To replay clang-tidy using a passing pinned check, nightly or integration run:
+
+```bash
+task check:clang-tidy -- --prepared build/acceptance/nightly-EXAMPLE \
+  --file apps/shell/main.cpp
+```
+
+Omit `--file` to analyze all covered sources or repeat it for multiple files.
+The launcher checks the image, provider pins and compilation database fingerprints,
+takes a fresh source snapshot and mounts the prepared build and prefixes read-only.
+Prepare a fresh build after changing CMake inputs, translation-unit paths or files
+used to generate headers. The reused build supplies the original compile flags
+and generated files.
+
+### Nightly timer example
+
+Use an isolated Shell checkout dedicated to the timer. Update its revision
+between runs. Replace the example checkout path and set `JOBS` to suit the host.
+Place these units under `~/.config/systemd/user/` when scheduling the check.
+
+```ini
+# holonight-shell-nightly.service
+[Unit]
+Description=HoloNight Shell nightly checks
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/checkouts/holonight-shell-nightly
+Environment=JOBS=8
+ExecStart=/usr/bin/flock --nonblock %t/holonight-shell-nightly.lock /usr/bin/python3 scripts/ci/container.py nightly
+```
+
+```ini
+# holonight-shell-nightly.timer
+[Unit]
+Description=Run HoloNight Shell checks nightly
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+An operator can activate it with `systemctl --user daemon-reload` and
+`systemctl --user enable --now holonight-shell-nightly.timer`.
+
+### Release preparation
+
+Run pinned integration on the exact clean candidate for releases and changes to
+packaging, runtime, or shared dependency contracts. `--reuse` accepts a passing
+local report with the same clean revision, image and provider pins. The release
+helper runs this check after committing the version bump and before creating the
+tag. The tag workflow runs the lightweight pinned checks before publishing the
+source archive. See [Releasing](RELEASING.md).
 
 Standalone checks automatically acquire the exact sources in `scripts/ci/providers.json`.
 For simultaneous provider/consumer development, explicitly run

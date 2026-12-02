@@ -8,9 +8,7 @@ against the host's Qt6.
 ## Prerequisites
 
 - `git`
-- [`gh`](https://cli.github.com/) (GitHub CLI), authenticated (`gh auth status`)
-  — only needed if you publish from your machine with `--publish`; CI does not
-  need it on your machine.
+- Python 3, tar and Docker for pinned local integration.
 - A clean checkout of `main` with the release commit(s) already merged.
 
 ## Version: single source of truth
@@ -70,6 +68,7 @@ verifies the entry exists but never edits the file.
    - refuse if the `vX.Y.Z` tag already exists,
    - bump the `project()` version in `CMakeLists.txt` and verify the edit,
    - commit the bump (`chore: bump version to X.Y.Z`),
+   - run pinned integration on the clean version commit or reuse its matching passing report,
    - create the annotated tag `vX.Y.Z`,
    - print the push/publish commands.
 
@@ -82,16 +81,14 @@ verifies the entry exists but never edits the file.
 
    Pushing the `vX.Y.Z` tag starts `.github/workflows/release.yml`.
 
-   Alternatively, run `scripts/release.sh X.Y.Z --publish` to push the tag and
-   create the GitHub Release directly from your machine using `gh`.
+   Run `scripts/release.sh X.Y.Z --publish` to push the tag and trigger the same workflow.
 
 ## What CI does on a tag push
 
 `.github/workflows/release.yml` runs automatically when a `v*` tag is pushed:
 
-1. **Build gate** (`debian:trixie` container, same steps as CI): configure,
-   build, `ctest`, and `qml-lint`. If any step fails, **nothing is published** —
-   a broken tag never ships.
+1. **Quick checks** run pinned format, QML import, architecture and licensing checks.
+
 2. **Publish** (only if the gate passes): creates
    `holonight-shell-X.Y.Z.tar.gz` via `git archive` and publishes a GitHub
    Release for the tag with that tarball attached and auto-generated notes.
@@ -100,7 +97,7 @@ The release appears on the repository's Releases page when the workflow finishes
 
 ## Troubleshooting
 
-- **The build gate failed.** No release was published. Delete the tag, fix the
+- **The quick checks failed.** No release was published. Delete the tag, fix the
   problem on `main`, and re-tag:
 
   ```bash
