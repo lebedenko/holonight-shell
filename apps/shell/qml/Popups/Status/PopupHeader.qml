@@ -9,6 +9,7 @@ Item {
 
     property string title: ""
     property string subtitle: ""
+    property bool asynchronousIcon: false
     property string iconSource: ""
     property Component trailingContent
     readonly property Item trailingItem: trailing.status === Loader.Ready ? trailing.item as Item : null
@@ -22,11 +23,18 @@ Item {
         spacing: PopupMetrics.rowGap
 
         HnIcon {
+            id: headerIcon
             visible: root.iconSource.length > 0
             source: root.iconSource
             normalColor: HoloniightPalette.textPrimary
             Layout.preferredWidth: HnMetrics.appTitleIconSize
             Layout.preferredHeight: HnMetrics.appTitleIconSize
+        }
+        Binding {
+            target: headerIcon
+            property: "asynchronous"
+            when: "asynchronous" in headerIcon
+            value: root.asynchronousIcon
         }
         ColumnLayout {
             Layout.fillWidth: true

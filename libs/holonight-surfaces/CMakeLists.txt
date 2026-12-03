@@ -68,6 +68,7 @@ target_link_libraries(holonight_surfaces PUBLIC
     holonight_platform
     holonight_services
     HolonightQt::Wayland
+    HolonightQt::Icons
     Qt6::Core
     Qt6::Qml
     Qt6::Gui

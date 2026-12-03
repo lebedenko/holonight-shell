@@ -4,6 +4,7 @@ import Holonight.Core
 import HolonightShell
 
 PopupHeader {
+    asynchronousIcon: true
     title: qsTr("Network")
     iconSource: "network-wireless-symbolic"
     trailingContent: Component {

@@ -8,6 +8,7 @@ Item {
     property string pixmapUrl: ""
     property int iconSize: 24
     property color tintColor: HoloniightPalette.textSecondary
+    property bool asynchronous: false
     property bool preferSemanticTint: true
     property string fallbackIconName: ""
 
@@ -66,6 +67,14 @@ Item {
         }
     }
 
+    // A development shell may load the previous installed Core module.
+    Binding {
+        target: semanticIcon
+        property: "asynchronous"
+        when: "asynchronous" in semanticIcon
+        value: root.asynchronous
+    }
+
     Image {
         anchors.fill: parent
         visible: !root.usesSemanticTint && String(root.resolvedExactSource).length > 0
@@ -73,7 +82,8 @@ Item {
         sourceSize.height: root.iconSize
         fillMode: Image.PreserveAspectFit
         smooth: true
-        source: root.resolvedExactSource
+        asynchronous: root.asynchronous
+        source: root.asynchronous && !visible ? "" : root.resolvedExactSource
         onStatusChanged: {
             if (status === Image.Error && !root._useFallbackAfterError
                     && root.iconName.length > 0 && root.fallbackIconName.length > 0) {

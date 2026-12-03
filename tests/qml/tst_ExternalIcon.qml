@@ -33,6 +33,18 @@ TestCase {
         compare(String(icon.resolvedExactSource), "")
     }
 
+    function test_asynchronous_option_with_installed_core() {
+        const icon = createTemporaryObject(iconComponent, null, { iconName: "folder-symbolic", asynchronous: true })
+        verify(icon)
+        const semanticIcon = icon.children[0]
+        verify(semanticIcon)
+        if ("asynchronous" in semanticIcon) {
+            compare(semanticIcon.asynchronous, true)
+            icon.asynchronous = false
+            compare(semanticIcon.asynchronous, false)
+        }
+    }
+
     function test_named_icon_uses_explicit_semantic_path() {
         const icon = createTemporaryObject(iconComponent, null, {
             iconName: "nonexistent-holonight-test-icon"

@@ -83,8 +83,18 @@ void tracePopup(const char* event, QQuickView* view, quint64 frame = 0, qint64 e
     record.insert("requested_width", root->implicitWidth());
     record.insert("requested_height", root->implicitHeight());
     QJsonArray items;
+    int icons_pending = 0;
+    int icons_ready = 0;
+    int icons_failed = 0;
     const auto visit = [&](const auto& self, QQuickItem* item) -> void {
       const QString name = item->objectName();
+      if (name == "hnDeferredIconImage") {
+        // QML Image.status values for Ready, Loading, and Error.
+        const int status = item->property("status").toInt();
+        icons_ready += status == 1;
+        icons_pending += status == 2;
+        icons_failed += status == 3;
+      }
       if (item == root || name == "statusPopupContentLoader" || name == "audioCurrentDeviceRow" ||
           name == "popupTraceLayout" || name == "popupTraceHeader" || name == "popupTraceHero" ||
           name == "popupTraceBody" || name == "popupTraceFooter" || name == "audioMasterPanel" ||
@@ -119,6 +129,9 @@ void tracePopup(const char* event, QQuickView* view, quint64 frame = 0, qint64 e
     };
     visit(visit, root);
     record.insert("items", items);
+    record.insert("icons_pending", icons_pending);
+    record.insert("icons_ready", icons_ready);
+    record.insert("icons_failed", icons_failed);
   }
   output.write(QJsonDocument(record).toJson(QJsonDocument::Compact) + '\n');
   output.flush();

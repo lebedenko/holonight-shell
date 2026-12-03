@@ -33,6 +33,7 @@ HnListDelegate {
   leadingContent: Component {
     // Symbolic app icons follow the active palette; full-color app icons are preserved.
     ExternalIcon {
+      asynchronous: true
       objectName: "streamIcon"
 
       iconName: root.iconName

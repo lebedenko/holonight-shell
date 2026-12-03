@@ -22,6 +22,7 @@ Item {
   implicitHeight: root.iconSize
 
   ExternalIcon {
+    asynchronous: true
     id: sourceIcon
     anchors.fill: parent
     iconName: root.iconName

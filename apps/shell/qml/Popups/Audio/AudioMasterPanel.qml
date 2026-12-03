@@ -125,6 +125,7 @@ Item {
 
       contentItem: Item {
         ExternalIcon {
+          asynchronous: true
           objectName: "masterMuteButtonIcon"
           anchors.centerIn: parent
           width: 22
