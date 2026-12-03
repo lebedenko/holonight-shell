@@ -18,12 +18,14 @@ Item {
 
     readonly property int panelWidth: Math.min(1100, root.width - 32)
     readonly property int panelHeight: Math.min(560, root.height - 96)
+    property bool ready: false
+    readonly property bool clipboardMode: LauncherSurface.clipboardMode
     readonly property bool isSearchMode: LauncherService.query.length > 0
 
     HnInputInteraction.onPointerMoved: function(scenePosition) {
         if (!root.visible || panel.opacity <= 0)
             return
-        const list = root.isSearchMode ? searchList : browseList
+        const list = root.clipboardMode ? clipboardList : (root.isSearchMode ? searchList : browseList)
         const point = list.mapFromItem(null, scenePosition.x, scenePosition.y)
         if (!list.contains(point))
             return
@@ -34,6 +36,10 @@ Item {
         const rowPoint = row.mapFromItem(null, scenePosition.x, scenePosition.y)
         if (!row.contains(rowPoint))
             return
+        if (root.clipboardMode) {
+            clipboardList.currentIndex = index
+            return
+        }
         // Search delegates also contain action rows; headers and filtered rows
         // have no selectable child at this point.
         const target = root.isSearchMode ? row.childAt(rowPoint.x, rowPoint.y) : row
@@ -44,12 +50,27 @@ Item {
     function resetAndFocus() {
         root.HnInputInteraction.suppressHover()
         searchField.clearInput()
+        ClipboardHistory.query = ""
+        clipboardList.currentIndex = clipboardList.count > 0 ? 0 : -1
         LauncherService.setQuery("")
         LauncherService.setActiveCategory("")
         searchPanel.resetFilter()
         LauncherService.setSelectedIndex(LauncherService.resultCount > 0 ? 0 : -1)
         root.forceActiveFocus()
         searchField.forceInputFocus()
+    }
+
+    onClipboardModeChanged: {
+        if (!root.ready)
+            return
+        if (closeAnimation.running)
+            root.forceReopen()
+        root.resetAndFocus()
+    }
+
+    function restoreClipboard(row) {
+        if (row && ClipboardHistory.recall(row.entryId))
+            root.startClose()
     }
 
     function forceReopen() {
@@ -78,6 +99,7 @@ Item {
     }
 
     Component.onCompleted: {
+        root.ready = true
         root.forceReopen()
         root.resetAndFocus()
     }
@@ -181,22 +203,79 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 62
 
-                onMoveSelection: function(delta) {
-                    LauncherService.moveSelection(delta)
+                clipboardMode: root.clipboardMode
+                onModeRequested: function(clipboard) { LauncherSurface.clipboardMode = clipboard }
+                onTextChanged: {
+                    if (root.ready && root.clipboardMode) {
+                        root.HnInputInteraction.suppressHover()
+                        clipboardList.currentIndex = clipboardList.count > 0 ? 0 : -1
+                    }
                 }
-                onLaunchRequested: LauncherService.launchSelected()
+                onMoveSelection: function(delta) {
+                    if (!root.clipboardMode) {
+                        LauncherService.moveSelection(delta)
+                    } else if (clipboardList.count > 0) {
+                        clipboardList.currentIndex = (clipboardList.currentIndex + delta + clipboardList.count) % clipboardList.count
+                    }
+                }
+                onLaunchRequested: {
+                    if (root.clipboardMode)
+                        root.restoreClipboard(clipboardList.currentItem)
+                    else
+                        LauncherService.launchSelected()
+                }
                 onCloseRequested: root.startClose()
             }
 
             HnLabel {
                 Layout.fillWidth: true
                 text: LauncherService.launchPending ? qsTr("Starting application…") : LauncherService.launchError
-                visible: text.length > 0
+                visible: !root.clipboardMode && text.length > 0
                 wrapMode: Text.Wrap
                 color: LauncherService.launchPending ? HoloniightPalette.textSecondary : HoloniightPalette.error
             }
 
+            ListView {
+                id: clipboardList
+                objectName: "launcherClipboardList"
+                visible: root.clipboardMode
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: root.clipboardMode && ClipboardHistory.available ? ClipboardHistory.results : []
+                onCountChanged: {
+                    if (count > 0 && (currentIndex < 0 || currentIndex >= count))
+                        currentIndex = 0
+                }
+
+                delegate: LauncherResultRow {
+                    id: clipboardRow
+                    required property var modelData
+                    required property int index
+                    readonly property string entryId: modelData.entryId
+
+                    width: ListView.view.width
+                    isBestMatch: false
+                    appName: modelData.title
+                    appSubtitle: modelData.subtitle
+                    appDesktopFile: ""
+                    appIconName: modelData.files ? "folder" : "edit-paste"
+                    previewSource: modelData.image ? "image://clipboard/" + entryId : ""
+                    highlighted: index === clipboardList.currentIndex
+                    onActivated: root.restoreClipboard(clipboardRow)
+                }
+
+                HnEmptyState {
+                    objectName: "launcherClipboardEmptyState"
+                    anchors.centerIn: parent
+                    visible: clipboardList.count === 0
+                    titleText: !ClipboardHistory.available ? qsTr("Clipboard history is unavailable")
+                        : ClipboardHistory.count === 0 ? qsTr("Clipboard history is empty") : qsTr("No matches")
+                }
+            }
+
             RowLayout {
+                visible: !root.clipboardMode
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 0
@@ -409,7 +488,7 @@ Item {
                         }
 
                         HnLabel {
-                            rawText: qsTr("Launch")
+                            rawText: root.clipboardMode ? qsTr("Restore clipboard") : qsTr("Launch")
                             role: HnTypographyRole.Caption
                             color: HoloniightPalette.textSecondary
                             anchors.verticalCenter: parent.verticalCenter
@@ -418,6 +497,7 @@ Item {
 
                     // Ctrl+↵ Launch in Terminal
                     Row {
+                        visible: !root.clipboardMode
                         spacing: 6
 
                         HnKeyHint {

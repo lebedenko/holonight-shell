@@ -1,4 +1,7 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import QtQuick.Controls as Controls
 import Holonight.Core
 import Holonight.Controls
 import HolonightShell
@@ -6,22 +9,44 @@ import HolonightShell
 HnSearchField {
     id: root
 
+    property bool clipboardMode: false
+    signal modeRequested(bool clipboard)
     signal moveSelection(int delta)
     signal launchRequested()
     signal closeRequested()
 
     objectName: "launcherSearchField"
     sizeRole: HnControlSize.Hero
-    text: LauncherService.query
+    text: root.clipboardMode ? ClipboardHistory.query : LauncherService.query
     focus: true
 
     leadingContent: Component {
-        Text {
-            text: ">"
-            color: HoloniightPalette.textPrimary
-            font.family: AppearanceService.monospaceFont
-            font.pointSize: AppearanceService.displayFontSize * 0.6875
-            Accessible.ignored: true
+        Controls.ToolButton {
+            objectName: "launcherModeButton"
+            text: root.clipboardMode ? qsTr("Clipboard") : qsTr("Apps")
+            focusPolicy: Qt.NoFocus
+            onClicked: modeMenu.open()
+        }
+    }
+
+    Controls.Menu {
+        id: modeMenu
+        objectName: "launcherModeMenu"
+        y: root.height
+        onClosed: root.forceInputFocus()
+
+        Controls.MenuItem {
+            text: qsTr("Apps")
+            checkable: true
+            checked: !root.clipboardMode
+            onTriggered: root.modeRequested(false)
+        }
+
+        Controls.MenuItem {
+            text: qsTr("Clipboard")
+            checkable: true
+            checked: root.clipboardMode
+            onTriggered: root.modeRequested(true)
         }
     }
 
@@ -30,25 +55,33 @@ HnSearchField {
     }
 
     function clearInput(): void {
+        modeMenu.close()
         root.clear()
     }
 
     onTextChanged: {
-        if (LauncherService.query !== root.text)
+        if (root.clipboardMode) {
+            if (ClipboardHistory.query !== root.text)
+                ClipboardHistory.query = root.text
+        } else if (LauncherService.query !== root.text) {
             LauncherService.setQuery(root.text)
+        }
     }
 
     Connections {
         target: LauncherService
 
         function onQueryChanged(): void {
-            if (root.text !== LauncherService.query)
+            if (!root.clipboardMode && root.text !== LauncherService.query)
                 root.text = LauncherService.query
         }
     }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
+        if (event.key === Qt.Key_Down && (event.modifiers & Qt.AltModifier)) {
+            modeMenu.open()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
             root.moveSelection(1)
             event.accepted = true
         } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) {

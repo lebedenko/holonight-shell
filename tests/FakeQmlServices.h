@@ -1205,6 +1205,7 @@ class FakeRecentAppsTracker : public QObject {
 
 class FakeLauncherSurface : public QObject {
   Q_OBJECT
+  Q_PROPERTY(bool clipboardMode MEMBER clipboard_mode_ NOTIFY clipboardModeChanged)
   Q_PROPERTY(bool visible READ visible NOTIFY visibleChanged)
 
  public:
@@ -1218,6 +1219,53 @@ class FakeLauncherSurface : public QObject {
   void shown(const QString& monitor_name);
   void toggled(const QString& monitor_name);
   void visibleChanged();
+  void clipboardModeChanged();
+
+ private:
+  bool clipboard_mode_ = false;
+};
+
+class FakeClipboardHistory : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool available MEMBER available_ NOTIFY changed)
+  Q_PROPERTY(int count READ count NOTIFY changed)
+  Q_PROPERTY(QVariantList results READ results NOTIFY changed)
+  Q_PROPERTY(QString query MEMBER query_ NOTIFY changed)
+  Q_PROPERTY(QString recalled MEMBER recalled_ NOTIFY changed)
+
+ public:
+  int count() const { return static_cast<int>(entries_.size()); }
+
+  QVariantList results() const {
+    QVariantList filtered;
+    for (const auto& entry : entries_) {
+      if (entry.toMap().value(QStringLiteral("title")).toString().contains(query_, Qt::CaseInsensitive)) {
+        filtered.append(entry);
+      }
+    }
+    return filtered;
+  }
+
+  Q_INVOKABLE void seed(const QVariantList& entries) {
+    entries_ = entries;
+    recalled_.clear();
+    Q_EMIT changed();
+  }
+
+  Q_INVOKABLE bool recall(const QString& id) {
+    recalled_ = id;
+    Q_EMIT changed();
+    return true;
+  }
+
+ Q_SIGNALS:
+  void changed();
+
+ private:
+  bool available_ = true;
+  QVariantList entries_;
+  QString query_;
+  QString recalled_;
 };
 
 // Test-only seam for QML harness tests: MprisService's D-Bus-facing slots stay private in
@@ -1936,6 +1984,7 @@ class FakeQmlServices {
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "CalendarService", &calendar_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "SidebarManager", &sidebar_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "LauncherService", &launcher_) >= 0 &&
+           qmlRegisterSingletonInstance("HolonightShell", 1, 0, "ClipboardHistory", &clipboard_history_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "LauncherSurface", &launcher_surface_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "PopupSurface", &popup_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "StatusPopupSurface", &status_popup_) >= 0 &&
@@ -2008,6 +2057,7 @@ class FakeQmlServices {
   FakeSidebarManager sidebar_;
   FakeLauncherService launcher_;
   FakeLauncherSurface launcher_surface_;
+  FakeClipboardHistory clipboard_history_;
   FakePopupSurface popup_;
   FakeStatusPopupSurface status_popup_;
   FakeTrayMenuSurface tray_menu_surface_;

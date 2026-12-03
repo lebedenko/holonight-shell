@@ -23,11 +23,31 @@ LauncherSurface::LauncherSurface(QObject* parent) : TransientSurfaceHost("Launch
 LauncherSurface::~LauncherSurface() { destroySurface(); }
 
 void LauncherSurface::toggle(const QString& screen_name) {
-  qCInfo(lcLauncher) << "toggle" << screen_name << "visible" << visible_ << "closing" << lifecycle_.closing();
+  toggleMode(false, screen_name);
+}
+
+void LauncherSurface::toggleClipboard(const QString& screen_name) {
+  toggleMode(true, screen_name);
+}
+
+void LauncherSurface::setClipboardMode(bool clipboard) {
+  if (clipboard_mode_ != clipboard) {
+    clipboard_mode_ = clipboard;
+    emit clipboardModeChanged();
+  }
+}
+
+void LauncherSurface::toggleMode(bool clipboard, const QString& screen_name) {
+  const bool switch_in_place = visible_ && !lifecycle_.closing() && clipboard_mode_ != clipboard;
+  setClipboardMode(clipboard);
+  if (switch_in_place) {
+    return;
+  }
   executeCommand(lifecycle_.toggle(screen_name, LayerShellContext::instance()->isAvailable(), hasSurface()));
 }
 
 void LauncherSurface::show(const QString& screen_name) {
+  setClipboardMode(false);
   qCInfo(lcLauncher) << "show requested" << screen_name << "provider available"
                      << LayerShellContext::instance()->isAvailable() << "visible" << visible_ << "closing"
                      << lifecycle_.closing() << "view" << view();
@@ -46,6 +66,10 @@ void LauncherSurface::notifyHideReady() {
   executeCommand(lifecycle_.notifyHideReady(hasSurface()));
 }
 
+void LauncherSurface::setEngineDecorator(std::function<void(QQmlEngine&)> decorator) {
+  decorate_engine_ = std::move(decorator);
+}
+
 bool LauncherSurface::ensureSurface(const QString& screen_name) {
   qCInfo(lcLauncher) << "ensureSurface" << screen_name;
   QScreen* screen = QGuiApplication::primaryScreen();
@@ -62,7 +86,14 @@ bool LauncherSurface::ensureSurface(const QString& screen_name) {
     return false;
   }
 
-  return openSurface(surfaceSpec(screen));
+  auto spec = surfaceSpec(screen);
+  if (decorate_engine_) {
+    spec.before_load = [initialize = spec.before_load, decorate = decorate_engine_](QQmlEngine* engine) {
+      initialize(engine);
+      decorate(*engine);
+    };
+  }
+  return openSurface(spec);
 }
 
 void LauncherSurface::destroySurface() {

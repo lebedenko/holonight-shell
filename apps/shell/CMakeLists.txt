@@ -1,4 +1,8 @@
 add_library(holonight_app STATIC
+    app/ClipboardHistory.h
+    app/ClipboardHistory.cpp
+    app/ClipboardTransport.h
+    app/ClipboardTransport.cpp
     app/OverviewThumbnails.h
     app/OverviewThumbnails.cpp
     app/BluetoothService.h
@@ -20,9 +24,13 @@ set(_capture_protocols
 foreach(_protocol IN ITEMS ext-foreign-toplevel-list ext-image-capture-source ext-image-copy-capture)
   list(APPEND _capture_protocols "${WAYLAND_PROTOCOLS_PKGDATADIR}/staging/${_protocol}/${_protocol}-v1.xml")
 endforeach()
+list(APPEND _capture_protocols
+    "${WAYLAND_PROTOCOLS_PKGDATADIR}/staging/ext-data-control/ext-data-control-v1.xml"
+    "${PROJECT_SOURCE_DIR}/protocols/wlr-data-control-unstable-v1.xml"
+)
 foreach(_protocol_xml IN LISTS _capture_protocols)
   if(NOT EXISTS "${_protocol_xml}")
-    message(FATAL_ERROR "Missing workspace preview Wayland protocol XML: ${_protocol_xml}")
+    message(FATAL_ERROR "Missing shell Wayland protocol XML: ${_protocol_xml}")
   endif()
   get_filename_component(_protocol "${_protocol_xml}" NAME_WE)
   set(_header "${CMAKE_CURRENT_BINARY_DIR}/${_protocol}-client.h")

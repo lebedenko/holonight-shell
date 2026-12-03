@@ -47,6 +47,9 @@ ControlServer::DecodedCommand ControlServer::decodeCommand(const QByteArray& com
   if (trimmed == QByteArrayLiteral("toggle-launcher")) {
     return {.type = CommandType::ToggleLauncher};
   }
+  if (trimmed == QByteArrayLiteral("toggle-clipboard")) {
+    return {.type = CommandType::ToggleClipboard};
+  }
   if (trimmed.startsWith(QByteArrayLiteral("sidebar:toggle:"))) {
     return {.type = CommandType::ToggleSidebar, .argument = QString::fromUtf8(trimmed.mid(kSidebarTogglePrefixLength))};
   }
@@ -92,6 +95,9 @@ void ControlServer::handleCommand(const QByteArray& command) {
       break;
     case CommandType::ToggleLauncher:
       emit toggleLauncherRequested();
+      break;
+    case CommandType::ToggleClipboard:
+      emit toggleClipboardRequested();
       break;
     case CommandType::ToggleSidebar:
       emit toggleSidebarRequested(decoded.argument);

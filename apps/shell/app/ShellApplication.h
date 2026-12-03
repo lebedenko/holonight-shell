@@ -8,6 +8,7 @@
 #include <vector>
 
 class QGuiApplication;
+class ClipboardHistory;
 class CompositorService;
 class IntegrationLoader;
 class WorkspacePresentation;
@@ -154,6 +155,7 @@ class ShellApplication : public QObject {
   // MprisArtworkCache.h's own header comment).
   std::unique_ptr<MprisArtworkCache> mpris_artwork_cache_;
   RecentAppsTracker* recent_apps_tracker_ = nullptr;
+  ClipboardHistory* clipboard_ = nullptr;
   LauncherService* launcher_ = nullptr;
   StatusPopupSurface* status_popup_surface_ = nullptr;
   WindowSurface* window_surface_ = nullptr;

@@ -14,6 +14,8 @@ HnListDelegate {
     required property string appIconName
     required property string appDesktopFile
 
+    property url previewSource: ""
+
     signal activated()
 
     objectName: "launcherResultRow"
@@ -30,13 +32,18 @@ HnListDelegate {
             id: icon
 
             property bool usedFallback: false
+            readonly property bool hasPreview: root.previewSource.toString().length > 0
 
             width: root.isBestMatch ? 44 : 32
             height: width
             sourceSize: Qt.size(width, height)
-            source: "image://icon/" + (icon.usedFallback || root.appIconName.length === 0
-                ? "application-x-executable"
-                : root.appIconName)
+            cache: !icon.hasPreview
+            source: {
+                if (icon.hasPreview && !icon.usedFallback)
+                    return root.previewSource
+                const fallback = root.appIconName.length === 0 || (icon.usedFallback && !icon.hasPreview)
+                return "image://icon/" + (fallback ? "application-x-executable" : root.appIconName)
+            }
             fillMode: Image.PreserveAspectFit
             asynchronous: true
             onStatusChanged: {

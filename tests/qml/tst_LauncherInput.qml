@@ -17,6 +17,9 @@ TestCase {
     }
 
     function init() {
+        LauncherSurface.clipboardMode = false
+        ClipboardHistory.available = true
+        ClipboardHistory.seed([])
         LauncherService.setQuery("")
         LauncherService.seedResults([
             {name: "Alpha", desktopFile: "alpha.desktop"},
@@ -181,7 +184,53 @@ TestCase {
         compare(LauncherService.lastLaunchedIndex, 0)
     }
 
+    function test_clipboard_menu_switches_mode_and_restores_search_focus() {
+        const launcher = createLauncher()
+        const search = findChild(launcher, "launcherSearchField")
+        const modeMenu = findChild(launcher, "launcherModeMenu")
+        ClipboardHistory.seed([
+            {entryId: "first", title: "Alpha", subtitle: "Text", image: false, files: false},
+            {entryId: "second", title: "Beta", subtitle: "Text", image: false, files: false}
+        ])
+        LauncherService.setQuery("a")
+        keyClick(Qt.Key_Down, Qt.AltModifier)
+        tryCompare(modeMenu, "opened", true)
+        const clipboardChoice = modeMenu.itemAt(1)
+        mouseClick(clipboardChoice, clipboardChoice.width / 2, clipboardChoice.height / 2)
+        tryCompare(launcher, "clipboardMode", true)
+        tryCompare(modeMenu, "opened", false)
+        tryCompare(search, "activeFocus", true)
+        compare(search.text, "")
+        keyClick(Qt.Key_B)
+        tryCompare(findChild(launcher, "launcherClipboardList"), "count", 1)
+        keyClick(Qt.Key_Return)
+        compare(ClipboardHistory.recalled, "second")
+        LauncherSurface.clipboardMode = false
+        tryCompare(search, "activeFocus", true)
+        compare(search.text, "")
+        keyClick(Qt.Key_Return)
+        compare(LauncherService.lastLaunchedIndex, 0)
+    }
+
+    function test_clipboard_status_distinguishes_unavailable_empty_and_no_matches() {
+        const launcher = createLauncher()
+        const state = findChild(launcher, "launcherClipboardEmptyState")
+        const search = findChild(launcher, "launcherSearchField")
+        LauncherSurface.clipboardMode = true
+        tryCompare(state, "titleText", "Clipboard history is empty")
+        ClipboardHistory.available = false
+        tryCompare(state, "titleText", "Clipboard history is unavailable")
+        ClipboardHistory.available = true
+        ClipboardHistory.seed([{entryId: "first", title: "Alpha", subtitle: "Text", image: false, files: false}])
+        tryCompare(state, "visible", false)
+        keyClick(Qt.Key_Z)
+        tryCompare(search, "text", "z")
+        tryCompare(state, "titleText", "No matches")
+        tryCompare(state, "visible", true)
+    }
+
     function cleanupTestCase() {
+        LauncherSurface.clipboardMode = false
         LauncherService.setQuery("")
         LauncherService.seedResults([{name: "App 1"}, {name: "App 2"}])
         LauncherService.resetLaunchRecord()

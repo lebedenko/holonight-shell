@@ -10,6 +10,13 @@ TEST(ControlServer, DecodesToggleLauncherCommand) {
   EXPECT_TRUE(decoded.argument.isEmpty());
 }
 
+TEST(ControlServer, DecodesToggleClipboardCommand) {
+  const auto decoded = ControlServer::decodeCommand(QByteArrayLiteral(" toggle-clipboard\n"));
+
+  EXPECT_EQ(decoded.type, ControlServer::CommandType::ToggleClipboard);
+  EXPECT_TRUE(decoded.argument.isEmpty());
+}
+
 TEST(ControlServer, DecodesSidebarToggleCommand) {
   const ControlServer::DecodedCommand decoded = ControlServer::decodeCommand(QByteArrayLiteral("sidebar:toggle:DP-3"));
 

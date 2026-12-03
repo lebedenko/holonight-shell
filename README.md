@@ -109,6 +109,53 @@ The shell owns `org.freedesktop.ScreenSaver` on the session bus and implements `
 
 Requires **hypridle ≥ 0.2.0** (or swayidle) to track idle time via `ext-idle-notify-v1`. If neither is running, a persistent notification appears at startup. With hypridle < 0.2.0, `GetSessionIdleTime` / `ActiveChanged` are unavailable because hypridle 0.1.x claims the bus name without `AllowReplacement`.
 
+## Clipboard history
+
+Open the launcher and choose **Clipboard** from the mode button, or open the
+same menu with **Alt+Down**. Search for copied text or filenames. Press Enter
+or click an entry to restore it to the clipboard, then paste in your target
+app with its usual shortcut.
+
+The existing `holonight-shell --toggle-launcher` binding opens **Apps**. To
+open **Clipboard** directly, bind `holonight-shell --toggle-clipboard` in
+your Hyprland configuration. For example, in Hyprland Lua:
+
+```lua
+hl.bind("SUPER + V", hl.dsp.exec_cmd("holonight-shell --toggle-clipboard"))
+```
+
+Either command switches modes if the launcher is already open in the other
+mode. Repeating the command in its own mode closes the launcher.
+
+History uses the regular Wayland clipboard and supports UTF-8 text, PNG,
+JPEG, WebP, and local file references. Cut files are restored as copies.
+The shell keeps up to 100 entries and 128 MiB of payload in memory, with a
+32 MiB limit per entry. History ends when the shell exits. Offers marked
+with `x-kde-passwordManagerHint` are skipped. Passwords copied without this
+marker can appear in history.
+
+### Optional clipboard persistence
+
+Use `wl-clip-persist` if you also want ordinary paste to work after the
+source app exits, without first recalling an entry. Configure one session
+autostart command with the password-manager MIME filter:
+
+```sh
+wl-clip-persist --clipboard regular --all-mime-type-regex '^(?!x-kde-passwordManagerHint).+'
+```
+
+For an existing XDG autostart entry, edit its `Exec=` line. Desktop entries
+use double quotes around the regular expression:
+
+```ini
+Exec=wl-clip-persist --clipboard regular --all-mime-type-regex "^(?!x-kde-passwordManagerHint).+"
+```
+
+If your compositor or a user service starts the helper, replace the command
+there. Disable any duplicate autostart entries and sign out and back in to
+apply the change. Marked clipboard content remains under the source app's
+control. HoloNight history works independently of the helper.
+
 ## Requirements
 
 - Qt ≥6.11 (`Core`, `Gui`, `Quick`, `Qml`, `QuickControls2`, `WaylandClient`, matching `WaylandClientPrivate`, `DBus`, `Network`, `Concurrent`, `Sql`)

@@ -18,6 +18,7 @@
 #include "IntegrationLoader.h"
 #include "KeyboardLayoutChannelSource.h"
 #include "KeyboardLayoutService.h"
+#include "ClipboardHistory.h"
 #include "LauncherService.h"
 #include "LauncherSurface.h"
 #include "LayerShellManager.h"
@@ -223,6 +224,7 @@ ShellApplication::ShellApplication(QObject* parent)
       // no async dependency, and rebuildWidgets() only needs a raw pointer into it.
       mpris_artwork_cache_(std::make_unique<MprisArtworkCache>()),
       recent_apps_tracker_(new RecentAppsTracker(this)),
+      clipboard_(new ClipboardHistory(this)),
       launcher_(new LauncherService(DesktopEntryScanner(), std::make_unique<ProcessLauncherBackend>(), {},
                                     recent_apps_tracker_, this)),
       status_popup_surface_(new StatusPopupSurface(this)),
@@ -370,6 +372,7 @@ void ShellApplication::registerQmlTypes() {
   reg(weather_, "WeatherService");
   reg(mpris_, "MprisService");
   reg(launcher_, "LauncherService");
+  reg(clipboard_, "ClipboardHistory");
   reg(recent_apps_tracker_, "RecentAppsTracker");
   reg(status_popup_surface_, "StatusPopupSurface");
   reg(launcher_surface_, "LauncherSurface");
@@ -421,6 +424,8 @@ void ShellApplication::startServices() {
   power_profiles_->start();
   weather_->start();
   launcher_->start();
+  clipboard_->start();
+  launcher_surface_->setEngineDecorator([this](QQmlEngine& engine) { clipboard_->decorateEngine(engine); });
   connect(launcher_, &LauncherService::entriesUpdated, mime_service_, &MimeService::refreshAllRoles);
   session_integration_service_->setPostRebuildRefreshCallbacks([this] { mime_service_->refreshAllRoles(); },
                                                                [this] { launcher_->reload(); });
@@ -437,6 +442,8 @@ void ShellApplication::startServices() {
   connect(idle_service_, &IdleService::idleChanged, calendar_service_, &CalendarService::onIdleChanged);
   connect(control_server_, &ControlServer::toggleLauncherRequested, this,
           [this] { launcher_surface_->toggle(resolveOsdMonitor()); });
+  connect(control_server_, &ControlServer::toggleClipboardRequested, this,
+          [this] { launcher_surface_->toggleClipboard(resolveOsdMonitor()); });
   connect(control_server_, &ControlServer::toggleSidebarRequested, this, [this](const QString& monitor_name) {
     if (sidebar_manager_ != nullptr) {
       sidebar_manager_->toggle(monitor_name);

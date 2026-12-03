@@ -7,12 +7,15 @@
 #include <QQmlEngine>
 #include <QString>
 
+#include <functional>
+
 class QScreen;
 
 class LauncherSurface : public TransientSurfaceHost {
   Q_OBJECT
   QML_ELEMENT
   QML_SINGLETON
+  Q_PROPERTY(bool clipboardMode READ clipboardMode WRITE setClipboardMode NOTIFY clipboardModeChanged)
   Q_PROPERTY(bool visible READ isVisible NOTIFY visibleChanged)
 
  public:
@@ -26,6 +29,11 @@ class LauncherSurface : public TransientSurfaceHost {
 
   [[nodiscard]] bool isVisible() const { return visible_; }
 
+  [[nodiscard]] bool clipboardMode() const { return clipboard_mode_; }
+  void setClipboardMode(bool clipboard);
+  void setEngineDecorator(std::function<void(QQmlEngine&)> decorator);
+  void toggleClipboard(const QString& screen_name);
+
   Q_INVOKABLE void toggle(const QString& screen_name = {});
   Q_INVOKABLE void show(const QString& screen_name = {});
   Q_INVOKABLE void hide();
@@ -36,8 +44,10 @@ class LauncherSurface : public TransientSurfaceHost {
 
  Q_SIGNALS:
   void visibleChanged();
+  void clipboardModeChanged();
 
  private:
+  void toggleMode(bool clipboard, const QString& screen_name);
   bool ensureSurface(const QString& screen_name);
   void destroySurface();
   void executeCommand(const LauncherSurfaceCommand& command);
@@ -45,6 +55,8 @@ class LauncherSurface : public TransientSurfaceHost {
 
   void onSurfaceTerminated() override;
 
+  std::function<void(QQmlEngine&)> decorate_engine_;
   LauncherSurfaceLifecycle lifecycle_;
   bool visible_{false};
+  bool clipboard_mode_{false};
 };
