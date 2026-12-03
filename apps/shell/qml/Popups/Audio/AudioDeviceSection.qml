@@ -11,7 +11,7 @@ import "AudioMetadataFormat.js" as AudioMetadataFormat
 // Output/Input accordion section (REQ-F-5xxx/6xxx/7xxx), parameterized by `isInput` rather than
 // duplicated into two near-identical files (§2.1 of DESIGN.md). Composes the shared
 // AudioCurrentDeviceRow summary (with a live InputLevelMeter only when isInput) + a plural
-// section label (visible only when expanded) + the existing AudioDeviceList, unchanged. Per
+// section label and a lazily created AudioDeviceList. Per
 // REQ-C-15006, the device list itself never scrolls — it renders at full natural height so the
 // single outer popup column is the only scroller.
 ColumnLayout {
@@ -19,6 +19,14 @@ ColumnLayout {
 
   required property bool isInput
   required property bool expanded
+
+  // Keep the list's state once created, including across collapse and re-expansion.
+  property bool hasExpanded: false
+
+  onExpandedChanged: {
+    if (expanded)
+      hasExpanded = true;
+  }
 
   signal expandRequested()
 
@@ -95,16 +103,20 @@ ColumnLayout {
     color: root.accentColor
   }
 
-  AudioDeviceList {
-    id: deviceList
-    objectName: "audioDeviceList"
-
+  Loader {
     Layout.fillWidth: true
     visible: root.expanded
-    interactive: false
-    implicitHeight: deviceList.count === 0 ? 72 : deviceList.contentHeight
-    model: root.model
-    accentColor: root.accentColor
-    isInput: root.isInput
+    active: root.expanded || root.hasExpanded
+
+    sourceComponent: AudioDeviceList {
+      id: deviceList
+      objectName: "audioDeviceList"
+
+      interactive: false
+      implicitHeight: deviceList.count === 0 ? 72 : deviceList.contentHeight
+      model: root.model
+      accentColor: root.accentColor
+      isInput: root.isInput
+    }
   }
 }

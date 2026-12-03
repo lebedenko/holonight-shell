@@ -216,9 +216,9 @@ TestCase {
         const outputList = findChild(outputSection, "audioDeviceList")
         const inputList = findChild(inputSection, "audioDeviceList")
         verify(outputList)
-        verify(inputList)
+        compare(inputList, null)
         compare(outputList.visible, true)
-        compare(inputList.visible, false)
+        verify(findChild(inputSection, "inputDeviceLevelMeter"))
     }
 
     function test_device_sections_expand_and_collapse_independently() {
@@ -239,6 +239,10 @@ TestCase {
         keyClick(Qt.Key_Space)
         compare(popup.outputExpanded, false)
         compare(popup.inputExpanded, true)
+        verify(inputSummary.activeFocus)
+        const inputList = findChild(findChild(popup, "inputDeviceSection"), "audioDeviceList")
+        verify(inputList)
+        tryCompare(inputList, "visible", true)
 
         outputSummary.forceActiveFocus()
         keyClick(Qt.Key_Space)
@@ -433,12 +437,13 @@ TestCase {
         const outputSection = findChild(popup, "outputDeviceSection")
         const inputSection = findChild(popup, "inputDeviceSection")
         const outputList = findChild(outputSection, "audioDeviceList")
-        const inputList = findChild(inputSection, "audioDeviceList")
         const inputRow = findChild(inputSection, "audioCurrentDeviceRow")
         verify(inputRow)
 
         inputRow.toggled()
 
+        const inputList = findChild(inputSection, "audioDeviceList")
+        verify(inputList)
         compare(outputList.visible, true)
         compare(inputList.visible, true)
 
@@ -446,6 +451,12 @@ TestCase {
         outputRow.toggled()
 
         compare(outputList.visible, false)
+        compare(inputList.visible, true)
+
+        inputRow.toggled()
+        compare(inputList.visible, false)
+        inputRow.toggled()
+        compare(findChild(inputSection, "audioDeviceList"), inputList)
         compare(inputList.visible, true)
     }
 
