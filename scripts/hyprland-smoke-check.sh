@@ -113,12 +113,15 @@ Start:
   4. Optional D-Bus trace: dbus-monitor "interface='org.freedesktop.Notifications'"
 
 Popup positioning:
-  1. Click Network, Audio, Battery, Keyboard, and Session topbar widgets.
-  2. Each popup opens below its widget, with the notch centered on the triggering widget.
-  3. Re-clicking the same widget toggles the popup closed.
-  4. Opening another popup closes the previous popup.
-  5. Clicking outside or pressing Esc dismisses the popup when the compositor grants focus.
-  6. On multiple monitors, repeat on each bar and verify popups stay on the triggering monitor.
+  1. Open Weather, Network, and Audio in turn. Check that each popup opens below its widget
+     with the notch centered on it.
+  2. With each popup open, left-click empty bar space and verify that it closes.
+  3. Reopen each popup and left-click the clock. The popup closes and the sidebar opens on the same click.
+  4. Reopen each popup and left-click another status widget. The replacement popup stays open.
+  5. Re-click the active widget to close its popup. Reopen it and check that controls inside remain usable.
+  6. Verify dismissal by clicking below the bar outside the popup and by pressing Esc.
+  7. On multiple monitors, verify that each popup opens on its triggering monitor and that
+     left-clicking empty bar space on a second monitor closes it.
 
 Sidebar:
   1. Click the clock widget and the notification bell.

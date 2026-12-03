@@ -539,6 +539,8 @@ void ShellApplication::startShell() {
   }
 
   layer_shell_manager_ = std::make_unique<LayerShellManager>(tray_model_, this);
+  connect(layer_shell_manager_.get(), &PerMonitorLayerManager::surfaceCreated, status_popup_surface_,
+          [this](QQuickView* view) { view->installEventFilter(status_popup_surface_); });
   background_manager_ = std::make_unique<BackgroundManager>(config_service_, this);
   const auto update_desktop_input = [this] {
     const bool supported = integration_->integration() && integration_->integration()->windowPresentationPolicy() ==

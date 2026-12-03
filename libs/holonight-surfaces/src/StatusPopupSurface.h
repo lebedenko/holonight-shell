@@ -39,6 +39,7 @@ class StatusPopupSurface : public PairedTransientSurfaceHost {
   void activePopupChanged();
 
  protected:
+  bool eventFilter(QObject* watched, QEvent* event) override;
   void onPairOpened() override;
   void onPairConfigured() override;
   void onPairTerminated() override;

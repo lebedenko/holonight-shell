@@ -12,12 +12,16 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QScreen>
 #include <QThread>
+#include <QtGui/qguiapplication_platform.h>
+
+#include <wayland-client-core.h>
 
 #include <atomic>
 #include <memory>
@@ -133,7 +137,15 @@ void StatusPopupSurface::toggle(const QString& popup_id, const QString& screen_n
 }
 
 void StatusPopupSurface::show(const QString& popup_id, const QString& screen_name, int anchor_x, int anchor_width) {
+  const bool replacing = contentView() != nullptr;
   destroySurface();
+  if (replacing) {
+    // Send the old layer's destruction before loading the replacement QML.
+    const auto* wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
+    if (wayland != nullptr && wayland->display() != nullptr) {
+      wl_display_flush(wayland->display());
+    }
+  }
   setPopupVisible(ensureSurface(popup_id, screen_name, anchor_x, anchor_width));
 }
 
@@ -141,6 +153,27 @@ void StatusPopupSurface::hide() {
   destroySurface();
   setPopupVisible(false);
   setActivePopupId({});
+}
+
+bool StatusPopupSurface::eventFilter(QObject* watched, QEvent* event) {
+  if (event->type() == QEvent::MouseButtonRelease) {
+    const auto* release = static_cast<QMouseEvent*>(event);
+    const auto* bar = qobject_cast<QQuickView*>(watched);
+    const QPointer<QQuickView> popup = contentView();
+    if (popup && bar != nullptr && release->button() == Qt::LeftButton &&
+        QRectF(QPointF(), bar->size()).contains(release->position())) {
+      // Let the bar handle the click first. It may close or replace this popup.
+      QMetaObject::invokeMethod(
+          this,
+          [this, popup] {
+            if (popup && popup == contentView()) {
+              hide();
+            }
+          },
+          Qt::QueuedConnection);
+    }
+  }
+  return PairedTransientSurfaceHost::eventFilter(watched, event);
 }
 
 bool StatusPopupSurface::ensureSurface(const QString& popup_id, const QString& screen_name, int anchor_x,
