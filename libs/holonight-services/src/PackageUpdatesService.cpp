@@ -152,7 +152,7 @@ void PackageUpdatesService::openPackages() {
   launch_pending_ = true;
   ApplicationLaunchService fallback;
   auto* launcher = launcher_ != nullptr ? launcher_ : &fallback;
-  launcher->launch({.program = QStringLiteral("holonight-packages")}, this,
+  launcher->launch({.program = QStringLiteral("holonight-packages"), .arguments = {QStringLiteral("--updates")}}, this,
                    [this](const QString&, const QString& error) {
                      launch_pending_ = false;
                      launch_error_ = error;

@@ -94,6 +94,7 @@ TEST(PackageUpdatesService, LaunchFailureAndSuccessfulRetry) {
       nullptr,
       [&](ApplicationLaunchService::Backend, const LauncherCommand& command, const DesktopEntry*, const QString&) {
         EXPECT_EQ(command.program, QStringLiteral("holonight-packages"));
+        EXPECT_EQ(command.arguments, QStringList{QStringLiteral("--updates")});
         ++calls;
         return fail ? QStringLiteral("launch failed") : QString{};
       },
