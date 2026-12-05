@@ -1234,9 +1234,9 @@ class FakeClipboardHistory : public QObject {
   Q_PROPERTY(QString recalled MEMBER recalled_ NOTIFY changed)
 
  public:
-  int count() const { return static_cast<int>(entries_.size()); }
+  [[nodiscard]] int count() const { return static_cast<int>(entries_.size()); }
 
-  QVariantList results() const {
+  [[nodiscard]] QVariantList results() const {
     QVariantList filtered;
     for (const auto& entry : entries_) {
       if (entry.toMap().value(QStringLiteral("title")).toString().contains(query_, Qt::CaseInsensitive)) {
@@ -1252,8 +1252,8 @@ class FakeClipboardHistory : public QObject {
     Q_EMIT changed();
   }
 
-  Q_INVOKABLE bool recall(const QString& id) {
-    recalled_ = id;
+  Q_INVOKABLE bool recall(const QString& entry_id) {
+    recalled_ = entry_id;
     Q_EMIT changed();
     return true;
   }

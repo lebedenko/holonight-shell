@@ -25,7 +25,7 @@ class ClipboardHistory : public QObject {
   [[nodiscard]] QVariantList results() const { return results_; }
   [[nodiscard]] QString query() const { return query_; }
   void setQuery(const QString& query);
-  Q_INVOKABLE bool recall(const QString& id);
+  Q_INVOKABLE bool recall(const QString& entry_id);
 
   struct Payload {
     QByteArray mime;
@@ -43,6 +43,8 @@ class ClipboardHistory : public QObject {
   void resultsChanged();
 
  private:
+  Q_DISABLE_COPY_MOVE(ClipboardHistory)
+
   struct ThumbnailStore;
   class ThumbnailProvider;
   struct Entry {

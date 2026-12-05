@@ -21,10 +21,9 @@
 #include <QThread>
 #include <QtGui/qguiapplication_platform.h>
 
-#include <wayland-client-core.h>
-
 #include <atomic>
 #include <memory>
+#include <wayland-client-core.h>
 
 using namespace Holonight::Wayland;
 
@@ -40,11 +39,7 @@ bool popupTraceEnabled() {
   return enabled;
 }
 
-// Called only on the GUI thread. Never serialize model values or arbitrary object names.
-void tracePopup(const char* event, QQuickView* view, quint64 frame = 0, qint64 emitted_ms = 0) {
-  if (!popupTraceEnabled() || view == nullptr) {
-    return;
-  }
+QFile& popupTraceFile() {
   static QFile output;
   if (output.fileName().isEmpty()) {
     QDir().mkpath("build/popup-resize-trace");
@@ -52,9 +47,17 @@ void tracePopup(const char* event, QQuickView* view, quint64 frame = 0, qint64 e
         QStringLiteral("build/popup-resize-trace/geometry-%1.jsonl").arg(QCoreApplication::applicationPid()));
     if (!output.open(QIODevice::WriteOnly | QIODevice::Append)) {
       qWarning("Cannot open popup geometry trace");
-      return;
     }
   }
+  return output;
+}
+
+// Called only on the GUI thread. Never serialize model values or arbitrary object names.
+void tracePopup(const char* event, QQuickView* view, quint64 frame = 0, qint64 emitted_ms = 0) {
+  if (!popupTraceEnabled() || view == nullptr) {
+    return;
+  }
+  auto& output = popupTraceFile();
   if (!output.isOpen()) {
     return;
   }
@@ -170,10 +173,10 @@ void StatusPopupSurface::hide() {
 
 bool StatusPopupSurface::eventFilter(QObject* watched, QEvent* event) {
   if (event->type() == QEvent::MouseButtonRelease) {
-    const auto* release = static_cast<QMouseEvent*>(event);
+    const auto* release = dynamic_cast<QMouseEvent*>(event);
     const auto* bar = qobject_cast<QQuickView*>(watched);
     const QPointer<QQuickView> popup = contentView();
-    if (popup && bar != nullptr && release->button() == Qt::LeftButton &&
+    if (popup && bar != nullptr && release != nullptr && release->button() == Qt::LeftButton &&
         QRectF(QPointF(), bar->size()).contains(release->position())) {
       // Let the bar handle the click first. It may close or replace this popup.
       QMetaObject::invokeMethod(

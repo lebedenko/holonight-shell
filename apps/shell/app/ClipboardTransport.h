@@ -28,6 +28,8 @@ class ClipboardTransport : public QObject {
   void received(const QByteArray& mime, const QByteArray& bytes, quint64 sequence);
 
  private:
+  Q_DISABLE_COPY_MOVE(ClipboardTransport)
+
   quint64 sequence_ = 0;
   class Connection;
   std::unique_ptr<Connection> connection_;

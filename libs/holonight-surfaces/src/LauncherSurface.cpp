@@ -22,13 +22,9 @@ LauncherSurface::LauncherSurface(QObject* parent) : TransientSurfaceHost("Launch
 
 LauncherSurface::~LauncherSurface() { destroySurface(); }
 
-void LauncherSurface::toggle(const QString& screen_name) {
-  toggleMode(false, screen_name);
-}
+void LauncherSurface::toggle(const QString& screen_name) { toggleMode(false, screen_name); }
 
-void LauncherSurface::toggleClipboard(const QString& screen_name) {
-  toggleMode(true, screen_name);
-}
+void LauncherSurface::toggleClipboard(const QString& screen_name) { toggleMode(true, screen_name); }
 
 void LauncherSurface::setClipboardMode(bool clipboard) {
   if (clipboard_mode_ != clipboard) {

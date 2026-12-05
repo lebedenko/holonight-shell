@@ -86,12 +86,9 @@ QString filePreview(const QByteArray& uris) {
 }
 
 bool matchesFiles(const QByteArray& uris, const QString& query) {
-  for (const auto line : uriLines(uris)) {
-    if (!line.empty() && fileName(line).contains(query, Qt::CaseInsensitive)) {
-      return true;
-    }
-  }
-  return false;
+  return std::ranges::any_of(uriLines(uris), [&query](QByteArrayView line) {
+    return !line.empty() && fileName(line).contains(query, Qt::CaseInsensitive);
+  });
 }
 }  // namespace
 
@@ -106,11 +103,11 @@ class ClipboardHistory::ThumbnailProvider : public QQuickImageProvider {
       : QQuickImageProvider(QQuickImageProvider::Image, QQmlImageProviderBase::ForceAsynchronousImageLoading),
         store_(std::move(store)) {}
 
-  QImage requestImage(const QString& id, QSize* size, const QSize&) override {
+  QImage requestImage(const QString& entry_id, QSize* size, const QSize& /*requestedSize*/) override {
     Payload payload;
     {
       const QMutexLocker lock(&store_->mutex);
-      payload = store_->images.value(id);
+      payload = store_->images.value(entry_id);
     }
     QBuffer buffer(&payload.bytes);
     buffer.open(QIODevice::ReadOnly);
@@ -121,7 +118,7 @@ class ClipboardHistory::ThumbnailProvider : public QQuickImageProvider {
     }
     reader.setScaledSize(original.scaled(kThumbnailSize, kThumbnailSize, Qt::KeepAspectRatio));
     const QImage image = reader.read();
-    if (size) {
+    if (size != nullptr) {
       *size = image.size();
     }
     return image;
@@ -156,12 +153,12 @@ ClipboardHistory::Payload ClipboardHistory::normalize(const QByteArray& offered_
   const QByteArray mime = offered_mime.toLower();
   if (mime == kGnomeFiles || mime == kUriList) {
     const QByteArray uris = localUris(bytes, mime == kGnomeFiles);
-    return uris.isEmpty() ? Payload{} : Payload{kUriList, uris};
+    return uris.isEmpty() ? Payload{} : Payload{.mime = kUriList, .bytes = uris};
   }
   if (isText(mime)) {
-    return bytes.isValidUtf8() ? Payload{kText, bytes} : Payload{};
+    return bytes.isValidUtf8() ? Payload{.mime = kText, .bytes = bytes} : Payload{};
   }
-  return isImage(mime) ? Payload{mime, bytes} : Payload{};
+  return isImage(mime) ? Payload{.mime = mime, .bytes = bytes} : Payload{};
 }
 
 ClipboardFormats ClipboardHistory::formats(const Payload& payload) {
@@ -212,8 +209,8 @@ void ClipboardHistory::capture(const QByteArray& mime, const QByteArray& bytes, 
   promote(std::move(entry));
 }
 
-bool ClipboardHistory::recall(const QString& id) {
-  const auto found = std::ranges::find(entries_, id, &Entry::id);
+bool ClipboardHistory::recall(const QString& entry_id) {
+  const auto found = std::ranges::find(entries_, entry_id, &Entry::id);
   if (found == entries_.end() || !transport_.publish(formats(found->payload))) {
     return false;
   }
