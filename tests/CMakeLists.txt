@@ -456,6 +456,12 @@ foreach(mode IN ITEMS default environment cli precedence)
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=${runtime_style};QT_QUICK_CONTROLS_CONF=;UQC_EXPECTED_STYLE=${expected_style}")
 endforeach()
 
+set(HOLONIGHT_QT_ICON_CACHE_SOURCE "")
+set(HOLONIGHT_QT_ICON_CACHE_SONAME "")
+if(TARGET HolonightQt::holonight_gtk_icon_cache)
+  set(HOLONIGHT_QT_ICON_CACHE_SOURCE "$<TARGET_FILE:HolonightQt::holonight_gtk_icon_cache>")
+  set(HOLONIGHT_QT_ICON_CACHE_SONAME "$<TARGET_SONAME_FILE_NAME:HolonightQt::holonight_gtk_icon_cache>")
+endif()
 configure_file(launch-runtime.json.in launch-runtime.json.in @ONLY)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/launch-runtime-$<CONFIG>.json"
   INPUT "${CMAKE_CURRENT_BINARY_DIR}/launch-runtime.json.in")

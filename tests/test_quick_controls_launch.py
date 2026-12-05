@@ -47,12 +47,13 @@ def verify(log, style, installed, prefix, build):
         assert '/apps/shell/qml/' not in log, 'installed process discovered source QML'
 
 
-def stage_runtime(runtime, stage):
-    """Copy only the resolved QML provider and Config's library/symlink chain."""
-    shutil.copytree(runtime['qml_source'], stage / runtime['qml_destination'])
-    source = Path(runtime['config_source'])
-    destination = stage / runtime['lib_destination']
-    destination.mkdir(parents=True, exist_ok=True)
+def runtime_libraries(runtime):
+    yield Path(runtime['config_source']), runtime['config_soname']
+    if runtime.get('qt_icon_cache_source'):
+        yield Path(runtime['qt_icon_cache_source']), runtime['qt_icon_cache_soname']
+
+
+def stage_library(source, soname, destination):
     resolved = source.resolve(strict=True)
     shutil.copy2(resolved, destination / resolved.name)
     # Rewrite absolute links and links outside the source directory to keep
@@ -62,16 +63,26 @@ def stage_runtime(runtime, stage):
         target = target if target.is_absolute() else source.parent / target
         (destination / source.name).symlink_to(target.name)
         source = target
-    soname = destination / runtime['config_soname']
-    if not soname.exists():
-        soname.symlink_to(resolved.name)
+    alias = destination / soname
+    if not alias.exists():
+        alias.symlink_to(resolved.name)
+
+
+def stage_runtime(runtime, stage):
+    """Stage only the resolved QML modules and their configured shared libraries."""
+    shutil.copytree(runtime['qml_source'], stage / runtime['qml_destination'])
+    destination = stage / runtime['lib_destination']
+    destination.mkdir(parents=True, exist_ok=True)
+    for source, soname in runtime_libraries(runtime):
+        stage_library(source, soname, destination)
 
 
 def provider_masks(runtime):
     """Mask configured providers and system fallback providers, never their prefix."""
     qml = {Path(runtime['qml_source']).resolve()}
-    libraries = {Path(runtime['config_source']).resolve()}
-    libdirs = {Path(runtime['config_source']).parent}
+    sources = [source for source, _ in runtime_libraries(runtime)]
+    libraries = {source.resolve() for source in sources}
+    libdirs = {source.parent for source in sources}
     for prefix in (Path('/usr'), Path('/usr/local')):
         libdirs.update((prefix / 'lib', prefix / 'lib64'))
         libdirs.update((prefix / 'lib').glob('*-linux-gnu'))

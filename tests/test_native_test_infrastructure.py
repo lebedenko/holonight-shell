@@ -70,11 +70,15 @@ class RuntimeStaging(unittest.TestCase):
                             lib_destination='lib')
 
     def test_selective_relocatable_copy_preserves_originals(self):
+        cache = self.lib.with_name('libholonight_gtk_icon_cache.so')
+        cache.write_bytes(b'icon cache fixture')
+        self.runtime.update(qt_icon_cache_source=str(cache), qt_icon_cache_soname=cache.name)
         stage = self.root / 'stage'
         launch.stage_runtime(self.runtime, stage)
         relocated = self.root / 'relocated'
         stage.rename(relocated)
         self.assertFalse((relocated / 'unrelated-secret').exists())
+        self.assertEqual((relocated / 'lib' / cache.name).read_bytes(), b'icon cache fixture')
         self.assertEqual((relocated / 'lib' / self.link.name).read_bytes(), b'library fixture')
         self.assertFalse((relocated / 'lib' / self.link.name).readlink().is_absolute())
         for module in ('', 'Core', 'Controls'):

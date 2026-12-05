@@ -3,5 +3,7 @@
   "qml_destination": "@CMAKE_INSTALL_LIBDIR@/qt6/qml/Holonight",
   "config_source": "$<TARGET_FILE:HoloNight::Config>",
   "config_soname": "$<TARGET_SONAME_FILE_NAME:HoloNight::Config>",
+  "qt_icon_cache_source": "@HOLONIGHT_QT_ICON_CACHE_SOURCE@",
+  "qt_icon_cache_soname": "@HOLONIGHT_QT_ICON_CACHE_SONAME@",
   "lib_destination": "@CMAKE_INSTALL_LIBDIR@"
 }
