@@ -1,9 +1,27 @@
 #include "BluetoothService.h"
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+
 #include <algorithm>
+#include <utility>
 using namespace HoloNight::System;
 namespace {
 QString label(const BluetoothDevice& device);
+constexpr int kLowBatteryPercent = 20;
+constexpr int kBatteryRearmPercent = 25;
+
+void sendDesktopNotification(const QString& summary, const QString& body) {
+  auto message = QDBusMessage::createMethodCall(
+      QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+      QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+  const QVariantMap hints{{QStringLiteral("urgency"), QVariant::fromValue(uchar{1})}};
+  message.setArguments({QStringLiteral("Bluetooth"), uint{0}, QStringLiteral("bluetooth"), summary,
+                        body.toHtmlEscaped(), QStringList{}, hints, -1});
+  QDBusConnection::sessionBus().asyncCall(message);
+}
+
 int deviceSection(const BluetoothDevice& device) {
   if (device.connected) {
     return 0;
@@ -105,11 +123,14 @@ QString serviceName(const QString& uuid) {
   return QObject::tr("Other service");
 }
 }  // namespace
-BluetoothService::BluetoothService(QObject* parent) : BluetoothService(nullptr, parent) {}
-BluetoothService::BluetoothService(BluetoothBackend* backend, QObject* parent)
+BluetoothService::BluetoothService(QObject* parent) : BluetoothService(nullptr, parent, sendDesktopNotification) {}
+BluetoothService::BluetoothService(BluetoothBackend* backend, QObject* parent, NotificationSender notify)
     : QObject(parent),
       controller_(backend != nullptr ? std::make_unique<BluetoothController>(backend)
-                                     : std::make_unique<BluetoothController>()) {
+                                     : std::make_unique<BluetoothController>()),
+      notify_(std::move(notify)) {
+  device_snapshot_.setSingleShot(true);
+  connect(&device_snapshot_, &QTimer::timeout, this, &BluetoothService::reconcileDeviceNotifications);
   release_.setSingleShot(true);
   release_.setInterval(0);
   connect(&release_, &QTimer::timeout, this, [this] {
@@ -121,7 +142,15 @@ BluetoothService::BluetoothService(BluetoothBackend* backend, QObject* parent)
   connect(controller_->adapters(), &QAbstractItemModel::dataChanged, this, &BluetoothService::update);
   connect(controller_->devices(), &QAbstractItemModel::modelReset, this, &BluetoothService::update);
   connect(controller_->devices(), &QAbstractItemModel::dataChanged, this, &BluetoothService::update);
-  connect(controller_.get(), &BluetoothController::availableChanged, this, &BluetoothService::update);
+  connect(controller_->devices(), &QAbstractItemModel::rowsInserted, this, &BluetoothService::update);
+  connect(controller_->devices(), &QAbstractItemModel::rowsRemoved, this, &BluetoothService::update);
+  connect(controller_.get(), &BluetoothController::availableChanged, this, [this] {
+    if (!available()) {
+      has_connection_baseline_ = false;
+      connected_devices_.clear();
+    }
+    update();
+  });
   connect(controller_.get(), &BluetoothController::operationStateChanged, this, &BluetoothService::changed);
   connect(controller_.get(), &BluetoothController::operationFinished, this, &BluetoothService::completed);
   connect(controller_.get(), &BluetoothController::diagnostic, this,
@@ -236,6 +265,10 @@ QString BluetoothService::tooltip() const {
   return selectedAdapter().value("powered").toBool() ? tr("Bluetooth enabled") : tr("Bluetooth off");
 }
 void BluetoothService::update() {
+  // The controller can update both models and availability in one publication.
+  if (notify_) {
+    device_snapshot_.start();
+  }
   if (!explicit_selection_ || !controller_->adapters()->find(selected_)) {
     explicit_selection_ = false;
     const auto items = controller_->adapters()->items();
@@ -259,10 +292,44 @@ void BluetoothService::update() {
     }
   }
   if (!pairing_.isEmpty() && !controller_->devices()->find(pairing_)) {
-    cancelPairing();
+    cancelPairing(false);
   }
   reconcileDiscovery();
   emit changed();
+}
+void BluetoothService::reconcileDeviceNotifications() {
+  if (!available()) {
+    return;
+  }
+  QHash<QString, QString> connected;
+  for (const auto& device : controller_->devices()->items()) {
+    if (device.connected) {
+      const auto name = label(device);
+      connected.insert(device.id, name.isEmpty() ? connected_devices_.value(device.id, device.id) : name);
+      if (has_connection_baseline_ && !connected_devices_.contains(device.id)) {
+        notify_(tr("Bluetooth device connected"), connected.value(device.id));
+      }
+    }
+    if (!device.battery || *device.battery < 0 || *device.battery > 100) {
+      continue;
+    }
+    if (*device.battery > kBatteryRearmPercent) {
+      low_battery_alerted_.remove(device.id);
+    } else if (device.connected && *device.battery <= kLowBatteryPercent && !low_battery_alerted_.contains(device.id)) {
+      low_battery_alerted_.insert(device.id);
+      notify_(tr("Bluetooth battery low"),
+              tr("%1 reports %2% battery.").arg(connected.value(device.id), QString::number(*device.battery)));
+    }
+  }
+  if (has_connection_baseline_) {
+    for (auto it = connected_devices_.cbegin(); it != connected_devices_.cend(); ++it) {
+      if (!connected.contains(it.key())) {
+        notify_(tr("Bluetooth device disconnected"), it.value());
+      }
+    }
+  }
+  connected_devices_ = std::move(connected);
+  has_connection_baseline_ = true;
 }
 void BluetoothService::selectAdapter(const QString& identifier) {
   if (!controller_->adapters()->find(identifier)) {
@@ -355,6 +422,12 @@ void BluetoothService::action(const QString& identifier, const QString& action, 
     return;
   }
   const auto request = controller_->execute(operation, identifier, value);
+  if (notify_ && (operation == BluetoothOperation::Pair || operation == BluetoothOperation::Connect ||
+                  operation == BluetoothOperation::Disconnect)) {
+    const auto device = controller_->devices()->find(identifier);
+    const auto name = device ? label(*device) : QString{};
+    action_notifications_.insert(request, name.isEmpty() ? identifier : name);
+  }
   if (operation == BluetoothOperation::Pair) {
     chain_request_ = request;
     chain_operation_ = operation;
@@ -389,6 +462,11 @@ void BluetoothService::completePairing(const BluetoothResult& result) {
           chain_operation_ == BluetoothOperation::Pair ? BluetoothOperation::Trust : BluetoothOperation::Connect;
       chain_request_ = controller_->execute(
           chain_operation_, pairing_, chain_operation_ == BluetoothOperation::Trust ? QVariant(true) : QVariant{});
+      const auto notification = action_notifications_.constFind(result.requestId);
+      if (notification != action_notifications_.cend()) {
+        const auto name = notification.value();
+        action_notifications_.insert(chain_request_, name);
+      }
     } else {
       pairing_.clear();
     }
@@ -411,22 +489,35 @@ void BluetoothService::completeDiscovery(const BluetoothResult& result) {
 }
 void BluetoothService::completed(const BluetoothResult& result) {
   recordOperationError(result);
+  const auto notification = action_notifications_.constFind(result.requestId);
+  if (notification != action_notifications_.cend() && !result.succeeded() && !result.errorName.endsWith("Canceled") &&
+      !result.errorName.endsWith("Cancelled")) {
+    notify_(tr("Bluetooth action failed"), tr("%1\n%2").arg(notification.value(), error_));
+  }
   completePairing(result);
+  action_notifications_.remove(result.requestId);
   completeDiscovery(result);
   reconcileDiscovery();
   emit changed();
 }
 void BluetoothService::respond(bool accept, const QString& input) {
+  if (!accept && !pairing_.isEmpty() && interaction_.value("deviceId").toString() == pairing_) {
+    action_notifications_.remove(chain_request_);
+  }
   controller_->respond(interaction_.value("id").toString(), accept, input);
 }
-void BluetoothService::cancelPairing() {
+void BluetoothService::cancelPairing() { cancelPairing(true); }
+void BluetoothService::cancelPairing(bool explicitCancellation) {
+  if (explicitCancellation) {
+    action_notifications_.remove(chain_request_);
+  }
   QString target = pairing_;
   const auto kind = interaction_.value("kind").toString();
   if (target.isEmpty() && (kind == "pin-display" || kind == "passkey-display")) {
     target = interaction_.value("deviceId").toString();
   }
   if (!interaction_.isEmpty()) {
-    respond(false);
+    controller_->respond(interaction_.value("id").toString(), false);
   }
   if (!target.isEmpty()) {
     controller_->execute(BluetoothOperation::CancelPairing, target);

@@ -1,6 +1,6 @@
 #include "BluetoothService.h"
 
-#include <QSignalSpy>
+#include <QCoreApplication>
 #include <QTest>
 
 #include <gtest/gtest.h>
@@ -25,7 +25,7 @@ class BluetoothFake : public BluetoothBackend {
     emit agentCanceled(requestId);
   }
   void requestDefaultAgent() override {}
-  void publish() { emit snapshotChanged(adapters, devices, true); }
+  void publish(bool available = true) { emit snapshotChanged(adapters, devices, available); }
   void complete(bool success = true) {
     auto result = calls.last();
     if (!success) {
@@ -34,6 +34,15 @@ class BluetoothFake : public BluetoothBackend {
     }
     emit operationFinished(result);
   }
+};
+class BluetoothNotifications : public testing::Test {
+ protected:
+  BluetoothService::NotificationSender sender() {
+    return [this](const QString& summary, const QString& body) { notifications.append({summary, body}); };
+  }
+
+  BluetoothFake backend;
+  QList<QPair<QString, QString>> notifications;
 };
 }  // namespace
 TEST(BluetoothPresentation, SelectsPoweredAdapterAndRetainsExplicitChoice) {
@@ -140,4 +149,163 @@ TEST(BluetoothPresentation, CancelingIncomingKeyboardDisplayCancelsBlueZPairing)
   ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 1; }));
   EXPECT_EQ(backend.calls.last().operation, BluetoothOperation::CancelPairing);
   EXPECT_TRUE(adapter.interaction().isEmpty());
+}
+
+TEST_F(BluetoothNotifications, BaselinesStartupAndRecoveryAndTracksNonSelectedDevices) {
+  backend.devices.first().adapterId = "off";
+  backend.devices.first().connected = true;
+  BluetoothService service(&backend, nullptr, sender());
+  ASSERT_EQ(service.selectedId(), "on");
+  EXPECT_TRUE(service.devices().isEmpty());
+  QCoreApplication::processEvents();
+  EXPECT_TRUE(notifications.isEmpty());
+
+  backend.devices.first().connected = false;
+  backend.publish();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(notifications.size(), 1);
+  EXPECT_EQ(notifications.last(), qMakePair(QString("Bluetooth device disconnected"), QString("Keyboard")));
+
+  backend.devices.first().connected = true;
+  backend.publish();
+  backend.publish();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(notifications.size(), 2);
+  EXPECT_EQ(notifications.last(), qMakePair(QString("Bluetooth device connected"), QString("Keyboard")));
+  backend.publish();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(notifications.size(), 2);
+
+  const auto device = backend.devices.takeFirst();
+  backend.publish();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(notifications.size(), 3);
+  EXPECT_EQ(notifications.last(), qMakePair(QString("Bluetooth device disconnected"), QString("Keyboard")));
+
+  backend.devices.append(device);
+  backend.publish();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(notifications.size(), 4);
+  backend.devices.clear();
+  backend.publish(false);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(notifications.size(), 4);
+  backend.devices.append(device);
+  backend.devices.first().id = "recovered-device";
+  backend.publish();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(notifications.size(), 4);
+}
+
+TEST_F(BluetoothNotifications, AlertsAtTwentyOrZeroAndRearmsAboveTwentyFive) {
+  auto device = backend.devices.first();
+  device.connected = true;
+  device.battery = 20;
+  backend.devices.first() = device;
+  BluetoothService service(&backend, nullptr, sender());
+  QCoreApplication::processEvents();
+  ASSERT_EQ(notifications.size(), 1);
+  EXPECT_EQ(notifications.last(),
+            qMakePair(QString("Bluetooth battery low"), QString("Keyboard reports 20% battery.")));
+
+  const auto publish = [&] {
+    backend.devices.first() = device;
+    backend.publish();
+    QCoreApplication::processEvents();
+  };
+  device.battery = 25;
+  publish();
+  device.battery.reset();
+  device.connected = false;
+  publish();
+  device.battery = 0;
+  device.connected = true;
+  publish();
+  ASSERT_EQ(notifications.size(), 3);
+  EXPECT_EQ(notifications.last().first, "Bluetooth device connected");
+
+  device.battery = 26;
+  publish();
+  device.battery = 21;
+  publish();
+  EXPECT_EQ(notifications.size(), 3);
+  device.battery = 0;
+  publish();
+  ASSERT_EQ(notifications.size(), 4);
+  EXPECT_EQ(notifications.last(), qMakePair(QString("Bluetooth battery low"), QString("Keyboard reports 0% battery.")));
+}
+
+TEST_F(BluetoothNotifications, ReportsOnlyRequestedActionFailuresAndKeepsInlineGuidance) {
+  BluetoothService service(&backend, nullptr, sender());
+  for (const auto* action : {"connect", "disconnect", "pair", "trust"}) {
+    const auto expectedCalls = backend.calls.size() + 1;
+    service.action("keyboard", action);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == expectedCalls; }));
+    backend.complete(false);
+    EXPECT_TRUE(service.errorMessage().contains("Try the operation again."));
+  }
+  ASSERT_EQ(notifications.size(), 3);
+  for (const auto& notification : notifications) {
+    EXPECT_EQ(notification.first, "Bluetooth action failed");
+    EXPECT_TRUE(notification.second.startsWith("Keyboard"));
+    EXPECT_TRUE(notification.second.contains("Test failure"));
+  }
+}
+
+TEST_F(BluetoothNotifications, ReportsPartialPairingFailures) {
+  BluetoothService service(&backend, nullptr, sender());
+  for (const auto failingStep : {BluetoothOperation::Trust, BluetoothOperation::Connect}) {
+    auto expectedCalls = backend.calls.size() + 1;
+    service.action("keyboard", "pair");
+    ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == expectedCalls; }));
+    for (const auto step : {BluetoothOperation::Trust, BluetoothOperation::Connect}) {
+      ++expectedCalls;
+      backend.complete();
+      ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == expectedCalls; }));
+      ASSERT_EQ(backend.calls.last().operation, step);
+      if (step == failingStep) {
+        backend.complete(false);
+        break;
+      }
+    }
+    ASSERT_FALSE(notifications.isEmpty());
+    EXPECT_TRUE(notifications.last().second.contains(service.errorMessage()));
+  }
+  ASSERT_EQ(notifications.size(), 2);
+  EXPECT_TRUE(notifications.first().second.contains("Device paired, but trusting failed."));
+  EXPECT_TRUE(notifications.last().second.contains("Device paired and trusted, but connecting failed."));
+}
+
+TEST_F(BluetoothNotifications, ExplicitCancellationStaysQuietEvenIfPairReportsFailure) {
+  BluetoothService service(&backend, nullptr, sender());
+  service.action("keyboard", "pair");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 1; }));
+  service.cancelPairing();
+  auto result = backend.calls.first();
+  result.errorName = "org.bluez.Error.AuthenticationRejected";
+  emit backend.operationFinished(result);
+  EXPECT_TRUE(notifications.isEmpty());
+}
+
+TEST_F(BluetoothNotifications, BlueZCancellationStaysQuiet) {
+  BluetoothService service(&backend, nullptr, sender());
+  service.action("keyboard", "pair");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 1; }));
+  auto result = backend.calls.first();
+  result.errorName = "org.bluez.Error.AuthenticationCanceled";
+  emit backend.operationFinished(result);
+  EXPECT_TRUE(notifications.isEmpty());
+}
+
+TEST_F(BluetoothNotifications, SuccessfulActionNotifiesOnlyOnConnectionChange) {
+  BluetoothService service(&backend, nullptr, sender());
+  service.action("keyboard", "connect");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 1; }));
+  backend.complete();
+  EXPECT_TRUE(notifications.isEmpty());
+  backend.devices.first().connected = true;
+  backend.publish();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(notifications.size(), 1);
+  EXPECT_EQ(notifications.last().first, "Bluetooth device connected");
 }

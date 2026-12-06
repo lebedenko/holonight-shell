@@ -19,6 +19,24 @@ Reference: [popup](../../mockups/bluetooth-popup.png),
 [Settings](../../mockups/bluetooth-settings.png), and the provider Bluetooth SDD.
 Acceptance includes offscreen UI tests, lint/qmltypes and live multi-monitor input.
 
+## Desktop notifications
+
+Connect and disconnect alerts cover all adapters, even with the popup closed and
+when another application changes the connection. The first available snapshot at
+startup or after BlueZ recovery establishes the connection baseline quietly.
+Shell-initiated pairing, connect and disconnect failures also produce an alert,
+including failures to trust or connect after pairing. The popup retains its inline
+error guidance, and explicit cancellations produce no alert. The session
+notification daemon applies its Do Not Disturb, filtering and history rules.
+
+A connected device alerts at 20% battery or below, including a first reading
+of 0%. A valid reading above 25% rearms the alert. Disconnecting, reconnecting
+or losing the reading preserves the alert state for the shell session.
+Alerts use the same optional percentage BlueZ supplies to the popup. This covers
+devices reporting through the standard BLE Battery Service or through providers
+such as PipeWire for supported headsets. Coverage varies by device, profile and
+driver.
+
 ## Popup layout and interaction
 
 The content targets 480 logical pixels with a 72-pixel status header and 64-pixel
