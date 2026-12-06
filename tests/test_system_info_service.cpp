@@ -22,6 +22,7 @@
 #include <QFileInfo>
 #include <QObject>
 #include <QRegularExpression>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
@@ -30,12 +31,20 @@
 #include <chrono>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <pwd.h>
+#include <unistd.h>
 
 namespace {
 
 constexpr auto kAccountsService = "org.freedesktop.Accounts";
 constexpr auto kAccountsPath = "/org/freedesktop/Accounts";
 constexpr auto kUserPath = "/org/freedesktop/Accounts/User1";
+
+void expectLocalUserName(const SystemInfoService& service) {
+  const passwd* account = getpwuid(getuid());
+  ASSERT_NE(account, nullptr);
+  EXPECT_EQ(service.userName(), QString::fromLocal8Bit(account->pw_name));
+}
 
 // Swallows every incoming message without ever sending a reply — simulates a service that is
 // registered (name owned) but never responds, exercising the client-side setTimeout() bound.
@@ -81,6 +90,8 @@ class FakeAccountsServerThread : public QThread {
 
   explicit FakeAccountsServerThread(Mode mode, int delay_ms = 0) : mode_(mode), delay_ms_(delay_ms) {}
 
+  bool waitUntilReady() { return ready_.tryAcquire(1, 2000); }
+
   void run() override {
     // Pointer identity used only to make each test's private bus connection name unique.
     const auto unique_suffix = reinterpret_cast<quintptr>(this);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -95,14 +106,16 @@ class FakeAccountsServerThread : public QThread {
     responsive_manager.delay_ms = delay_ms_;
     FakeAccountsUser user;
 
-    if (mode_ == Mode::Silent) {
-      conn.registerVirtualObject(QString::fromLatin1(kAccountsPath), &silent_manager, QDBusConnection::SubPath);
-    } else {
-      conn.registerObject(QString::fromLatin1(kAccountsPath), &responsive_manager, QDBusConnection::ExportAllSlots);
-      conn.registerObject(QString::fromLatin1(kUserPath), &user, QDBusConnection::ExportAllProperties);
+    const bool registered =
+        mode_ == Mode::Silent
+            ? conn.registerVirtualObject(QString::fromLatin1(kAccountsPath), &silent_manager, QDBusConnection::SubPath)
+            : conn.registerObject(QString::fromLatin1(kAccountsPath), &responsive_manager,
+                                  QDBusConnection::ExportAllSlots) &&
+                  conn.registerObject(QString::fromLatin1(kUserPath), &user, QDBusConnection::ExportAllProperties);
+    if (registered) {
+      ready_.release();
+      exec();
     }
-
-    exec();
 
     conn.unregisterService(QString::fromLatin1(kAccountsService));
     const QString conn_name = conn.name();
@@ -113,6 +126,7 @@ class FakeAccountsServerThread : public QThread {
  private:
   Mode mode_;
   int delay_ms_;
+  QSemaphore ready_;
 };
 
 // Points XDG_CONFIG_HOME at a temp dir and returns the resulting config.toml path — mirrors the
@@ -135,7 +149,7 @@ void writeTempLogoConfig(const QString& path, const QByteArray& content) {
 TEST(SystemInfoService, NeverRespondingAccountsReturnsPromptlyWithFallbackValues) {
   FakeAccountsServerThread server(FakeAccountsServerThread::Mode::Silent);
   server.start();
-  QThread::msleep(100);  // let the service claim its bus name before the client queries it
+  EXPECT_TRUE(server.waitUntilReady());
 
   SystemInfoService::setDbusConnection(QDBusConnection::sessionBus());
   const auto start = std::chrono::steady_clock::now();
@@ -148,14 +162,14 @@ TEST(SystemInfoService, NeverRespondingAccountsReturnsPromptlyWithFallbackValues
 
   EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 1500);
   EXPECT_TRUE(service.avatarPath().isEmpty());
-  EXPECT_TRUE(service.userName().isEmpty());
+  expectLocalUserName(service);
   EXPECT_TRUE(service.realName().isEmpty());
 }
 
 TEST(SystemInfoService, SlowRespondingAccountsBoundedByTimeoutFallsBackWithinThreeSeconds) {
   FakeAccountsServerThread server(FakeAccountsServerThread::Mode::RespondAfterDelay, 2000);
   server.start();
-  QThread::msleep(100);
+  EXPECT_TRUE(server.waitUntilReady());
 
   SystemInfoService::setDbusConnection(QDBusConnection::sessionBus());
   const auto start = std::chrono::steady_clock::now();
@@ -170,8 +184,37 @@ TEST(SystemInfoService, SlowRespondingAccountsBoundedByTimeoutFallsBackWithinThr
   // the server would eventually answer, the client must not wait for it.
   EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 1500);
   EXPECT_TRUE(service.avatarPath().isEmpty());
-  EXPECT_TRUE(service.userName().isEmpty());
+  expectLocalUserName(service);
   EXPECT_TRUE(service.realName().isEmpty());
+}
+
+TEST(SystemInfoService, DisconnectedAccountsBusUsesLocalUserName) {
+  const QDBusConnection disconnected_bus(QStringLiteral("holonightDisconnectedAccounts"));
+  ASSERT_FALSE(disconnected_bus.isConnected());
+  SystemInfoService::setDbusConnection(disconnected_bus);
+  SystemInfoService service;
+  SystemInfoService::resetDbusConnection();
+
+  expectLocalUserName(service);
+  EXPECT_TRUE(service.realName().isEmpty());
+  EXPECT_TRUE(service.avatarPath().isEmpty());
+}
+
+TEST(SystemInfoService, AccountsServiceProfileTakesPrecedenceOverLocalUserName) {
+  FakeAccountsServerThread server(FakeAccountsServerThread::Mode::RespondAfterDelay);
+  server.start();
+  EXPECT_TRUE(server.waitUntilReady());
+
+  SystemInfoService::setDbusConnection(QDBusConnection::sessionBus());
+  SystemInfoService service;
+  SystemInfoService::resetDbusConnection();
+
+  server.quit();
+  server.wait(2000);
+
+  EXPECT_EQ(service.userName(), FakeAccountsUser::userName());
+  EXPECT_EQ(service.realName(), FakeAccountsUser::realName());
+  EXPECT_EQ(service.avatarPath(), FakeAccountsUser::iconFile());
 }
 
 // ---------------------------------------------------------------------------

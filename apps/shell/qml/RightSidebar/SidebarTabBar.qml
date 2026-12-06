@@ -221,7 +221,7 @@ Item {
                     id: profileName
                     rawText: SystemInfoService.realName
                         ? SystemInfoService.realName
-                        : (SystemInfoService.userName ? SystemInfoService.userName : "Alex")
+                        : (SystemInfoService.userName ? SystemInfoService.userName : qsTr("Unknown user"))
                     role: HnTypographyRole.Body
                     color: HoloniightPalette.textPrimary
                     font.weight: Font.DemiBold

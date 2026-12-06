@@ -16,9 +16,12 @@
 #include <QUrl>
 
 #include <array>
+#include <cerrno>
 #include <holonight_shell_config/config_parsers.h>
+#include <pwd.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <vector>
 
 Q_LOGGING_CATEGORY(lcSystemInfo, "holonight.systeminfo")
 
@@ -65,6 +68,21 @@ QString readUserProperty(const QDBusConnection& bus, const QString& user_path, c
   }
   return reply.arguments().constFirst().value<QDBusVariant>().variant().toString();
 }
+QString localUserName() {
+  passwd account{};
+  passwd* result = nullptr;
+  std::vector<char> buffer(4096);
+  const uid_t uid = getuid();
+  int status = 0;
+  while ((status = getpwuid_r(uid, &account, buffer.data(), buffer.size(), &result)) == ERANGE &&
+         buffer.size() < 1024 * 1024) {
+    buffer.resize(buffer.size() * 2);
+  }
+  if (status != 0 || result == nullptr) {
+    return {};
+  }
+  return QString::fromLocal8Bit(account.pw_name);
+}
 }  // namespace
 
 void SystemInfoService::setDbusConnection(const QDBusConnection& connection) {
@@ -82,6 +100,9 @@ void SystemInfoService::resetDbusConnection() {
 SystemInfoService::SystemInfoService(ConfigService* config, QObject* parent) : QObject(parent), config_(config) {
   readOsRelease();
   readAccountsService();
+  if (real_name_.isEmpty() && user_name_.isEmpty()) {
+    user_name_ = localUserName();
+  }
 }
 
 void SystemInfoService::readOsRelease() {
