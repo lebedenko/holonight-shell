@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
+#include <QUrl>
 
 class ConfigService;
 
@@ -17,9 +18,9 @@ class SystemInfoService : public QObject {
   Q_PROPERTY(QString logoIconName READ logoIconName CONSTANT)
   Q_PROPERTY(QString logoSource READ logoSource CONSTANT)
   Q_PROPERTY(bool logoTinted READ logoTinted CONSTANT)
-  Q_PROPERTY(QString avatarPath READ avatarPath CONSTANT)
-  Q_PROPERTY(QString userName READ userName CONSTANT)
-  Q_PROPERTY(QString realName READ realName CONSTANT)
+  Q_PROPERTY(QString avatarPath READ avatarPath NOTIFY profileChanged)
+  Q_PROPERTY(QString userName READ userName NOTIFY profileChanged)
+  Q_PROPERTY(QString realName READ realName NOTIFY profileChanged)
 
  public:
   explicit SystemInfoService(ConfigService* config = nullptr, QObject* parent = nullptr);
@@ -39,14 +40,25 @@ class SystemInfoService : public QObject {
   [[nodiscard]] QString userName() const { return user_name_; }
   [[nodiscard]] QString realName() const { return real_name_; }
 
-  // Test seam: overrides the D-Bus connection readAccountsService() queries (defaults to the
+  Q_PROPERTY(QUrl avatarSource READ avatarSource NOTIFY profileChanged)
+
+  [[nodiscard]] QUrl avatarSource() const { return QUrl::fromLocalFile(avatar_path_); }
+
+  // Test seam: overrides the D-Bus connection the profile reader uses (defaults to the
   // system bus), mirroring QtDbusPropertyClient::setDbusConnection/resetDbusConnection.
   static void setDbusConnection(const QDBusConnection& connection);
   static void resetDbusConnection();
 
+ Q_SIGNALS:
+  void profileChanged();
+
+ private Q_SLOTS:
+  void refreshProfile();
+
  private:
   void readOsRelease();
-  void readAccountsService();
+  void setAccountsOwner(const QString& owner);
+  void resolveAccount();
   [[nodiscard]] static QString resolveThemeLogoIconName(const QString& icon_name);
   // Applies the [logo] config precedence (steps 1-3: file override, generic flag, distro alias
   // table). Returns true if it resolved logo_source_/logo_tinted_ itself, in which case
@@ -59,6 +71,12 @@ class SystemInfoService : public QObject {
   QString logo_icon_name_;
   QString logo_source_;
   bool logo_tinted_{false};
+  QDBusConnection accounts_bus_;
+  QString accounts_owner_;
+  QString account_path_;
+  quint64 owner_generation_{0};
+  quint64 profile_request_{0};
+  QString local_user_name_;
   QString avatar_path_;
   QString user_name_;
   QString real_name_;

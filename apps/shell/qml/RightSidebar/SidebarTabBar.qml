@@ -181,7 +181,16 @@ Item {
                 Image {
                     id: avatarImage
                     anchors.fill: parent
-                    source: SystemInfoService.avatarPath !== "" ? "file://" + SystemInfoService.avatarPath : ""
+                    cache: false
+                    Component.onCompleted: source = SystemInfoService.avatarSource
+
+                    Connections {
+                        target: SystemInfoService
+                        function onProfileChanged() {
+                            avatarImage.source = "";
+                            avatarImage.source = SystemInfoService.avatarSource;
+                        }
+                    }
                     fillMode: Image.PreserveAspectCrop
                     smooth: true
                     visible: false

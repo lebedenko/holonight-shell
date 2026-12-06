@@ -1,14 +1,3 @@
-// REQ-F-009/REQ-F-010: SystemInfoService::readAccountsService() must bound each blocking
-// org.freedesktop.Accounts D-Bus round trip via setTimeout(), rather than blocking for the
-// OS-default (~25s) timeout when the Accounts service is unresponsive or slow.
-//
-// The fake Accounts service below runs on a dedicated QThread with its own private D-Bus
-// connection to the session bus, so the client-side call (made from the main thread, using the
-// default sessionBus() connection SystemInfoService is redirected to via setDbusConnection) races
-// against a genuinely independent event loop — not the same thread the fake server blocks on.
-// Running client and "server" on the same thread would let a synchronous server-side sleep starve
-// the very event loop needed to detect the client's own timeout, defeating the test.
-
 #include "ConfigService.h"
 #include "SystemInfo.h"
 #include "SystemInfoService.h"
@@ -23,6 +12,7 @@
 #include <QObject>
 #include <QRegularExpression>
 #include <QSemaphore>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
@@ -47,7 +37,7 @@ void expectLocalUserName(const SystemInfoService& service) {
 }
 
 // Swallows every incoming message without ever sending a reply — simulates a service that is
-// registered (name owned) but never responds, exercising the client-side setTimeout() bound.
+// registered (name owned) but never responds, exercising the client-side asynchronous timeout.
 class SilentVirtualObject : public QDBusVirtualObject {
  public:
   [[nodiscard]] QString introspect(const QString& /*path*/) const override { return {}; }
@@ -58,13 +48,18 @@ class FakeAccountsUser : public QObject {
   Q_OBJECT
   Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Accounts.User")
   Q_PROPERTY(QString IconFile READ iconFile CONSTANT)
-  Q_PROPERTY(QString UserName READ userName CONSTANT)
-  Q_PROPERTY(QString RealName READ realName CONSTANT)
+  Q_PROPERTY(QString UserName MEMBER user_name)
+  Q_PROPERTY(QString RealName MEMBER real_name)
 
  public:
   [[nodiscard]] static QString iconFile() { return QStringLiteral("/fake/icon.png"); }
   [[nodiscard]] static QString userName() { return QStringLiteral("fakeuser"); }
   [[nodiscard]] static QString realName() { return QStringLiteral("Fake User"); }
+  QString user_name = userName();
+  QString real_name = realName();
+
+ Q_SIGNALS:
+  void Changed();
 };
 
 class FakeAccountsManager : public QObject {
@@ -90,6 +85,22 @@ class FakeAccountsServerThread : public QThread {
 
   explicit FakeAccountsServerThread(Mode mode, int delay_ms = 0) : mode_(mode), delay_ms_(delay_ms) {}
 
+  ~FakeAccountsServerThread() override {
+    quit();
+    wait();
+  }
+
+  void setNames(const QString& name, const QString& username, unsigned long pause_ms = 0) {
+    QMetaObject::invokeMethod(user_, [user = user_, name, username, pause_ms] {
+      user->real_name = name;
+      user->user_name = username;
+      emit user->Changed();
+      if (pause_ms > 0) {
+        QThread::msleep(pause_ms);
+      }
+    });
+  }
+
   bool waitUntilReady() { return ready_.tryAcquire(1, 2000); }
 
   void run() override {
@@ -105,13 +116,15 @@ class FakeAccountsServerThread : public QThread {
     FakeAccountsManager responsive_manager;
     responsive_manager.delay_ms = delay_ms_;
     FakeAccountsUser user;
+    user_ = &user;
 
     const bool registered =
         mode_ == Mode::Silent
             ? conn.registerVirtualObject(QString::fromLatin1(kAccountsPath), &silent_manager, QDBusConnection::SubPath)
             : conn.registerObject(QString::fromLatin1(kAccountsPath), &responsive_manager,
                                   QDBusConnection::ExportAllSlots) &&
-                  conn.registerObject(QString::fromLatin1(kUserPath), &user, QDBusConnection::ExportAllProperties);
+                  conn.registerObject(QString::fromLatin1(kUserPath), &user,
+                                      QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
     if (registered) {
       ready_.release();
       exec();
@@ -127,6 +140,7 @@ class FakeAccountsServerThread : public QThread {
   Mode mode_;
   int delay_ms_;
   QSemaphore ready_;
+  FakeAccountsUser* user_{nullptr};
 };
 
 // Points XDG_CONFIG_HOME at a temp dir and returns the resulting config.toml path — mirrors the
@@ -149,7 +163,7 @@ void writeTempLogoConfig(const QString& path, const QByteArray& content) {
 TEST(SystemInfoService, NeverRespondingAccountsReturnsPromptlyWithFallbackValues) {
   FakeAccountsServerThread server(FakeAccountsServerThread::Mode::Silent);
   server.start();
-  EXPECT_TRUE(server.waitUntilReady());
+  ASSERT_TRUE(server.waitUntilReady());
 
   SystemInfoService::setDbusConnection(QDBusConnection::sessionBus());
   const auto start = std::chrono::steady_clock::now();
@@ -160,7 +174,7 @@ TEST(SystemInfoService, NeverRespondingAccountsReturnsPromptlyWithFallbackValues
   server.quit();
   server.wait(2000);
 
-  EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 1500);
+  EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 500);
   EXPECT_TRUE(service.avatarPath().isEmpty());
   expectLocalUserName(service);
   EXPECT_TRUE(service.realName().isEmpty());
@@ -169,7 +183,7 @@ TEST(SystemInfoService, NeverRespondingAccountsReturnsPromptlyWithFallbackValues
 TEST(SystemInfoService, SlowRespondingAccountsBoundedByTimeoutFallsBackWithinThreeSeconds) {
   FakeAccountsServerThread server(FakeAccountsServerThread::Mode::RespondAfterDelay, 2000);
   server.start();
-  EXPECT_TRUE(server.waitUntilReady());
+  ASSERT_TRUE(server.waitUntilReady());
 
   SystemInfoService::setDbusConnection(QDBusConnection::sessionBus());
   const auto start = std::chrono::steady_clock::now();
@@ -177,12 +191,10 @@ TEST(SystemInfoService, SlowRespondingAccountsBoundedByTimeoutFallsBackWithinThr
   const auto elapsed = std::chrono::steady_clock::now() - start;
   SystemInfoService::resetDbusConnection();
 
-  server.quit();
-  server.wait(3000);
-
-  // Bounded by the client-side setTimeout() (~1s), not the server's 2s reply delay — even though
-  // the server would eventually answer, the client must not wait for it.
-  EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 1500);
+  // Keep processing events beyond the server's late reply. The expired lookup
+  // must never replace the local profile.
+  EXPECT_FALSE(QTest::qWaitFor([&] { return !service.realName().isEmpty(); }, 2400));
+  EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 500);
   EXPECT_TRUE(service.avatarPath().isEmpty());
   expectLocalUserName(service);
   EXPECT_TRUE(service.realName().isEmpty());
@@ -203,18 +215,56 @@ TEST(SystemInfoService, DisconnectedAccountsBusUsesLocalUserName) {
 TEST(SystemInfoService, AccountsServiceProfileTakesPrecedenceOverLocalUserName) {
   FakeAccountsServerThread server(FakeAccountsServerThread::Mode::RespondAfterDelay);
   server.start();
-  EXPECT_TRUE(server.waitUntilReady());
+  ASSERT_TRUE(server.waitUntilReady());
 
   SystemInfoService::setDbusConnection(QDBusConnection::sessionBus());
   SystemInfoService service;
   SystemInfoService::resetDbusConnection();
 
-  server.quit();
-  server.wait(2000);
-
+  expectLocalUserName(service);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return service.realName() == FakeAccountsUser::realName(); }));
   EXPECT_EQ(service.userName(), FakeAccountsUser::userName());
   EXPECT_EQ(service.realName(), FakeAccountsUser::realName());
   EXPECT_EQ(service.avatarPath(), FakeAccountsUser::iconFile());
+}
+
+TEST(SystemInfoService, RefreshesChangedProfilesAndRecoversAfterDaemonLoss) {
+  FakeAccountsServerThread server(FakeAccountsServerThread::Mode::RespondAfterDelay);
+  server.start();
+  ASSERT_TRUE(server.waitUntilReady());
+
+  SystemInfoService::setDbusConnection(QDBusConnection::sessionBus());
+  SystemInfoService service;
+  SystemInfoService::resetDbusConnection();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return service.realName() == FakeAccountsUser::realName(); }));
+
+  const QSignalSpy changes(&service, &SystemInfoService::profileChanged);
+  const auto original_avatar = service.avatarPath();
+  server.setNames({}, QStringLiteral("renamed"));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return service.userName() == QStringLiteral("renamed"); }));
+  EXPECT_TRUE(service.realName().isEmpty());
+  EXPECT_EQ(service.avatarPath(), original_avatar);
+  EXPECT_EQ(changes.count(), 1);
+
+  server.setNames(QStringLiteral("Late Profile"), QStringLiteral("late"), 1500);
+  EXPECT_FALSE(QTest::qWaitFor([&] { return changes.count() != 1; }, 1800));
+  EXPECT_EQ(service.userName(), QStringLiteral("renamed"));
+  EXPECT_EQ(service.avatarPath(), original_avatar);
+
+  server.setNames({}, {});
+  ASSERT_TRUE(QTest::qWaitFor([&] { return changes.count() == 2; }));
+  expectLocalUserName(service);
+
+  server.quit();
+  ASSERT_TRUE(server.wait(2000));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return service.avatarPath().isEmpty(); }));
+  expectLocalUserName(service);
+
+  FakeAccountsServerThread replacement(FakeAccountsServerThread::Mode::RespondAfterDelay);
+  replacement.start();
+  ASSERT_TRUE(replacement.waitUntilReady());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return service.realName() == FakeAccountsUser::realName(); }));
+  EXPECT_EQ(service.avatarPath(), original_avatar);
 }
 
 // ---------------------------------------------------------------------------

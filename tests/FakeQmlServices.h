@@ -475,7 +475,15 @@ class FakeSystemInfoService : public QObject {
   Q_PROPERTY(QString logoSource READ logoSource NOTIFY logoChanged)
   Q_PROPERTY(bool logoTinted READ logoTinted NOTIFY logoChanged)
 
+  Q_PROPERTY(QUrl avatarSource READ avatarSource NOTIFY profileChanged)
+  Q_PROPERTY(QString userName READ userName CONSTANT)
+  Q_PROPERTY(QString realName READ realName CONSTANT)
+
  public:
+  [[nodiscard]] QUrl avatarSource() const { return {}; }
+  [[nodiscard]] QString userName() const { return {}; }
+  [[nodiscard]] QString realName() const { return {}; }
+
   [[nodiscard]] QString name() const { return QStringLiteral("Holonight Test"); }
   [[nodiscard]] QString displayName() const { return QStringLiteral("Test"); }
   [[nodiscard]] QString logoIconName() const { return QStringLiteral("computer-symbolic"); }
@@ -490,6 +498,7 @@ class FakeSystemInfoService : public QObject {
 
  Q_SIGNALS:
   void logoChanged();
+  void profileChanged();
 
  private:
   QString logo_source_{QStringLiteral("qrc:/HolonightShell/linux-logo/archlinux.svg")};

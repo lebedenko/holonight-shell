@@ -72,7 +72,7 @@ workspace into the panel or restore it. See
 
 A persistent per-monitor layer-shell panel anchored to the top-right of each output, opened by clicking the clock widget or notification bell. Six tabs — Overview, Calendar, Notifications, System, Quick Settings, Media — with a 64px Canvas-drawn icon tab bar. Three-phase animated open/close (grow down → expand content → content fade-in); tab switching animates width only. Click outside or Esc to dismiss; mutual exclusion ensures only one monitor's sidebar is open at a time.
 
-The sidebar profile displays the AccountsService full name or username when available. If neither is available, it uses the Linux username for the shell process's real user ID, or "Unknown user" if that lookup also fails.
+The sidebar profile displays the AccountsService full name or username when available. If neither is available, it uses the Linux username for the shell process's real user ID, or "Unknown user" if that lookup also fails. The open sidebar refreshes the name and avatar when AccountsService reports a profile change.
 
 **System tab** (implemented): default application role pickers and KDE environment diagnostics.
 - *Default Applications* — six inline `ComboBox` rows (Browser, Terminal, File Manager, Image Viewer, Text Editor, Video Player). Each picker lists only installed apps that declare the relevant MIME type in their `.desktop` file; reads and writes via `xdg-mime` (async, non-blocking). Both the candidate list and the selected default update live (within ~500ms) when apps are installed/removed or when `mimeapps.list` / `mimeinfo.cache` changes — no shell restart required.

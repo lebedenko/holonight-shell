@@ -6,7 +6,9 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
-#include <QDBusVariant>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
@@ -26,9 +28,6 @@
 Q_LOGGING_CATEGORY(lcSystemInfo, "holonight.systeminfo")
 
 namespace {
-// Bounds each blocking Accounts D-Bus round trip so an unresponsive/absent service cannot stall
-// shell startup for the OS-default (~25s) timeout. See docs/sdd/poc-remediation-phase3/DESIGN.md
-// Item 4 for why 1000ms and why setTimeout() (not QDBusPendingCallWatcher) is the right knob.
 constexpr int kAccountsDbusTimeoutMs = 1000;
 
 struct DbusConnectionOverride {
@@ -51,23 +50,6 @@ constexpr auto kAccountsManagerPath = "/org/freedesktop/Accounts";
 constexpr auto kAccountsManagerInterface = "org.freedesktop.Accounts";
 constexpr auto kAccountsUserInterface = "org.freedesktop.Accounts.User";
 
-// Reads one property via an explicit, timeout-bounded org.freedesktop.DBus.Properties.Get call.
-// Bypasses QDBusInterface::property() deliberately: QDBusInterface performs its own dynamic
-// meta-object introspection, which is a separate, unbounded blocking round trip not governed by
-// QDBusAbstractInterface::setTimeout() (confirmed empirically — see
-// docs/sdd/poc-remediation-phase3/DESIGN.md Item 4 risk log). Building the message directly and
-// calling QDBusConnection::call() with an explicit timeout has no such hidden step.
-QString readUserProperty(const QDBusConnection& bus, const QString& user_path, const QString& property_name) {
-  QDBusMessage get_msg =
-      QDBusMessage::createMethodCall(QString::fromLatin1(kAccountsService), user_path,
-                                     QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-  get_msg << QString::fromLatin1(kAccountsUserInterface) << property_name;
-  const QDBusMessage reply = bus.call(get_msg, QDBus::Block, kAccountsDbusTimeoutMs);
-  if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
-    return {};
-  }
-  return reply.arguments().constFirst().value<QDBusVariant>().variant().toString();
-}
 QString localUserName() {
   passwd account{};
   passwd* result = nullptr;
@@ -97,12 +79,34 @@ void SystemInfoService::resetDbusConnection() {
   state.custom_connection = QDBusConnection(QString());
 }
 
-SystemInfoService::SystemInfoService(ConfigService* config, QObject* parent) : QObject(parent), config_(config) {
+SystemInfoService::SystemInfoService(ConfigService* config, QObject* parent)
+    : QObject(parent),
+      config_(config),
+      accounts_bus_(accountsDbusConnection()),
+      local_user_name_(localUserName()),
+      user_name_(local_user_name_) {
   readOsRelease();
-  readAccountsService();
-  if (real_name_.isEmpty() && user_name_.isEmpty()) {
-    user_name_ = localUserName();
+  if (!accounts_bus_.isConnected()) {
+    return;
   }
+
+  auto* watcher = new QDBusServiceWatcher(QString::fromLatin1(kAccountsService), accounts_bus_,
+                                          QDBusServiceWatcher::WatchForOwnerChange, this);
+  connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+          [this](const QString&, const QString&, const QString& owner) { setAccountsOwner(owner); });
+
+  auto message =
+      QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                                     QStringLiteral("org.freedesktop.DBus"), QStringLiteral("GetNameOwner"));
+  message << QString::fromLatin1(kAccountsService);
+  auto* pending = new QDBusPendingCallWatcher(accounts_bus_.asyncCall(message, kAccountsDbusTimeoutMs), this);
+  connect(pending, &QDBusPendingCallWatcher::finished, this, [this, pending] {
+    const QDBusPendingReply<QString> reply = *pending;
+    pending->deleteLater();
+    if (owner_generation_ == 0 && !reply.isError()) {
+      setAccountsOwner(reply.value());
+    }
+  });
 }
 
 void SystemInfoService::readOsRelease() {
@@ -205,34 +209,70 @@ QString SystemInfoService::resolveThemeLogoIconName(const QString& icon_name) {
   return QStringLiteral("computer-symbolic");
 }
 
-void SystemInfoService::readAccountsService() {
-  QDBusConnection bus = accountsDbusConnection();
-  if (!bus.isConnected()) {
-    return;
+void SystemInfoService::setAccountsOwner(const QString& owner) {
+  ++owner_generation_;
+  if (!account_path_.isEmpty()) {
+    accounts_bus_.disconnect(accounts_owner_, account_path_, QString::fromLatin1(kAccountsUserInterface),
+                             QStringLiteral("Changed"), this, SLOT(refreshProfile()));
   }
+  accounts_owner_ = owner;
+  account_path_.clear();
+  if (!avatar_path_.isEmpty() || !real_name_.isEmpty() || user_name_ != local_user_name_) {
+    avatar_path_.clear();
+    real_name_.clear();
+    user_name_ = local_user_name_;
+    emit profileChanged();
+  }
+  if (!owner.isEmpty()) {
+    resolveAccount();
+  }
+}
 
-  // Built and dispatched as a raw QDBusMessage (not QDBusInterface) so the timeout applies to the
-  // one and only round trip this call makes — no separate, unbounded introspection step.
-  QDBusMessage find_user_msg =
-      QDBusMessage::createMethodCall(QString::fromLatin1(kAccountsService), QString::fromLatin1(kAccountsManagerPath),
+void SystemInfoService::resolveAccount() {
+  auto message =
+      QDBusMessage::createMethodCall(accounts_owner_, QString::fromLatin1(kAccountsManagerPath),
                                      QString::fromLatin1(kAccountsManagerInterface), QStringLiteral("FindUserById"));
-  const uid_t uid = getuid();
-  find_user_msg << static_cast<qlonglong>(uid);
+  message << static_cast<qlonglong>(getuid());
+  auto* pending = new QDBusPendingCallWatcher(accounts_bus_.asyncCall(message, kAccountsDbusTimeoutMs), this);
+  connect(pending, &QDBusPendingCallWatcher::finished, this, [this, pending, generation = owner_generation_] {
+    const QDBusPendingReply<QDBusObjectPath> reply = *pending;
+    pending->deleteLater();
+    if (generation != owner_generation_ || reply.isError() || reply.value().path().isEmpty()) {
+      return;
+    }
 
-  const QDBusMessage find_user_reply = bus.call(find_user_msg, QDBus::Block, kAccountsDbusTimeoutMs);
-  if (find_user_reply.type() != QDBusMessage::ReplyMessage || find_user_reply.arguments().isEmpty()) {
-    return;
-  }
+    account_path_ = reply.value().path();
+    accounts_bus_.connect(accounts_owner_, account_path_, QString::fromLatin1(kAccountsUserInterface),
+                          QStringLiteral("Changed"), this, SLOT(refreshProfile()));
+    refreshProfile();
+  });
+}
 
-  const QVariant& user_path_argument = find_user_reply.arguments().constFirst();
-  if (!user_path_argument.canConvert<QDBusObjectPath>()) {
+void SystemInfoService::refreshProfile() {
+  if (account_path_.isEmpty()) {
     return;
   }
-  const QString user_path = user_path_argument.value<QDBusObjectPath>().path();
-  if (user_path.isEmpty()) {
-    return;
-  }
-  avatar_path_ = readUserProperty(bus, user_path, QStringLiteral("IconFile"));
-  user_name_ = readUserProperty(bus, user_path, QStringLiteral("UserName"));
-  real_name_ = readUserProperty(bus, user_path, QStringLiteral("RealName"));
+  auto message = QDBusMessage::createMethodCall(
+      accounts_owner_, account_path_, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
+  message << QString::fromLatin1(kAccountsUserInterface);
+  auto* pending = new QDBusPendingCallWatcher(accounts_bus_.asyncCall(message, kAccountsDbusTimeoutMs), this);
+  connect(pending, &QDBusPendingCallWatcher::finished, this,
+          [this, pending, generation = owner_generation_, request = ++profile_request_] {
+            const QDBusPendingReply<QVariantMap> reply = *pending;
+            pending->deleteLater();
+            if (generation != owner_generation_ || request != profile_request_ || reply.isError()) {
+              return;
+            }
+            const auto properties = reply.value();
+            if (!properties.contains(QStringLiteral("UserName"))) {
+              return;
+            }
+            avatar_path_ = properties.value(QStringLiteral("IconFile")).toString();
+            real_name_ = properties.value(QStringLiteral("RealName")).toString();
+            user_name_ = properties.value(QStringLiteral("UserName")).toString();
+            if (user_name_.isEmpty()) {
+              user_name_ = local_user_name_;
+            }
+            emit profileChanged();
+          });
 }
