@@ -16,11 +16,15 @@
 #include <QDBusReply>
 #include <QDBusVariant>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QVariant>
 
 #include <memory>
 
 Q_LOGGING_CATEGORY(lcTrayWatcher, "holonight.tray.watcher")
+
+static constexpr auto kSniIface = "org.kde.StatusNotifierItem";
+static constexpr QLatin1StringView kIconThemePath("IconThemePath");
 
 // Per-item PropertiesChanged receiver — stores the item key so the signal
 // can route back to TrayWatcher::updateItemProperties without needing QDBusContext.
@@ -31,8 +35,10 @@ class ItemPropWatcher : public QObject {
       : QObject(parent), key_(std::move(item_key)), owner_(owner) {}
 
  public Q_SLOTS:
-  void onPropertiesChanged(const QString& /*iface*/, const QVariantMap& changed, const QStringList& /*invalidated*/) {
-    owner_->onItemPropertiesChanged(key_, changed);
+  void onPropertiesChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated) {
+    if (iface == QLatin1String(kSniIface)) {
+      owner_->onItemPropertiesChanged(key_, changed, invalidated);
+    }
   }
 
  private:
@@ -53,6 +59,8 @@ class ItemSignalWatcher : public QObject {
         path_(std::move(path)),
         owner_(owner) {}
 
+  quint64 icon_theme_path_generation{0};
+
  public Q_SLOTS:
   void onNewIcon() {
     owner_->onItemNeedsPropertyFetch(key_, QStringLiteral("IconName"));
@@ -62,6 +70,7 @@ class ItemSignalWatcher : public QObject {
     owner_->onItemNeedsPropertyFetch(key_, QStringLiteral("AttentionIconName"));
     owner_->onItemNeedsPropertyFetch(key_, QStringLiteral("AttentionIconPixmap"));
   }
+  void onNewIconThemePath(const QString& path) { owner_->onItemDirectSignal(key_, QString(kIconThemePath), path); }
   void onNewStatus(const QString& status) {
     owner_->onItemDirectSignal(key_, QStringLiteral("Status"), QVariant(status));
   }
@@ -82,7 +91,6 @@ static constexpr auto kWatcherService = "org.kde.StatusNotifierWatcher";
 static constexpr auto kFreedesktopWatcherService = "org.freedesktop.StatusNotifierWatcher";
 static constexpr auto kWatcherPath = "/StatusNotifierWatcher";
 static constexpr auto kWatcherIface = "org.kde.StatusNotifierWatcher";
-static constexpr auto kSniIface = "org.kde.StatusNotifierItem";
 static constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
 
 class QtTrayRegistrationClient final : public TrayRegistrationClient {
@@ -201,10 +209,13 @@ QStringList unregisterTrayServiceItems(QStringList& registered_items, QSet<QStri
 }
 
 bool isOptionalTrayPropertyMissing(const QString& prop_name, const QString& error_name, const QString& error_message) {
+  if (prop_name == kIconThemePath && error_name == QDBusError::errorString(QDBusError::UnknownProperty)) {
+    return true;
+  }
   const bool optional_property = prop_name == QLatin1String("IconName") || prop_name == QLatin1String("IconPixmap") ||
                                  prop_name == QLatin1String("AttentionIconName") ||
                                  prop_name == QLatin1String("AttentionIconPixmap") ||
-                                 prop_name == QLatin1String("ToolTip");
+                                 prop_name == QLatin1String("ToolTip") || prop_name == kIconThemePath;
   if (!optional_property) {
     return false;
   }
@@ -412,16 +423,16 @@ void TrayWatcher::subscribeItemSignals(const QString& key, const QString& servic
   }
   auto* watcher = new ItemSignalWatcher(key, service, path, this, this);
 
-  static constexpr auto kSniIface_ = "org.kde.StatusNotifierItem";
   auto connectSignal = [&](const char* signal_name, const char* slot) {
-    if (!bus_.connect(service, path, kSniIface_, QLatin1String(signal_name), watcher, slot)) {
+    if (!bus_.connect(service, path, kSniIface, QLatin1String(signal_name), watcher, slot)) {
       qCWarning(lcTrayWatcher) << "failed to connect" << signal_name << "for" << key;
     }
   };
 
   connectSignal("NewIcon", SLOT(onNewIcon()));
   connectSignal("NewAttentionIcon", SLOT(onNewAttentionIcon()));
-  bus_.connect(service, path, kSniIface_, QStringLiteral("NewStatus"), watcher, SLOT(onNewStatus(QString)));
+  connectSignal("NewIconThemePath", SLOT(onNewIconThemePath(QString)));
+  bus_.connect(service, path, kSniIface, QStringLiteral("NewStatus"), watcher, SLOT(onNewStatus(QString)));
   connectSignal("NewTitle", SLOT(onNewTitle()));
   connectSignal("NewToolTip", SLOT(onNewToolTip()));
 
@@ -435,22 +446,31 @@ void TrayWatcher::fetchSingleProperty(const QString& key, const QString& service
   auto msg = QDBusMessage::createMethodCall(service, path, kPropsIface, QStringLiteral("Get"));
   msg << kSniIface << prop_name;
   auto* pending = new QDBusPendingCallWatcher(bus_.asyncCall(msg, 5000), this);
-  connect(pending, &QDBusPendingCallWatcher::finished, this, [this, key, prop_name](QDBusPendingCallWatcher* ptr) {
-    ptr->deleteLater();
-    if (!registered_item_keys_.contains(key)) {
-      return;
-    }
-    QDBusPendingReply<QDBusVariant> reply = *ptr;
-    if (reply.isError()) {
-      if (isOptionalTrayPropertyMissing(prop_name, reply.error().name(), reply.error().message())) {
-        qCInfo(lcTrayWatcher) << "optional" << prop_name << "missing for" << key;
-      } else {
-        qCWarning(lcTrayWatcher) << "Get" << prop_name << "failed for" << key << reply.error().message();
-      }
-      return;
-    }
-    updateItemProperties(key, {{prop_name, reply.value().variant()}});
-  });
+  const QPointer<ItemSignalWatcher> watcher(signal_watchers_.value(key));
+  const bool fetches_theme_path = prop_name == kIconThemePath;
+  const quint64 generation = fetches_theme_path ? ++watcher->icon_theme_path_generation : 0;
+  connect(pending, &QDBusPendingCallWatcher::finished, this,
+          [this, key, prop_name, watcher, fetches_theme_path, generation](QDBusPendingCallWatcher* ptr) {
+            ptr->deleteLater();
+            if (!registered_item_keys_.contains(key) ||
+                (fetches_theme_path && (!watcher || signal_watchers_.value(key) != watcher.data() ||
+                                        watcher->icon_theme_path_generation != generation))) {
+              return;
+            }
+            QDBusPendingReply<QDBusVariant> reply = *ptr;
+            if (reply.isError()) {
+              if (isOptionalTrayPropertyMissing(prop_name, reply.error().name(), reply.error().message())) {
+                qCInfo(lcTrayWatcher) << "optional" << prop_name << "missing for" << key;
+                if (prop_name == kIconThemePath) {
+                  updateItemProperties(key, {{prop_name, QString{}}});
+                }
+              } else {
+                qCWarning(lcTrayWatcher) << "Get" << prop_name << "failed for" << key << reply.error().message();
+              }
+              return;
+            }
+            updateItemProperties(key, {{prop_name, reply.value().variant()}});
+          });
 }
 
 // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
@@ -500,24 +520,35 @@ void TrayWatcher::onItemNeedsToolTipFetch(const QString& key) {
 }
 
 void TrayWatcher::fetchItemProperties(const QString& key, const QString& service, const QString& path) {
+  subscribeItemSignals(key, service, path);
+  const QPointer<ItemSignalWatcher> watcher(signal_watchers_.value(key));
+  const quint64 generation = ++watcher->icon_theme_path_generation;
   qCInfo(lcTrayWatcher) << "fetching SNI properties for" << key << "service" << service << "path" << path;
   auto msg = QDBusMessage::createMethodCall(service, path, kPropsIface, QStringLiteral("GetAll"));
   msg << kSniIface;
   QDBusPendingCall call = bus_.asyncCall(msg, 5000);
   auto* pending = new QDBusPendingCallWatcher(call, this);
-  connect(pending, &QDBusPendingCallWatcher::finished, this, [this, key](QDBusPendingCallWatcher* ptr) {
-    ptr->deleteLater();
-    if (!registered_item_keys_.contains(key)) {
-      return;
-    }
-    QDBusPendingReply<QVariantMap> reply = *ptr;
-    if (reply.isError()) {
-      qCWarning(lcTrayWatcher) << "GetAll failed for" << key << reply.error().message();
-      return;
-    }
-    qCInfo(lcTrayWatcher) << "GetAll returned properties for" << key << sortedKeys(reply.value());
-    updateItemProperties(key, reply.value());
-  });
+  connect(pending, &QDBusPendingCallWatcher::finished, this,
+          [this, key, watcher, generation](QDBusPendingCallWatcher* ptr) {
+            ptr->deleteLater();
+            if (!watcher || signal_watchers_.value(key) != watcher.data()) {
+              return;
+            }
+            QDBusPendingReply<QVariantMap> reply = *ptr;
+            if (reply.isError()) {
+              qCWarning(lcTrayWatcher) << "GetAll failed for" << key << reply.error().message();
+              return;
+            }
+            qCInfo(lcTrayWatcher) << "GetAll returned properties for" << key << sortedKeys(reply.value());
+            QVariantMap properties = reply.value();
+            const QString path_property(kIconThemePath);
+            if (watcher->icon_theme_path_generation != generation) {
+              properties.remove(path_property);
+            } else if (!properties.contains(path_property)) {
+              properties.insert(path_property, QString{});
+            }
+            updateItemProperties(key, properties);
+          });
 
   // Per-item PropertiesChanged subscription — routes updates back via key.
   if (property_watchers_.contains(key)) {
@@ -532,13 +563,19 @@ void TrayWatcher::fetchItemProperties(const QString& key, const QString& service
   }
   property_watchers_.insert(key, prop_watcher);
 
-  // Also subscribe to direct SNI signals (NewIcon, NewStatus, etc.).
-  subscribeItemSignals(key, service, path);
   // Fetch initial ToolTip as part of item registration.
   fetchToolTip(key, service, path);
 }
 
 void TrayWatcher::updateItemProperties(const QString& key, const QVariantMap& changed) {
+  auto* watcher = signal_watchers_.value(key);
+  if (watcher == nullptr) {
+    return;
+  }
+  if (changed.contains(QString(kIconThemePath))) {
+    // A direct update supersedes any outstanding fetch of the path.
+    ++watcher->icon_theme_path_generation;
+  }
   qCInfo(lcTrayWatcher) << "updating item properties for" << key << "changed keys" << sortedKeys(changed);
   const TrayItemAddress address = splitTrayItemKey(key);
   TrayItem item = mergeTrayItemProperties(model_->itemForKey(key), address.service, address.path, changed);
@@ -546,8 +583,15 @@ void TrayWatcher::updateItemProperties(const QString& key, const QVariantMap& ch
   qCInfo(lcTrayWatcher) << "updated properties for" << key;
 }
 
-void TrayWatcher::onItemPropertiesChanged(const QString& key, const QVariantMap& changed) {
-  updateItemProperties(key, changed);
+void TrayWatcher::onItemPropertiesChanged(const QString& key, const QVariantMap& changed,
+                                          const QStringList& invalidated) {
+  if (!changed.isEmpty()) {
+    updateItemProperties(key, changed);
+  }
+  const QString path_property(kIconThemePath);
+  if (invalidated.contains(path_property) && !changed.contains(path_property)) {
+    onItemNeedsPropertyFetch(key, path_property);
+  }
 }
 
 #include "TrayWatcher.moc"

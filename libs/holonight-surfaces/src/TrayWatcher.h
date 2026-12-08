@@ -94,7 +94,7 @@ class TrayWatcher : public QObject, protected QDBusContext {
 
  public:
   // Called by ItemPropWatcher to route PropertiesChanged back with the item key.
-  void onItemPropertiesChanged(const QString& key, const QVariantMap& changed);
+  void onItemPropertiesChanged(const QString& key, const QVariantMap& changed, const QStringList& invalidated);
   // Called by ItemSignalWatcher slots to route inline-value signals (e.g. NewStatus).
   void onItemDirectSignal(const QString& key, const QString& prop_name, const QVariant& value);
   // Called by ItemSignalWatcher slots that require a targeted Get round-trip.

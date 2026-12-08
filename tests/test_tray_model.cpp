@@ -1,3 +1,4 @@
+#include "TrayItemProperties.h"
 #include "TrayModel.h"
 
 #include <QDir>
@@ -5,6 +6,7 @@
 #include <QIcon>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QUrl>
 
 #include <gtest/gtest.h>
 
@@ -226,6 +228,10 @@ TEST(TrayModel, ValidTrayIconOverrideReplacesIconNameAndSuppressesPixmapUrl) {
 
   TrayItem item = makeItem(QStringLiteral(":1.168"), QStringLiteral("/StatusNotifierItem"));
   item.id = QStringLiteral("Slack_status_icon_1");
+  const QTemporaryDir directory;
+  ASSERT_TRUE(directory.isValid());
+  ASSERT_TRUE(imageWithColor(Qt::red).save(directory.filePath(item.icon_name + QStringLiteral(".png"))));
+  item.icon_theme_path = directory.path();
   model.addItem(item, QStringLiteral(":1.168:/StatusNotifierItem"));
 
   const QModelIndex idx = model.index(0, 0);
@@ -345,4 +351,88 @@ TEST(TrayModel, UrgencyTransitionTriggersDataChangedAndUpdatesSlotOrder) {
   ASSERT_EQ(visible.size(), 2);
   EXPECT_EQ(visible.at(0).key, QStringLiteral("svc:/a2"));  // promoted to front
   EXPECT_EQ(visible.at(1).key, QStringLiteral("svc:/a1"));
+}
+
+TEST(TrayModel, ResolvesAndRefreshesAppProvidedIconFiles) {
+  const QTemporaryDir directory;
+  ASSERT_TRUE(directory.isValid());
+  const QString name = QStringLiteral("keymapp #1");
+  const QString file = directory.filePath(name + QStringLiteral(".png"));
+  ASSERT_TRUE(imageWithColor(Qt::red).save(file));
+
+  const QString key = QStringLiteral("org.example.Keymapp/StatusNotifierItem");
+  const TrayItem item = mergeTrayItemProperties(
+      nullptr, QStringLiteral("org.example.Keymapp"), QStringLiteral("/StatusNotifierItem"),
+      {{QStringLiteral("IconName"), name}, {QStringLiteral("IconThemePath"), directory.path()}});
+  TrayModel model(nullptr);
+  model.addItem(item, key);
+  const auto iconUrl = [&] { return QUrl(model.index(0).data(TrayModel::IconNameRole).toString()); };
+  const QUrl initial = iconUrl();
+  ASSERT_EQ(initial.toLocalFile(), file);
+
+  ASSERT_TRUE(imageWithColor(Qt::green).save(file));
+  model.updateItem(key, mergeTrayItemProperties(model.itemForKey(key), item.service, item.object_path,
+                                                {{QStringLiteral("IconName"), name}}));
+  EXPECT_EQ(iconUrl().toLocalFile(), file);
+  EXPECT_NE(iconUrl(), initial);
+}
+
+TEST(TrayModel, ResolvesAttentionIconAndTracksPathChangesAndClearing) {
+  const QTemporaryDir first;
+  const QTemporaryDir second;
+  ASSERT_TRUE(first.isValid());
+  ASSERT_TRUE(second.isValid());
+  const QString name = QStringLiteral("attention.png");
+  const QString first_file = first.filePath(name);
+  const QString second_file = second.filePath(name);
+  ASSERT_TRUE(imageWithColor(Qt::red).save(first_file));
+  ASSERT_TRUE(imageWithColor(Qt::green).save(second_file));
+
+  TrayModel model;
+  const QString key = QStringLiteral("org.example.Tray/StatusNotifierItem");
+  TrayItem item = makeItem(QStringLiteral("org.example.Tray"), QStringLiteral("/StatusNotifierItem"));
+  item.attention_icon_name = name;
+  item.icon_theme_path = first.path();
+  model.addItem(item, key);
+  const auto attentionName = [&] { return model.index(0).data(TrayModel::AttentionIconNameRole).toString(); };
+  EXPECT_EQ(QUrl(attentionName()).toLocalFile(), first_file);
+
+  const auto setPath = [&](const QVariant& path) {
+    model.updateItem(key, mergeTrayItemProperties(model.itemForKey(key), item.service, item.object_path,
+                                                  {{QStringLiteral("IconThemePath"), path}}));
+  };
+  setPath(second.path());
+  EXPECT_EQ(QUrl(attentionName()).toLocalFile(), second_file);
+  const QString before_refresh = attentionName();
+  setPath(second.path());
+  EXPECT_EQ(QUrl(attentionName()).toLocalFile(), second_file);
+  EXPECT_NE(attentionName(), before_refresh);
+
+  setPath(QString{});
+  EXPECT_EQ(attentionName(), name);
+  EXPECT_FALSE(model.index(0).data(TrayModel::AttentionPixmapUrlRole).toString().isEmpty());
+}
+
+TEST(TrayModel, AppIconLookupPreservesExplicitSourcesAndMissingFileFallbacks) {
+  const QTemporaryDir directory;
+  ASSERT_TRUE(directory.isValid());
+  TrayItem item = makeItem(QStringLiteral("org.example.Tray"), QStringLiteral("/StatusNotifierItem"));
+  item.icon_theme_path = directory.path();
+  const QString key = QStringLiteral("org.example.Tray/StatusNotifierItem");
+  TrayModel model;
+  model.addItem(item, key);
+  const auto iconName = [&] { return model.index(0).data(TrayModel::IconNameRole).toString(); };
+  EXPECT_EQ(iconName(), item.icon_name);
+  EXPECT_FALSE(model.index(0).data(TrayModel::IconPixmapUrlRole).toString().isEmpty());
+
+  const QString explicit_url = QStringLiteral("file:///tmp/explicit.png");
+  item.icon_name = explicit_url;
+  model.updateItem(key, item);
+  EXPECT_EQ(iconName(), explicit_url);
+
+  const QString outside_name = QDir(directory.path()).dirName() + QStringLiteral("/regular-icon");
+  ASSERT_TRUE(imageWithColor(Qt::red).save(directory.filePath(QStringLiteral("regular-icon.png"))));
+  item.icon_name = QStringLiteral("../") + outside_name;
+  model.updateItem(key, item);
+  EXPECT_EQ(iconName(), item.icon_name);
 }

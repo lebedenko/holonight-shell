@@ -126,6 +126,11 @@ TEST(TrayWatcher, OptionalMissingIconNamePropertyDoesNotNeedWarning) {
                                             QStringLiteral("No such property \"AttentionIconName\"")));
 }
 
+TEST(TrayWatcher, RemovedIconThemePathIsAnOptionalMissingProperty) {
+  EXPECT_TRUE(isOptionalTrayPropertyMissing(QStringLiteral("IconThemePath"),
+                                            QDBusError::errorString(QDBusError::UnknownProperty), QString{}));
+}
+
 TEST(TrayWatcher, RequiredMissingPropertyStillNeedsWarning) {
   EXPECT_FALSE(isOptionalTrayPropertyMissing(QStringLiteral("Status"), QDBusError::errorString(QDBusError::InvalidArgs),
                                              QStringLiteral("No such property \"Status\"")));

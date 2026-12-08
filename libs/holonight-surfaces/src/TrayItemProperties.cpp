@@ -82,6 +82,14 @@ TrayItem mergeTrayItemProperties(  // NOLINT(readability-function-cognitive-comp
                                << "changed keys" << sortedKeys(changed);
   const bool was_unread = item.has_unread;
 
+  if (changed.contains(QStringLiteral("IconThemePath"))) {
+    item.icon_theme_path = changed.value(QStringLiteral("IconThemePath")).toString();
+  }
+  if (changed.contains(QStringLiteral("IconThemePath")) || changed.contains(QStringLiteral("IconName")) ||
+      changed.contains(QStringLiteral("AttentionIconName"))) {
+    ++item.icon_file_revision;
+  }
+
   if (changed.contains(QStringLiteral("IconName"))) {
     item.icon_name = changed.value(QStringLiteral("IconName")).toString();
     qCInfo(lcTrayItemProperties) << "IconName" << item.icon_name << "for" << service << path;

@@ -177,6 +177,21 @@ TestCase {
         compare(String(icon.resolvedExactSource), "")
     }
 
+    function test_versioned_local_icon_uses_plain_image_loader() {
+        const source = String(Qt.resolvedUrl("../../assets/logo.png"))
+        const item = createTemporaryObject(trayItemComponent, root, { "iconName": source + "?v=1" })
+        verify(item)
+        const icon = root.externalIcon(item)
+        const image = icon.children.find(child => child.fillMode !== undefined)
+        verify(image)
+        compare(icon.usesSemanticTint, false)
+        tryCompare(image, "status", Image.Ready)
+        compare(image.fillMode, Image.PreserveAspectFit)
+        item.iconName = source + "?v=2"
+        compare(String(image.source), source + "?v=2")
+        tryCompare(image, "status", Image.Ready)
+    }
+
     function test_pixmap_url_stays_on_plain_provider() {
         const item = createTemporaryObject(trayItemComponent, null, {
             "iconPixmapUrl": "image://tray/org.example.Tray:/StatusNotifierItem?v=1"

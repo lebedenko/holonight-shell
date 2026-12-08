@@ -20,7 +20,7 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Audio | Volume level + muted state via PipeWire/PulseAudio-compatible control (libpulse) |
 | Battery | Charge percent and charging state via UPower D-Bus. The bar icon pulses once when charging or discharging begins or when the low or critical warning changes, then holds its status glow. |
 | Keyboard layout | Live layout code (e.g. `EN`, `UA`) via Hyprland IPC |
-| System tray | StatusNotifierItem (SNI) protocol; violet attention badge pulses once when a visible item becomes urgent, then holds steady |
+| System tray | StatusNotifierItem (SNI) protocol with support for app-provided icon directories; violet attention badge pulses once when a visible item becomes urgent, then holds steady |
 | Weather | Open-Meteo or OpenWeatherMap current/details/hourly/daily forecasts and graphs. Saved/external settings update live. Manual city/coordinates or explicit IP geolocation; provider/location-specific offline cache |
 | Clock | Time (`HH:mm`) and date (`ddd d MMM`) with Rajdhani font; click opens the right sidebar |
 | Session | Canvas-drawn power button (top bar); session actions (lock, log out, sleep, reboot, shut down) are in the right sidebar |

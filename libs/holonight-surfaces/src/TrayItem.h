@@ -65,6 +65,8 @@ struct TrayItem {
   QImage attention_pixmap_cache;
   SniToolTip tooltip;
   bool has_unread{false};
+  QString icon_theme_path;
+  quint64 icon_file_revision{0};
 
   [[nodiscard]] bool isPassive() const { return status == QLatin1String("Passive"); }
   [[nodiscard]] bool needsAttention() const { return status == QLatin1String("NeedsAttention"); }

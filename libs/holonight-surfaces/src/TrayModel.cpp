@@ -8,8 +8,11 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QDir>
+#include <QFileInfo>
 #include <QIcon>
 #include <QLoggingCategory>
+#include <QUrl>
 
 using namespace HoloNight::ShellConfig;
 
@@ -43,6 +46,34 @@ const TrayIconOverrideConfig* matchingOverride(const TrayIconOverridesConfig& ov
 }
 
 bool themeIconExists(const QString& icon_name) { return !icon_name.isEmpty() && QIcon::hasThemeIcon(icon_name); }
+
+QString appIconSource(const TrayItem& item, const QString& name) {
+  if (!item.icon_theme_path.startsWith(u'/') || name.isEmpty() || name == QLatin1String(".") ||
+      name == QLatin1String("..") || QDir::isAbsolutePath(name) || name.contains(u'/') || name.contains(u'\\')) {
+    return name;
+  }
+
+  static const QStringList extensions{QStringLiteral(".png"), QStringLiteral(".svg"), QStringLiteral(".xpm")};
+  QStringList candidates;
+  for (const QString& extension : extensions) {
+    if (name.endsWith(extension, Qt::CaseInsensitive)) {
+      candidates = {name};
+      break;
+    }
+    candidates.append(name + extension);
+  }
+
+  const QDir directory(item.icon_theme_path);
+  for (const QString& candidate : candidates) {
+    const QFileInfo file(directory, candidate);
+    if (file.isFile() && file.isReadable()) {
+      QUrl url = QUrl::fromLocalFile(file.absoluteFilePath());
+      url.setQuery(QStringLiteral("v=%1").arg(item.icon_file_revision));
+      return url.toString(QUrl::FullyEncoded);
+    }
+  }
+  return name;
+}
 
 }  // namespace
 
@@ -145,8 +176,9 @@ void TrayModel::updateTrayIconOverrides(const TrayIconOverridesConfig& overrides
 
 QString TrayModel::resolvedIconName(const TrayItem& item, bool attention) const {
   const TrayIconOverrideConfig* override = matchingOverride(tray_icon_overrides_, item);
+  const QString& name = attention ? item.attention_icon_name : item.icon_name;
   if (override == nullptr) {
-    return attention ? item.attention_icon_name : item.icon_name;
+    return appIconSource(item, name);
   }
 
   if (attention && themeIconExists(override->attention_icon)) {
@@ -158,7 +190,7 @@ QString TrayModel::resolvedIconName(const TrayItem& item, bool attention) const 
 
   qCWarning(lcTrayModel) << "tray icon override" << override->name << "for" << item.service << item.object_path
                          << "matched but icon does not resolve:" << override->icon;
-  return attention ? item.attention_icon_name : item.icon_name;
+  return appIconSource(item, name);
 }
 
 bool TrayModel::hasValidIconOverride(const TrayItem& item, bool attention) const {
