@@ -137,9 +137,11 @@ TestCase {
         compare(tabBar.width, 224)
         compare(tabBar.currentTab, 2)
         compare(tabBar.active, true)
-        compare(tabBar.tabMeta.length, 6)
-        compare(tabBar.tabMeta[0].iconName, "overview")
-        compare(tabBar.tabMeta[2].iconName, "notifications")
+        verify(tabBar.tabs.length >= 6)
+        compare(tabBar.tabs[0].id, "overview")
+        compare(tabBar.tabs[2].id, "notifications")
+        compare(tabBar.tabs[0].iconName, "overview")
+        compare(tabBar.tabs[2].iconName, "notifications")
 
         const appTitle = findChild(tabBar, "shellAppTitle")
         verify(appTitle !== null)
@@ -158,6 +160,17 @@ TestCase {
         verify(content)
         compare(content.preferredHeightForContent(793), 793 + content.verticalInset)
         compare(content.preferredHeightForContent(0), 0)
+    }
+
+    function test_sidebar_navigates_by_registered_id() {
+        const sidebar = createTemporaryObject(rightSidebarComponent, this)
+        verify(sidebar)
+        sidebar.selectTab("notifications")
+        compare(sidebar.currentTab, 2)
+        sidebar.selectTab("quick-settings")
+        compare(sidebar.currentTab, 4)
+        sidebar.selectTab("unknown-tab")
+        compare(sidebar.currentTab, 4)
     }
 
     function test_sidebar_calendar_uses_fake_calendar_service() {

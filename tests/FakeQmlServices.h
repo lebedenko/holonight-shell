@@ -1003,6 +1003,7 @@ class FakeSidebarManager : public QObject {
 
   Q_INVOKABLE void toggle(const QString& monitor_name) { last_toggled_monitor_ = monitor_name; }
   Q_INVOKABLE void close(const QString& /*monitor_name*/ = {}) {}
+  Q_INVOKABLE void onCurrentTabChanged(const QString& /*monitor_name*/, int /*tab_index*/) {}
   Q_INVOKABLE void onContentHeightChanged(const QString& /*monitor_name*/, int /*height*/) {}
   Q_INVOKABLE void onClosingAnimationFinished(const QString& /*monitor_name*/) {}
 
@@ -1352,7 +1353,14 @@ inline QStringList qmlFilesFromModuleEntries(const QStringList& entries) {
 
 struct XdgTempIsolation {
   QTemporaryDir dir;
-  XdgTempIsolation() { qputenv("XDG_CONFIG_HOME", dir.path().toUtf8()); }
+  XdgTempIsolation() {
+    const QString manifest = qEnvironmentVariable("HOLONIGHT_TEST_SIDEBAR_MANIFEST");
+    if (!manifest.isEmpty() && (!QDir(dir.path()).mkpath("holonight") ||
+                                !QFile::copy(manifest, dir.filePath("holonight/sidebar-extensions.json")))) {
+      qFatal("Cannot install the sidebar extension test manifest");
+    }
+    qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+  }
   ~XdgTempIsolation() { qunsetenv("XDG_CONFIG_HOME"); }
 
   XdgTempIsolation(const XdgTempIsolation&) = delete;

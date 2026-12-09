@@ -25,6 +25,12 @@ Item {
     readonly property int panelWidth: tabBar.width + contentArea.width
     readonly property int boundedPanelHeight: Math.max(0, Math.min(root.panelHeight, root.height - root.topMargin - root.bottomMargin))
 
+    function selectTab(tabId) {
+        const index = ShellRuntime.sidebarTabIndex(tabId)
+        if (index >= 0)
+            root.currentTab = index
+    }
+
     focus: true
     Keys.onEscapePressed: SidebarManager.close(root.barMonitorName)
 
@@ -156,9 +162,7 @@ Item {
             anchors.bottom: parent.bottom
             currentTab: root.currentTab
             active: root.active
-            onTabSelected: (idx) => {
-                root.currentTab = idx
-            }
+            onTabSelected: tabId => root.selectTab(tabId)
         }
 
         SidebarContent {
@@ -180,7 +184,7 @@ Item {
                 SidebarManager.onContentHeightChanged(root.barMonitorName, contentArea.preferredHeight)
             }
         }
-        function onSwitchTab(index) { root.currentTab = index }
+        function onSwitchTab(tabId) { root.selectTab(tabId) }
     }
 
     // Phase 1 grow-down → phase 2 slide-in → phase 3 fade-in.

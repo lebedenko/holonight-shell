@@ -19,23 +19,16 @@ Item {
     // qmllint enable missing-property
 
     // Tab switch requested by a child component (e.g. "View all" in overview notifications).
-    signal switchTab(int index)
+    signal switchTab(string tabId)
 
-    readonly property var tabDefinitions: [
-        { source: "qrc:/HolonightShell/RightSidebar/Tabs/Overview/SidebarOverview.qml", width: 360 },
-        { source: "qrc:/HolonightShell/RightSidebar/Tabs/Calendar/SidebarCalendar.qml", width: 400 },
-        { source: "qrc:/HolonightShell/RightSidebar/Tabs/Notifications/SidebarNotifications.qml", width: 380 },
-        { source: "qrc:/HolonightShell/RightSidebar/Tabs/System/SidebarSystem.qml", width: 340 },
-        { source: "qrc:/HolonightShell/RightSidebar/Tabs/QuickSettings/SidebarQuickSettings.qml", width: 320 },
-        { source: "qrc:/HolonightShell/RightSidebar/Tabs/Media/SidebarMedia.qml", width: 300 }
-    ]
+    readonly property var tabs: ShellRuntime.sidebarTabs
 
     function preferredWidthForTab(idx) {
-        return root.tabDefinitions[idx]?.width ?? root.tabDefinitions[0].width
+        return root.tabs[idx]?.width ?? root.tabs[0].width
     }
 
     function tabSource(idx) {
-        return root.tabDefinitions[idx]?.source ?? root.tabDefinitions[0].source
+        return root.tabs[idx]?.source ?? root.tabs[0].source
     }
 
     function preferredHeightForContent(contentHeight) {
@@ -45,7 +38,7 @@ Item {
     Connections {
         target: loader.item
         ignoreUnknownSignals: true
-        function onSwitchTab(index) { root.switchTab(index) }
+        function onSwitchTab(tabId) { root.switchTab(tabId) }
     }
 
     Controls.ScrollView {

@@ -13,7 +13,7 @@ Item {
     readonly property int totalNotificationCount: notificationsSection.totalNotificationCount
     readonly property int notificationOverflowCount: notificationsSection.notificationOverflowCount
 
-    signal switchTab(int index)
+    signal switchTab(string tabId)
 
     function buildDayModel(year, month, weekStart) {
         return calendarSection.buildDayModel(year, month, weekStart)
@@ -61,8 +61,8 @@ Item {
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
                 Layout.bottomMargin: 4
-                onSwitchTab: function(index) {
-                    root.switchTab(index)
+                onSwitchTab: function(tabId) {
+                    root.switchTab(tabId)
                 }
             }
 
@@ -81,8 +81,8 @@ Item {
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
                 Layout.bottomMargin: 12
-                onSwitchTab: function(index) {
-                    root.switchTab(index)
+                onSwitchTab: function(tabId) {
+                    root.switchTab(tabId)
                 }
             }
         }

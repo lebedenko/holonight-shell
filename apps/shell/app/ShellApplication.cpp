@@ -689,7 +689,7 @@ void ShellApplication::updateBrightnessOsdSuppression() {
   if (sidebar_manager_ == nullptr) {
     return;
   }
-  // Index into SidebarContent.qml's `tabDefinitions`. Reordering those entries silently changes what
+  // Index into ShellRuntime::loadSidebarTabs(). Reordering those entries silently changes what
   // suppresses the brightness OSD -- there is no compile-time link between the two.
   static constexpr int kQuickSettingsTabIndex = 4;
   // Suppression is one flag per channel, but sidebar state is per monitor, so any monitor showing

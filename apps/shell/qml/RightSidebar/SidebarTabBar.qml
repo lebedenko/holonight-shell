@@ -14,7 +14,7 @@ Item {
     property int currentTab: 0
     property bool active: false
 
-    signal tabSelected(int index)
+    signal tabSelected(string tabId)
 
     width: 224
 
@@ -22,14 +22,7 @@ Item {
     readonly property int titlePadding: 16
     readonly property int tabProfileGap: 12
 
-    readonly property var tabMeta: [
-        { iconName: "overview",       label: "Overview" },
-        { iconName: "calendar",       label: "Calendar" },
-        { iconName: "notifications",  label: "Notifications" },
-        { iconName: "system",         label: "System" },
-        { iconName: "applications",   label: "Applications" },
-        { iconName: "settings",       label: "Settings" }
-    ]
+    readonly property var tabs: ShellRuntime.sidebarTabs
 
     // Brand Header at the top
     Item {
@@ -52,8 +45,8 @@ Item {
     }
 
     // Tab buttons column
-    Column {
-        id: tabColumn
+    Flickable {
+        id: tabList
 
         anchors.top: brandHeader.bottom
         anchors.topMargin: 12
@@ -63,23 +56,33 @@ Item {
         anchors.leftMargin: root.panelPadding
         anchors.right: parent.right
         anchors.rightMargin: root.panelPadding
-        spacing: 4
+        clip: true
+        contentWidth: width
+        contentHeight: tabColumn.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
 
-        Repeater {
-            model: root.tabMeta
+        Column {
+            id: tabColumn
+            width: tabList.width
+            spacing: 4
 
-            SidebarTabButton {
-                required property var modelData
-                required property int index
+            Repeater {
+                model: root.tabs
 
-                tabIndex: index
-                iconName: modelData.iconName
-                label: modelData.label
-                isActive: root.currentTab === index
-                badgeCount: modelData.iconName === "notifications" ? NotificationService.unreadCount : 0
-                width: parent.width
+                SidebarTabButton {
+                    required property var modelData
+                    required property int index
 
-                onClicked: root.tabSelected(index)
+                    tabIndex: index
+                    iconName: modelData.iconName
+                    label: modelData.label
+                    isActive: root.currentTab === index
+                    badgeCount: modelData.id === "notifications" ? NotificationService.unreadCount : 0
+                    width: tabColumn.width
+
+                    onClicked: root.tabSelected(modelData.id)
+                }
             }
         }
     }

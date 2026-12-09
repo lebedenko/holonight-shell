@@ -11,7 +11,7 @@ import HolonightShell
 ColumnLayout {
     id: root
 
-    signal switchTab(int index)
+    signal switchTab(string tabId)
 
     Layout.fillWidth: true
     spacing: 0
@@ -247,7 +247,7 @@ ColumnLayout {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.switchTab(2)
+                        onClicked: root.switchTab("notifications")
                     }
                 }
             }

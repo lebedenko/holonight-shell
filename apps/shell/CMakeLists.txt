@@ -11,6 +11,7 @@ add_library(holonight_app STATIC
     app/ControlServer.h
     app/ControlServer.cpp
     app/ShellRuntime.h
+    app/ShellRuntime.cpp
     app/ShellApplication.h
     app/ShellApplication.cpp
     app/SettingsNavigationService.h
