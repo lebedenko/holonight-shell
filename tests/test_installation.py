@@ -190,7 +190,7 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/InstallIntegration.cmake")
             "dbus-update-activation-environment": ":",
             "holonight-appearance-adapter": "printf 'TestCursor\\n'",
             "holonight-shell": "exit 77",  # An older PATH entry must not win.
-            "Hyprland": 'printf "%s\\n" "${SUDO_ASKPASS}" "${SSH_ASKPASS}" "${XDG_CONFIG_DIRS}" "${XDG_DATA_DIRS}" "${QML_IMPORT_PATH}" "${QT_PLUGIN_PATH}"',
+            "Hyprland": 'printf "%s\\n" "${SUDO_ASKPASS}" "${SSH_ASKPASS}" "${XDG_CONFIG_DIRS}" "${XDG_DATA_DIRS}" "${QML_IMPORT_PATH}" "${QT_PLUGIN_PATH}" "quick=${QT_QUICK_CONTROLS_STYLE-unset}"',
         }
         for name, body in commands.items():
             command = fake_bin / name
@@ -207,6 +207,10 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/InstallIntegration.cmake")
         self.assertIn(f"{datadir}:/usr/local/share:/usr/share", output)
         self.assertIn(f"{prefix}/lib/qt6/qml", output)
         self.assertIn(f"{prefix}/lib/qt6/plugins", output)
+        self.assertIn("quick=unset", output.splitlines())
+        override = {**environment, "QT_QUICK_CONTROLS_STYLE": "Fusion"}
+        output = self.run_command(str(self.staged(bindir / "holonight-session")), "hyprland", env=override)
+        self.assertIn("quick=Fusion", output.splitlines())
 
     @unittest.skipUnless(shutil.which("task"), "Task is not installed")
     def test_install_tasks_use_separate_production_builds_and_matching_prefixes(self):

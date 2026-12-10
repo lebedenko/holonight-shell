@@ -32,6 +32,8 @@ fi'
 make_fake systemctl '
 if [[ "$*" == "--user show-environment" ]]; then
   printf "%s\n" "${FAKE_SYSTEMD_ENV-}"
+elif [[ "$*" == "--user show --property=Id --value dbus.service" ]]; then
+  printf "%s\n" "${FAKE_DBUS_SERVICE:-dbus.service}"
 else
   printf "systemctl %s\n" "$*" >>"${TEST_LOG}"
 fi'
@@ -106,8 +108,19 @@ done
 
 : >"${log_file}"
 run_session sway direct XDG_CONFIG_HOME="${test_root}/xdg"
+assert_match "qt=holonight quick= style="
+assert_line "dbus --systemd HYPRLAND_INSTANCE_SIGNATURE= HYPRLAND_CMD= LABWC_PID= QT_QUICK_CONTROLS_STYLE="
+assert_line "systemctl --user unset-environment HYPRLAND_INSTANCE_SIGNATURE HYPRLAND_CMD LABWC_PID QT_QUICK_CONTROLS_STYLE"
 assert_line "adapter query --appearance ${test_root}/xdg/holonight/appearance.toml --field cursor-theme"
 assert_line "adapter apply --appearance ${test_root}/xdg/holonight/appearance.toml --json"
+
+: >"${log_file}"
+run_session sway direct FAKE_DBUS_SERVICE=dbus-broker.service
+assert_line "systemctl --user unset-environment HYPRLAND_INSTANCE_SIGNATURE HYPRLAND_CMD LABWC_PID QT_QUICK_CONTROLS_STYLE"
+if grep -Eq '^dbus .*QT_QUICK_CONTROLS_STYLE=' "${log_file}"; then
+  printf 'The broker must inherit the unset systemd selector\n' >&2
+  exit 1
+fi
 
 for mode in fail empty multiline control oversized; do
   : >"${log_file}"

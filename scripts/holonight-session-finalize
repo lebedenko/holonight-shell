@@ -19,6 +19,13 @@ flock 9
 [[ ! -f "$HOLONIGHT_SESSION_RUN_DIR/finalized" ]] || exit 0
 # UWSM owns timeout and cleanup. No second supervisor or persistent readiness file.
 export HOLONIGHT_SESSION_READY=1
+# A standalone dbus-daemon can retain an old value even when systemd has none.
+# Its activation API can only replace that value with an empty string.
+if [[ ! -v QT_QUICK_CONTROLS_STYLE ]] && command -v dbus-update-activation-environment >/dev/null &&
+  [[ "$(systemctl --user show --property=Id --value dbus.service 2>/dev/null)" != dbus-broker.service ]]; then
+  dbus-update-activation-environment QT_QUICK_CONTROLS_STYLE= ||
+    printf 'holonight-session-finalize: failed to clear the D-Bus Quick Controls selector\n' >&2
+fi
 uwsm finalize WAYLAND_DISPLAY "$marker" HOLONIGHT_SESSION_READY
 systemctl --user start --no-block holonight-shell.service "holonight-polkit-agent@${XDG_SESSION_ID}.service"
 : >"$HOLONIGHT_SESSION_RUN_DIR/finalized"

@@ -33,9 +33,17 @@ class Sessions(unittest.TestCase):
                         XDG_RUNTIME_DIR=str(self.root), XDG_CONFIG_HOME=str(self.root / 'config'),
                         TEST_LOG=str(self.log), XDG_SESSION_ID='7', HOLONIGHT_SESSION_RUN_DIR=str(self.root))
         for name in ('Hyprland', 'sway', 'labwc', 'start-hyprland', 'holonight-shell',
-                     'systemctl', 'uwsm'):
+                     'uwsm'):
             self.fake(name, 'printf "%s\\n" "$0 $*" >> "$TEST_LOG"')
+        self.fake('systemctl', """
+            if [ "$*" = '--user show --property=Id --value dbus.service' ]; then
+                echo dbus.service
+            else
+                printf "%s\\n" "$0 $*" >> "$TEST_LOG"
+            fi""")
         self.fake('holonight-appearance-adapter', 'echo TestCursor')
+        self.fake('dbus-update-activation-environment',
+                  'printf "%s\\n" "$*" >> "$TEST_LOG.dbus"')
 
     def fake(self, name, body):
         path = self.bin / name
@@ -110,6 +118,28 @@ class Sessions(unittest.TestCase):
                 else:
                     self.assertEqual(result.returncode, 1)
                     self.assertEqual(self.log.read_text(), '')
+
+    def test_finalization_clears_dbus_only_stale_selector_without_overwriting_an_override(self):
+        environment = {'WAYLAND_DISPLAY': 'wayland-test', 'SWAYSOCK': '/run/sway.sock'}
+        result = self.run_script('holonight-session-finalize', 'sway', **environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        dbus_log = self.log.with_suffix('.dbus')
+        self.assertEqual(dbus_log.read_text(), 'QT_QUICK_CONTROLS_STYLE=\n')
+
+        (self.root / 'finalized').unlink()
+        result = self.run_script('holonight-session-finalize', 'sway',
+                                 **environment, QT_QUICK_CONTROLS_STYLE='Fusion')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(dbus_log.read_text(), 'QT_QUICK_CONTROLS_STYLE=\n')
+
+    def test_finalization_leaves_broker_activation_environment_to_uwsm(self):
+        self.fake('systemctl', """if [ "$*" = '--user show --property=Id --value dbus.service' ]; then
+            echo dbus-broker.service
+        fi""")
+        result = self.run_script('holonight-session-finalize', 'sway',
+                                 WAYLAND_DISPLAY='wayland-test', SWAYSOCK='/run/sway.sock')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.log.with_suffix('.dbus').exists())
 
     def test_services_wait_for_successful_finalization(self):
         self.fake('uwsm', 'printf "waiting\\n"; read -r result; exit "$result"')
@@ -363,7 +393,6 @@ hl.monitor({ output = "DP-3", mode = "preferred", position = "auto", scale = 1.5
         (data / 'uwsm/env-holonight').write_text(hook)
         config = Path(self.env['XDG_CONFIG_HOME']) / 'uwsm'
         config.mkdir(parents=True)
-        (config / 'env').write_text('export QT_QUICK_CONTROLS_STYLE=UserStyle\n')
         self.fake('xdg-user-dirs-update', ':')
         for comp, title, native in [('hyprland', 'Hyprland', 'Hyprland'), ('sway', 'Sway', 'sway'), ('labwc', 'Labwc', 'labwc')]:
             identity = f'HoloNight-{title}:HoloNight:{native}'
@@ -373,13 +402,28 @@ hl.monitor({ output = "DP-3", mode = "preferred", position = "auto", scale = 1.5
                          '__WM_FIRST_DESKTOP_NAME__': f'HoloNight-{title}',
                          '__WM_BIN_ID__': 'start_hyprland' if comp == 'hyprland' else comp,
                          '__WM_DESKTOP_NAMES_EXCLUSIVE__': 'true', '__WM_ID_UNIT_STRING__': comp, '__WM_ID__': comp}
-            auxiliary.write_text('\n'.join(k + '=' + shlex.quote(v) for k, v in variables.items()))
-            result = subprocess.run(['/bin/sh', '/usr/lib/uwsm/prepare-env.sh', str(auxiliary),
-                                     f'/usr/share/uwsm/plugins/{comp}.sh'], env={**self.env, 'XDG_DATA_DIRS': str(data)}, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            env = dict(item.split(b'=', 1) for item in result.stdout.split(b'ENV_START', 1)[1].split(b'\0') if b'=' in item)
-            self.assertEqual(env[b'XDG_CURRENT_DESKTOP'].decode(), identity)
-            self.assertEqual(env[b'QT_QUICK_CONTROLS_STYLE'], b'UserStyle')
+            for inherited, user_override, expected in (
+                (None, None, None), ('Holonight', None, None),
+                ('Holonight', 'UserStyle', b'UserStyle'), ('Material', None, b'Material'),
+            ):
+                with self.subTest(compositor=comp, inherited=inherited, override=user_override):
+                    environment = {**self.env, 'XDG_DATA_DIRS': str(data)}
+                    if inherited is not None:
+                        environment['QT_QUICK_CONTROLS_STYLE'] = inherited
+                    if inherited != 'Material':
+                        environment['HOLONIGHT_CLEAR_STALE_QUICK_STYLE'] = '1'
+                    (config / 'env').write_text(
+                        f'export QT_QUICK_CONTROLS_STYLE={user_override}\n' if user_override else '')
+                    auxiliary.write_text('\n'.join(k + '=' + shlex.quote(v) for k, v in variables.items()))
+                    result = subprocess.run(['/bin/sh', '/usr/lib/uwsm/prepare-env.sh', str(auxiliary),
+                                             f'/usr/share/uwsm/plugins/{comp}.sh'],
+                                            env=environment, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    env = dict(item.split(b'=', 1) for item in
+                               result.stdout.split(b'ENV_START', 1)[1].split(b'\0') if b'=' in item)
+                    self.assertEqual(env[b'XDG_CURRENT_DESKTOP'].decode(), identity)
+                    self.assertEqual(env.get(b'QT_QUICK_CONTROLS_STYLE'), expected)
+                    self.assertNotIn(b'HOLONIGHT_CLEAR_STALE_QUICK_STYLE', env)
             self.assertIn(b'HOLONIGHT_SESSION_READY', env[b'UWSM_WAIT_VARNAMES'])
             self.assertNotIn(b'HOLONIGHT_SESSION_READY', env)
             if comp == 'hyprland':

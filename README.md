@@ -279,6 +279,11 @@ is not sourced. Put environment overrides in `~/.config/uwsm/env` or
 files run after installed defaults. UWSM propagates and cleans up activation
 environments; the shell service inherits its manager's PATH.
 
+The session sets `QT_QPA_PLATFORMTHEME=holonight` by default. The Qt platform
+theme supplies automatic Quick Controls styling to compatible apps. Leave
+`QT_QUICK_CONTROLS_STYLE` unset for automatic selection or set it in a UWSM
+environment file for an explicit override.
+
 Managed compositor defaults live in `share/holonight/session`. Each login composes
 a private configuration under `$XDG_RUNTIME_DIR/holonight/`. Optional overrides:
 

@@ -187,10 +187,10 @@ if [[ "${QT_QPA_PLATFORMTHEME:-}" == "holonight" ]]; then
 else
   status WARN "QT_QPA_PLATFORMTHEME=${QT_QPA_PLATFORMTHEME:-missing}; expected holonight or an explicit user override"
 fi
-if [[ "${QT_QUICK_CONTROLS_STYLE:-}" == "Holonight" ]]; then
-  status OK "QT_QUICK_CONTROLS_STYLE=Holonight"
+if [[ -n "${QT_QUICK_CONTROLS_STYLE:-}" ]]; then
+  status INFO "QT_QUICK_CONTROLS_STYLE=${QT_QUICK_CONTROLS_STYLE} (explicit override)"
 else
-  status WARN "QT_QUICK_CONTROLS_STYLE=${QT_QUICK_CONTROLS_STYLE:-missing}; expected Holonight or an explicit user override"
+  status OK "QT_QUICK_CONTROLS_STYLE unset (automatic style selection)"
 fi
 if [[ -n "${QT_STYLE_OVERRIDE:-}" ]]; then
   status WARN "QT_STYLE_OVERRIDE=${QT_STYLE_OVERRIDE} is unsupported as a global HoloNight session setting"

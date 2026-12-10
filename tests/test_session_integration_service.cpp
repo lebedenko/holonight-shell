@@ -90,7 +90,6 @@ QProcessEnvironment baseEnvironment(const QString& root) {
   env.insert(QStringLiteral("XDG_CACHE_HOME"), root + QStringLiteral("/cache"));
   env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), QStringLiteral("unix:path=/tmp/bus"));
   env.insert(QStringLiteral("QT_QPA_PLATFORMTHEME"), QStringLiteral("holonight"));
-  env.insert(QStringLiteral("QT_QUICK_CONTROLS_STYLE"), QStringLiteral("Holonight"));
   return env;
 }
 
@@ -316,7 +315,7 @@ TEST(SessionIntegrationServiceTest, ReportsQtActivationDefaultsAndUnsupportedSty
             QStringLiteral("warning"));
 }
 
-TEST(SessionIntegrationServiceTest, ReportsMissingAndMismatchedQtActivation) {
+TEST(SessionIntegrationServiceTest, ReportsMissingPlatformThemeAndExplicitQuickStyle) {
   QTemporaryDir temp;
   ASSERT_TRUE(temp.isValid());
   QProcessEnvironment env = baseEnvironment(temp.path());
@@ -334,7 +333,7 @@ TEST(SessionIntegrationServiceTest, ReportsMissingAndMismatchedQtActivation) {
       findDiagnostic(service.diagnostics(), QStringLiteral("qt-activation-qt-quick-controls-style"));
   EXPECT_EQ(platform.value(QStringLiteral("status")).toString(), QStringLiteral("warning"));
   EXPECT_EQ(platform.value(QStringLiteral("observed")).toString(), QStringLiteral("missing"));
-  EXPECT_EQ(controls.value(QStringLiteral("status")).toString(), QStringLiteral("warning"));
+  EXPECT_EQ(controls.value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
   EXPECT_EQ(controls.value(QStringLiteral("observed")).toString(), QStringLiteral("Material"));
 }
 
@@ -358,7 +357,7 @@ TEST(SessionIntegrationServiceTest, ReportsQtActivationMissingFromSystemdEnviron
   EXPECT_EQ(findDiagnostic(service.diagnostics(), QStringLiteral("systemd-env-qt-quick-controls-style"))
                 .value(QStringLiteral("observed"))
                 .toString(),
-            QStringLiteral("missing"));
+            QStringLiteral("unset"));
 }
 
 TEST(SessionIntegrationServiceTest, ReportsMissingSystemdDesktopEnvironmentAsWarning) {

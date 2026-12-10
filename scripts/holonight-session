@@ -93,6 +93,9 @@ case "$mode" in
       export HOLONIGHT_SESSION_RUN_DIR="${config%/*}"
     fi
     export UWSM_WAIT_VARNAMES="${UWSM_WAIT_VARNAMES:+$UWSM_WAIT_VARNAMES }HOLONIGHT_SESSION_READY"
+    if [[ ! -v QT_QUICK_CONTROLS_STYLE ]]; then
+      export HOLONIGHT_CLEAR_STALE_QUICK_STYLE=1
+    fi
     unset HOLONIGHT_SESSION_READY
     reconcile_appearance
     case "$compositor" in
@@ -113,18 +116,27 @@ case ":${XDG_CONFIG_DIRS:-/etc/xdg}:" in
   *:"$portal_config_dir":*) ;; *) export XDG_CONFIG_DIRS="$portal_config_dir:${XDG_CONFIG_DIRS:-/etc/xdg}" ;;
 esac
 vars=(WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE XDG_MENU_PREFIX
-  XDG_DATA_DIRS XDG_CONFIG_DIRS QML_IMPORT_PATH QT_PLUGIN_PATH QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME QT_QUICK_CONTROLS_STYLE XCURSOR_THEME
+  XDG_DATA_DIRS XDG_CONFIG_DIRS QML_IMPORT_PATH QT_PLUGIN_PATH QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XCURSOR_THEME
   XDG_CONFIG_HOME HOLONIGHT_APPEARANCE_FILE SUDO_ASKPASS SSH_ASKPASS PATH)
+if [[ -v QT_QUICK_CONTROLS_STYLE ]]; then
+  vars+=(QT_QUICK_CONTROLS_STYLE)
+fi
 if have_command dbus-update-activation-environment; then
   dbus_update_args=()
   for stale_var in "${stale_vars[@]}"; do
     dbus_update_args+=("${stale_var}=")
   done
+  # The broker forwards activation updates to systemd, where the selector can be removed directly.
+  if [[ ! -v QT_QUICK_CONTROLS_STYLE &&
+    "$(systemctl --user show --property=Id --value dbus.service 2>/dev/null)" != dbus-broker.service ]]; then
+    dbus_update_args+=(QT_QUICK_CONTROLS_STYLE=)
+  fi
   dbus-update-activation-environment --systemd "${dbus_update_args[@]}" || \
-    warn "failed to clear stale compositor variables from D-Bus activation"
+    warn "failed to clear stale session variables from D-Bus activation"
   dbus-update-activation-environment --systemd "${vars[@]}" || warn "failed to import D-Bus environment"
 fi
 if have_command systemctl; then
+  [[ -v QT_QUICK_CONTROLS_STYLE ]] || stale_vars+=(QT_QUICK_CONTROLS_STYLE)
   systemctl --user unset-environment "${stale_vars[@]}" || warn "failed to clear stale systemd environment"
   systemctl --user import-environment "${vars[@]}" || warn "failed to import systemd environment"
 fi

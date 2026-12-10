@@ -58,7 +58,6 @@ case "$installation_libdir" in @*) ;; *)
   export QML_IMPORT_PATH QT_PLUGIN_PATH ;;
 esac
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-holonight}"
-export QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-Holonight}"
 case "${HOLONIGHT_ASKPASS_BINDIR:-$installation_bindir}" in
   /*) ;; *) warn "askpass installation directory must be absolute"; return 1 ;;
 esac

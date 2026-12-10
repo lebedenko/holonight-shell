@@ -1,5 +1,11 @@
 # Installed defaults precede administrator and user UWSM environment files.
 . "@CMAKE_INSTALL_FULL_DATADIR@/holonight/session/holonight-session-defaults"
+# UWSM merges the user manager environment with the login environment.
+# Discard an inherited stale selector before administrator and user overrides load.
+if [ "${HOLONIGHT_CLEAR_STALE_QUICK_STYLE-}" = 1 ]; then
+  unset QT_QUICK_CONTROLS_STYLE HOLONIGHT_CLEAR_STALE_QUICK_STYLE
+fi
+export UWSM_ALWAYS_EXPORT_VARNAMES="${UWSM_ALWAYS_EXPORT_VARNAMES:+$UWSM_ALWAYS_EXPORT_VARNAMES }QT_QUICK_CONTROLS_STYLE"
 case " ${UWSM_WAIT_VARNAMES-} " in
   *' HOLONIGHT_SESSION_READY '*) ;;
   *) export UWSM_WAIT_VARNAMES="${UWSM_WAIT_VARNAMES:+$UWSM_WAIT_VARNAMES }HOLONIGHT_SESSION_READY" ;;

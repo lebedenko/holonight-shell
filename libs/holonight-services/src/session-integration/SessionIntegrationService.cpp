@@ -286,21 +286,21 @@ QVariantList SessionIntegrationService::addProcessEnvironmentDiagnostics() const
                     expected_cursor.isEmpty() ? QStringLiteral("canonical cursor unavailable") : expected_cursor,
                     cursor_matches ? QStringLiteral("The active session cursor matches canonical appearance.")
                                    : QStringLiteral("The canonical cursor will apply after a session restart.")));
-  const std::array qt_activation{
-      std::pair{QStringLiteral("QT_QPA_PLATFORMTHEME"), QStringLiteral("holonight")},
-      std::pair{QStringLiteral("QT_QUICK_CONTROLS_STYLE"), QStringLiteral("Holonight")},
-  };
-  for (const auto& [name, expected] : qt_activation) {
-    const QString value = envValue(name);
-    const bool matches = value == expected;
-    rows.append(addDiagnostic(
-        QStringLiteral("qt-activation-%1").arg(name.toLower().replace(QLatin1Char('_'), QLatin1Char('-'))),
-        QStringLiteral("Qt activation %1").arg(name), matches ? QStringLiteral("ok") : QStringLiteral("warning"),
-        value.isEmpty() ? QStringLiteral("missing") : value, expected,
-        matches ? QStringLiteral("The HoloNight Qt session selector is configured; module discovery and control "
-                                 "loading are not verified.")
-                : QStringLiteral("The value is missing or is an explicit non-HoloNight override.")));
-  }
+  const QString platform_theme = envValue(QStringLiteral("QT_QPA_PLATFORMTHEME"));
+  const bool platform_matches = platform_theme == QStringLiteral("holonight");
+  rows.append(addDiagnostic(
+      QStringLiteral("qt-activation-qt-qpa-platformtheme"), QStringLiteral("Qt activation QT_QPA_PLATFORMTHEME"),
+      platform_matches ? QStringLiteral("ok") : QStringLiteral("warning"),
+      platform_theme.isEmpty() ? QStringLiteral("missing") : platform_theme, QStringLiteral("holonight"),
+      platform_matches ? QStringLiteral("The HoloNight platform theme selector is configured.")
+                       : QStringLiteral("The value is missing or is an explicit non-HoloNight override.")));
+  const QString quick_style = envValue(QStringLiteral("QT_QUICK_CONTROLS_STYLE"));
+  rows.append(addDiagnostic(
+      QStringLiteral("qt-activation-qt-quick-controls-style"), QStringLiteral("Qt activation QT_QUICK_CONTROLS_STYLE"),
+      QStringLiteral("ok"), quick_style.isEmpty() ? QStringLiteral("unset") : quick_style,
+      QStringLiteral("automatic or explicit override"),
+      quick_style.isEmpty() ? QStringLiteral("Compatible apps can select a Quick Controls style automatically.")
+                            : QStringLiteral("An explicit Quick Controls style override is configured.")));
   const QString style_override = envValue(QStringLiteral("QT_STYLE_OVERRIDE"));
   rows.append(addDiagnostic(
       QStringLiteral("qt-style-override"), QStringLiteral("Global Qt style override"),
@@ -341,13 +341,14 @@ QVariantList SessionIntegrationService::addSystemdEnvironmentDiagnostics() const
     const QString name = QString::fromLatin1(variable);
     const QString process_value = envValue(name);
     const QString systemd_value = systemd_env.value(name);
-    const bool mismatch = !process_value.isEmpty() && systemd_value != process_value;
+    const bool quick_style = name == QStringLiteral("QT_QUICK_CONTROLS_STYLE");
+    const bool mismatch = (quick_style || !process_value.isEmpty()) && systemd_value != process_value;
     rows.append(addDiagnostic(
         QStringLiteral("systemd-env-%1").arg(name.toLower().replace(QLatin1Char('_'), QLatin1Char('-'))),
         QStringLiteral("systemd %1").arg(name), mismatch ? QStringLiteral("warning") : QStringLiteral("ok"),
-        systemd_value.isEmpty() ? QStringLiteral("missing") : systemd_value,
+        systemd_value.isEmpty() ? (quick_style ? QStringLiteral("unset") : QStringLiteral("missing")) : systemd_value,
         process_value.isEmpty() ? QStringLiteral("matches process environment") : process_value,
-        mismatch ? QStringLiteral("D-Bus activated applications may inherit an incomplete desktop environment.")
+        mismatch ? QStringLiteral("D-Bus activated applications may inherit a different desktop environment.")
                  : QStringLiteral("systemd user environment matches the process value."),
         QStringLiteral("systemctl --user show-environment")));
   }
