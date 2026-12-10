@@ -13,26 +13,25 @@ Item {
 
     Utility.AppearanceReloadBridge {}
 
-    // Injected via QQmlContext from TrayMenuSurface.
     property var menuModel: null
     property var menuClient: null
     property int depth: 0
     property int columnWidth: 244
     property int columnGap: 6
-    property int columnCount: root.depth === 0 && root.menuClient ? root.menuClient.columnCount : 1
-    property int columnIndex: root.depth === 0 && root.menuClient ? root.menuClient.columnIndex : 0
+    property int columnCount: 1
+    property int columnIndex: 0
     property int columnStep: 1
     property real requestedPanelY: 0
     property var activeSubmenuModel: null
     property real activeSubmenuAnchorY: 0
-    property int paddingLeft: root.depth === 0 && root.menuClient ? root.menuClient.paddingLeft : 0
-    property int paddingRight: root.depth === 0 && root.menuClient ? root.menuClient.paddingRight : 0
-    property int paddingTop: root.depth === 0 && root.menuClient ? root.menuClient.paddingTop : 0
-    property int paddingBottom: root.depth === 0 && root.menuClient ? root.menuClient.paddingBottom : 0
-    property int maxPanelHeight: root.depth === 0 && root.menuClient ? root.menuClient.maxPanelHeight : 480
-    readonly property int menuMinHeight: 40
-    readonly property real naturalPanelHeight: root.depth === 0 ? root.maxPanelHeight : Math.max(root.menuMinHeight, Math.min(menuList.contentHeight + 16, root.maxPanelHeight))
-    readonly property real clampedPanelY: Math.max(0, Math.min(root.requestedPanelY - root.paddingTop,
+    property int paddingLeft: 0
+    property int paddingTop: 0
+    property int maxPanelHeight: root.height
+    property bool geometryReady: false
+    readonly property int panelPadding: 8
+    readonly property real naturalPanelHeight: Math.min(root.maxPanelHeight,
+                                                        Math.ceil(menuRows.height + 2 * root.panelPadding))
+    readonly property real clampedPanelY: Math.max(0, Math.min(root.requestedPanelY,
                                                                Math.max(0, root.maxPanelHeight - root.naturalPanelHeight)))
     readonly property int nextColumnIndex: {
         var next = root.columnIndex + root.columnStep
@@ -41,35 +40,37 @@ Item {
 
     property alias panelItem: panel
 
-    onActiveSubmenuModelChanged: {
-        root.syncSubmenu()
-        if (root.menuClient) {
-            root.menuClient.setSubmenuModel(root.activeSubmenuModel)
-        }
-    }
+    readonly property TrayMenuPopup submenu: submenuLoader.status === Loader.Ready
+        ? submenuLoader.item as TrayMenuPopup : null
 
-    Component.onCompleted: {
-        if (root.menuClient) {
-            root.menuClient.setSubmenuModel(root.activeSubmenuModel)
+    readonly property var panelBounds: {
+        if (!root.geometryReady) {
+            return []
         }
+        const frame = Qt.rect(panel.x, panel.y, panel.width, panel.height)
+        return root.submenu
+            ? [frame].concat(root.submenu.panelBounds)
+            : [frame]
     }
 
     function syncSubmenu() {
-        if (!submenuLoader.item) { return }
-        submenuLoader.item.menuModel = root.activeSubmenuModel
-        submenuLoader.item.menuClient = root.menuClient
-        submenuLoader.item.depth = root.depth + 1
-        submenuLoader.item.columnWidth = root.columnWidth
-        submenuLoader.item.columnGap = root.columnGap
-        submenuLoader.item.columnCount = root.columnCount
-        submenuLoader.item.columnIndex = root.nextColumnIndex
-        submenuLoader.item.columnStep = root.columnStep
-        submenuLoader.item.requestedPanelY = root.activeSubmenuAnchorY - 8
-        submenuLoader.item.paddingLeft = root.paddingLeft
-        submenuLoader.item.paddingRight = root.paddingRight
-        submenuLoader.item.paddingTop = root.paddingTop
-        submenuLoader.item.paddingBottom = root.paddingBottom
-        submenuLoader.item.maxPanelHeight = root.maxPanelHeight
+        const submenu = root.submenu
+        if (!submenu) {
+            return
+        }
+        submenu.menuModel = Qt.binding(() => root.activeSubmenuModel)
+        submenu.menuClient = root.menuClient
+        submenu.depth = root.depth + 1
+        submenu.columnWidth = root.columnWidth
+        submenu.columnGap = root.columnGap
+        submenu.columnCount = Qt.binding(() => root.columnCount)
+        submenu.columnIndex = Qt.binding(() => root.nextColumnIndex)
+        submenu.columnStep = root.columnStep
+        submenu.requestedPanelY = Qt.binding(() => root.activeSubmenuAnchorY - root.panelPadding)
+        submenu.paddingLeft = Qt.binding(() => root.paddingLeft)
+        submenu.paddingTop = Qt.binding(() => root.paddingTop)
+        submenu.maxPanelHeight = Qt.binding(() => root.maxPanelHeight)
+        submenu.geometryReady = Qt.binding(() => root.geometryReady)
     }
 
     implicitWidth: (root.columnWidth * root.columnCount) + ((root.columnCount - 1) * root.columnGap)
@@ -85,70 +86,96 @@ Item {
         z: 99999
     }
 
-    MultiEffect {
-        source: panel
-        anchors.fill: panel
-        shadowEnabled: true
-        shadowColor: HoloniightPalette.accentCyan
-        shadowBlur: 0.5
-        shadowOpacity: 0.12
-        shadowScale: 1.01
-        shadowHorizontalOffset: 0
-        shadowVerticalOffset: 0
-        autoPaddingEnabled: true
-    }
+    Item {
+        objectName: "trayMenuPanel"
+        anchors.fill: root
+        opacity: 0
 
-    HnSurfaceFrame {
-        id: panel
-        x: root.paddingLeft + (root.columnIndex * (root.columnWidth + root.columnGap))
-        y: root.paddingTop + root.clampedPanelY
-        width: root.columnWidth
-        height: root.naturalPanelHeight
-        surfaceRole: HnSurfaceRole.Menu
-        fillColor: HoloniightPalette.surfaceRaised
-        borderColor: HoloniightPalette.borderPassive
-        borderWidth: HnMetrics.borderWidth
-    }
-
-    ListView {
-        id: menuList
-        anchors {
-            fill: panel
-            margins: 8
+        NumberAnimation on opacity {
+            running: root.geometryReady
+            from: 0
+            to: 1
+            duration: 120
         }
-        model: root.menuModel
-        clip: true
-        interactive: contentHeight > height
-        boundsBehavior: Flickable.StopAtBounds
-        spacing: 1
 
+        MultiEffect {
+            source: panel
+            anchors.fill: panel
+            shadowEnabled: true
+            shadowColor: HoloniightPalette.accentCyan
+            shadowBlur: 0.5
+            shadowOpacity: 0.12
+            shadowScale: 1.01
+            autoPaddingEnabled: true
+        }
 
+        HnSurfaceFrame {
+            id: panel
+            x: root.paddingLeft + (root.columnIndex * (root.columnWidth + root.columnGap))
+            y: root.paddingTop + root.clampedPanelY
+            width: root.columnWidth
+            height: root.naturalPanelHeight
+            surfaceRole: HnSurfaceRole.Menu
+            fillColor: HoloniightPalette.surfaceRaised
+            borderColor: HoloniightPalette.borderPassive
+            borderWidth: HnMetrics.borderWidth
+        }
 
-        // Repeater auto-fills all required properties from model roles.
-        // Model role names match TrayMenuItem required property names exactly.
-        delegate: TrayMenuItem {
-            required property int index
-
-            width: menuList.width
-
-            onClicked: {
-                if (root.menuClient) {
-                    root.menuClient.activateItem(itemId)
-                }
+        Flickable {
+            id: menuList
+            objectName: "trayMenuViewport"
+            readonly property real horizontalPadding: Math.min(root.panelPadding, Math.max(0, panel.width - 1) / 2)
+            readonly property real verticalPadding: Math.min(root.panelPadding, Math.max(0, panel.height - 1) / 2)
+            anchors {
+                fill: panel
+                leftMargin: menuList.horizontalPadding
+                rightMargin: menuList.horizontalPadding
+                topMargin: menuList.verticalPadding
+                bottomMargin: menuList.verticalPadding
             }
+            contentWidth: width
+            contentHeight: menuRows.height
+            clip: interactive
+            interactive: contentHeight > height
+            flickableDirection: Flickable.VerticalFlick
+            boundsBehavior: Flickable.StopAtBounds
 
-            onSubmenuRequested: (anchorY) => {
-                root.activeSubmenuAnchorY = anchorY
-                root.activeSubmenuModel = root.menuModel ? root.menuModel.submenuAt(index) : null
+            Column {
+                id: menuRows
+                width: menuList.width
+                spacing: 1
+
+                Repeater {
+                    model: root.menuModel
+
+                    delegate: TrayMenuItem {
+                        id: row
+                        required property int index
+
+                        width: menuRows.width
+                        submenuOpensLeft: root.nextColumnIndex < root.columnIndex
+
+                        onClicked: {
+                            if (root.menuClient) {
+                                root.menuClient.activateItem(row.itemId)
+                            }
+                        }
+
+                        onSubmenuRequested: (anchorY) => {
+                            root.activeSubmenuAnchorY = anchorY - root.paddingTop
+                            root.activeSubmenuModel = root.menuModel ? root.menuModel.submenuAt(row.index) : null
+                        }
+                    }
+                }
             }
         }
     }
 
     Loader {
         id: submenuLoader
-        anchors.fill: parent
+        anchors.fill: root
         active: root.activeSubmenuModel !== null
-        source: "qrc:/HolonightShell/Popups/Tray/TrayMenuPopup.qml"
+        source: "TrayMenuPopup.qml"
         onLoaded: root.syncSubmenu()
     }
 

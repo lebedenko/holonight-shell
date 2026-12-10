@@ -1,9 +1,16 @@
 #include "TrayMenuSurface.h"
 
 #include "IconImageProvider.h"
+#include "ShellConstants.h"
+#include "TrayMenuSurfacePolicy.h"
 
 #include <QGuiApplication>
+#include <QJSValue>
+#include <QMetaMethod>
+#include <QMouseEvent>
 #include <QQmlEngine>
+#include <QQmlProperty>
+#include <QQuickView>
 #include <QScreen>
 #include <QTimer>
 
@@ -28,25 +35,20 @@ QScreen* screenForMenuRequest(const QString& screen_name, int screen_x, int scre
   return QGuiApplication::primaryScreen();
 }
 
-int calculateMenuHeight(DbusMenuModel* model) {
+bool hasOpenableSubmenu(const DbusMenuModel* model) {
   if (model == nullptr) {
-    return kTrayMenuMinHeight;
+    return false;
   }
-  int height = 16;
-  int visible_items = 0;
-  for (int index = 0; index < model->rowCount(); ++index) {
-    const QModelIndex model_index = model->index(index);
-    if (!model->data(model_index, DbusMenuModel::VisibleRole).toBool()) {
-      continue;
+  for (int row = 0; row < model->rowCount(); ++row) {
+    const QModelIndex index = model->index(row);
+    if (model->data(index, DbusMenuModel::VisibleRole).toBool() &&
+        model->data(index, DbusMenuModel::EnabledRole).toBool() &&
+        model->data(index, DbusMenuModel::HasSubmenuRole).toBool() &&
+        model->data(index, DbusMenuModel::TypeRole).toString() != QLatin1String("separator")) {
+      return true;
     }
-    ++visible_items;
-    height += model->data(model_index, DbusMenuModel::TypeRole).toString() == QLatin1String("separator") ? 10 : 30;
-    ++height;
   }
-  if (visible_items > 0) {
-    --height;
-  }
-  return std::clamp(height, kTrayMenuMinHeight, kTrayMenuMaxHeight);
+  return false;
 }
 }  // namespace
 
@@ -79,12 +81,10 @@ bool TrayMenuSurface::ensureSurface(const QString& screen_name, int screen_x, in
 }
 
 PairedLayerSurfaceSpec TrayMenuSurface::surfaceSpec(QScreen* screen, int screen_x, int screen_y, DbusMenuModel* model) {
-  current_screen_geometry_ = screen->geometry();
-  current_placement_ = trayMenuPlacement(current_screen_geometry_, screen_x, screen_y);
-  current_placement_.height = std::min(current_placement_.height, calculateMenuHeight(model));
-  const TrayMenuActiveGeometry geometry = trayMenuActiveGeometry(
-      current_screen_geometry_, current_placement_, current_placement_.column_count, current_placement_.height);
-  applyGeometry(geometry);
+  const QRect screen_geometry = screen->geometry();
+  const int anchor_y = std::max({screen_y, screen_geometry.y() + kBarHeight, screen->availableGeometry().y()});
+  const auto placement = trayMenuPlacement(screen_geometry, screen_x, anchor_y, hasOpenableSubmenu(model));
+  const auto geometry = trayMenuGeometry(screen_geometry, placement);
 
   return {
       .dismiss =
@@ -110,8 +110,10 @@ PairedLayerSurfaceSpec TrayMenuSurface::surfaceSpec(QScreen* screen, int screen_
               .height = geometry.surface_height,
               .margin_top = geometry.margin_top,
               .margin_left = geometry.margin_left,
-              .exclusive_zone = 0,
+              // Placement is relative to the full output. The dismiss surface respects the bar reservation.
+              .exclusive_zone = -1,
               .keyboard_interactivity = KeyboardInteractivity::OnDemand,
+              .input_region_policy = InputRegionPolicy::Empty,
               .qml_url = QUrl(QStringLiteral("qrc:/HolonightShell/Popups/Tray/TrayMenuPopup.qml")),
               .initial_properties =
                   {
@@ -120,9 +122,14 @@ PairedLayerSurfaceSpec TrayMenuSurface::surfaceSpec(QScreen* screen, int screen_
                           QStringLiteral("menuClient"),
                           QVariant::fromValue(static_cast<QObject*>(this)),
                       },
-                      {QStringLiteral("columnWidth"), kTrayMenuWidth},
+                      {QStringLiteral("columnWidth"), placement.width},
                       {QStringLiteral("columnGap"), kTraySubmenuGap},
-                      {QStringLiteral("columnStep"), current_placement_.column_step},
+                      {QStringLiteral("columnStep"), placement.column_step},
+                      {QStringLiteral("columnCount"), geometry.column_count},
+                      {QStringLiteral("columnIndex"), geometry.column_index},
+                      {QStringLiteral("paddingLeft"), geometry.padding_left},
+                      {QStringLiteral("paddingTop"), geometry.padding_top},
+                      {QStringLiteral("maxPanelHeight"), placement.height},
                   },
               .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
               .color = Qt::transparent,
@@ -132,34 +139,16 @@ PairedLayerSurfaceSpec TrayMenuSurface::surfaceSpec(QScreen* screen, int screen_
   };
 }
 
-void TrayMenuSurface::updateActiveGeometry(int count, int panel_height) {
-  if (contentHost() == nullptr) {
+void TrayMenuSurface::applyInputRegion() {
+  auto* root = contentRootObject();
+  if (root == nullptr) {
     return;
   }
-  const TrayMenuActiveGeometry geometry =
-      trayMenuActiveGeometry(current_screen_geometry_, current_placement_, count, panel_height);
-  contentHost()->setSize(geometry.surface_width, geometry.surface_height);
-  contentHost()->setMargins(geometry.margin_top, 0, 0, geometry.margin_left);
-  applyGeometry(geometry);
-}
-
-void TrayMenuSurface::applyGeometry(const TrayMenuActiveGeometry& geometry) {
-  padding_left_ = geometry.padding_left;
-  padding_right_ = geometry.padding_right;
-  padding_top_ = geometry.padding_top;
-  padding_bottom_ = geometry.padding_bottom;
-  column_count_ = geometry.column_count;
-  column_index_ = geometry.column_index;
-  max_panel_height_ = geometry.panel_height;
-  Q_EMIT geometryChanged();
-}
-
-void TrayMenuSurface::setSubmenuModel(DbusMenuModel* submenu_model) {
-  if (contentHost() == nullptr) {
-    return;
+  const QRegion region = trayMenuInputRegion(root->property("panelBounds").value<QJSValue>().toVariant().toList());
+  if (region != applied_input_region_ &&
+      contentHost()->setInputRegion(region.isEmpty() ? InputRegionPolicy::Empty : InputRegionPolicy::Region, region)) {
+    applied_input_region_ = region;
   }
-  updateActiveGeometry(submenu_model != nullptr ? 2 : 1,
-                       std::max(calculateMenuHeight(active_model_), calculateMenuHeight(submenu_model)));
 }
 
 void TrayMenuSurface::activateItem(int item_id) {
@@ -169,16 +158,51 @@ void TrayMenuSurface::activateItem(int item_id) {
 }
 
 void TrayMenuSurface::close() {
-  if (active_client_ != nullptr) {
-    QTimer::singleShot(0, active_client_, &DbusMenuClient::close);
-    return;
-  }
-  QTimer::singleShot(0, this, &TrayMenuSurface::hide);
+  const QPointer<QQuickView> menu = contentView();
+  QTimer::singleShot(0, this, [this, menu] {
+    if (!menu || menu != contentView()) {
+      return;
+    }
+    if (active_client_ != nullptr) {
+      active_client_->close();
+    } else {
+      hide();
+    }
+  });
 }
 
-void TrayMenuSurface::onPairOpened() { setMenuVisible(true); }
+bool TrayMenuSurface::eventFilter(QObject* watched, QEvent* event) {
+  if (event->type() == QEvent::MouseButtonRelease) {
+    const auto* bar = qobject_cast<QQuickView*>(watched);
+    const auto* release = static_cast<QMouseEvent*>(event);
+    const auto* menu = contentView();
+    if (menu != nullptr && bar != nullptr && bar->screen() == menu->screen() &&
+        QRectF(QPointF(), bar->size()).contains(release->position())) {
+      close();
+    }
+  }
+  return PairedTransientSurfaceHost::eventFilter(watched, event);
+}
+
+void TrayMenuSurface::onPairOpened() {
+  if (auto* root = contentRootObject()) {
+    const auto property = QQmlProperty(root, QStringLiteral("panelBounds")).property();
+    const auto slot = staticMetaObject.method(staticMetaObject.indexOfSlot("applyInputRegion()"));
+    connect(root, property.notifySignal(), this, slot, Qt::QueuedConnection);
+  }
+  setMenuVisible(true);
+}
+
+void TrayMenuSurface::onPairConfigured() {
+  if (auto* root = contentRootObject();
+      root != nullptr && contentHost()->state() == LayerSurfaceHost::State::Configured) {
+    root->setProperty("geometryReady", true);
+    applyInputRegion();
+  }
+}
 
 void TrayMenuSurface::onPairTerminated() {
+  applied_input_region_ = {};
   setMenuVisible(false);
   if (hasPendingPair()) {
     return;
@@ -191,8 +215,7 @@ void TrayMenuSurface::onPairTerminated() {
 void TrayMenuSurface::destroySurface() {
   clearPendingPair();
   closePair();
-  current_placement_ = {};
-  current_screen_geometry_ = {};
+  applied_input_region_ = {};
   active_client_ = nullptr;
   delete active_model_;
   active_model_ = nullptr;

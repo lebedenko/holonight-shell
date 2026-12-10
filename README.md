@@ -28,6 +28,9 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Tooltips | 450 ms hover-delay tooltips on every widget via `TooltipSurface` |
 | Notifications | In-process freedesktop notification daemon (owns `org.freedesktop.Notifications`); HUD-styled toasts grouped by app on the focused monitor with actions, body markup (`<b>/<i>/<u>/<a>`), per-urgency/category accent (critical red, IM/call/presence violet, else cyan), hover-pause timeouts, replace semantics, and a per-monitor critical-priority overflow queue (`max_visible`, default 3). Critical notifications (urgency=2) are persistent until dismissed and always bypass DND. Configurable via `[notifications]`. A topbar bell icon shows a violet badge while unread history entries exist. The badge pulses once when the unread count increases. Click the bell to open the sidebar. History is persisted to `~/.local/state/holonight/notifications/history.json` (XDG_STATE_HOME). Dismissed notifications are never stored. Configurable via `[notifications.history]`. If another notification daemon already owns the bus name at startup, a diagnostic appears in the sidebar Notifications tab |
 
+Tray menus fit their visible rows and scroll when the available display space is too short. Submenus fade in
+beside the parent menu when the display has room.
+
 ### Wallpaper
 
 A full-screen surface on the `wlr-layer-shell` background layer, behind the bar. Wallpapers are configured per monitor via `[background] images` — the first image maps to the first monitor, the second to the second, and so on (extra images are ignored; if there are more monitors than images, the last image repeats). Images are cropped to fill (`PreserveAspectCrop`), and runtime config changes crossfade to the new wallpaper. With no image (or a path that fails to load) the surface falls back to the `surfaceVariant` theme color.

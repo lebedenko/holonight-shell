@@ -153,8 +153,15 @@ Window menus:
 Tray:
   1. Start at least one StatusNotifierItem client, for example nm-applet, blueman-applet, keepassxc, or another tray app.
   2. Verify the item appears in the topbar tray, keeps its icon stable, and shows attention styling when the app requests attention.
-  3. Click the tray item and verify the menu opens next to the icon, closes on outside click, and is replaced by another tray menu.
-  4. Quit the tray app and verify the item disappears without leaving an empty slot.
+  3. Right-click the tray item. Check that one panel opens and a submenu opens beside it when there is room.
+     With compositor animations enabled, check both submenu directions. The parent stays still
+     while the submenu fades in. In a Wayland trace, check that submenu opening sends no size or margin updates.
+  4. Reopen the menu for each probe. Click just outside each panel edge, in the submenu gap,
+     in the unused submenu column, below the shorter panel, and on the opening monitor's bar. Each click should dismiss the menu.
+     Repeat with another mouse button. Check that Escape dismisses the menu after it receives keyboard focus.
+  5. Check that menu rows activate and long menus scroll. With a menu open, right-click another
+     tray item and verify the replacement opens with one panel and stays open.
+  6. Quit the tray app and verify the item disappears without leaving an empty slot.
 
 Notifications:
   1. Run: busctl --user list | grep Notifications

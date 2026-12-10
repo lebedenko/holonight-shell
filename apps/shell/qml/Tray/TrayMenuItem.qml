@@ -18,6 +18,8 @@ Item {
     required property string toggleType
     required property int toggleState
 
+    property bool submenuOpensLeft: false
+
     readonly property bool isSeparator: root.type === "separator"
     readonly property bool isChecked: root.toggleState === 1
 
@@ -117,7 +119,7 @@ Item {
     // Submenu arrow
     HnLabel {
         id: submenuArrow
-        rawText: "›"
+        rawText: root.submenuOpensLeft ? "‹" : "›"
         role: HnTypographyRole.Subheading
         color: HoloniightPalette.textSecondary
         opacity: 0.8

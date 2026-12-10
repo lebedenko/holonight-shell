@@ -15,6 +15,7 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
         onClicked: TrayMenuSurface.close()
     }
 }
