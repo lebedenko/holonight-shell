@@ -48,6 +48,7 @@ int main(int argc, char* argv[]) {
     dprintf(STDERR_FILENO, "frontend=polkit phase=startup classification=signal-setup\n");
     return 1;
   }
+  qputenv("QT_NO_XDG_DESKTOP_PORTAL", "1");
   QGuiApplication application(argc, argv);
   holonight::configureQuickControls();
   QGuiApplication::setQuitOnLastWindowClosed(false);

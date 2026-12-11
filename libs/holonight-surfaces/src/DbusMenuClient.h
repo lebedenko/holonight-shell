@@ -28,6 +28,7 @@ class DbusMenuClient : public QObject {
  Q_SIGNALS:
   void menuReady(DbusMenuModel* model, int screen_x, int screen_y);
   void menuFailed();
+  void menuObjectMissing();
   void menuClosed();
 
  private:

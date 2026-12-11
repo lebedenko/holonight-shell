@@ -72,6 +72,7 @@ int main(int argc, char* argv[]) {
     }
   }
 
+  QGuiApplication::setDesktopFileName(QStringLiteral("org.holonight.Shell"));
   QGuiApplication app(argc, argv);
   ShellApplication shell(&app);
   holonight::configureQuickControls();

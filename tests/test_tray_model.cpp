@@ -1,12 +1,21 @@
+#include "TooltipSurface.h"
 #include "TrayItemProperties.h"
 #include "TrayModel.h"
 
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusVariant>
+#include <QDBusVirtualObject>
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
 #include <QIcon>
+#include <QQmlComponent>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <QtCore/qtestsupport_core.h>
 
 #include <gtest/gtest.h>
 
@@ -435,4 +444,121 @@ TEST(TrayModel, AppIconLookupPreservesExplicitSourcesAndMissingFileFallbacks) {
   item.icon_name = QStringLiteral("../") + outside_name;
   model.updateItem(key, item);
   EXPECT_EQ(iconName(), item.icon_name);
+}
+
+TEST(TrayModel, TooltipEngineLoadsNamedIcon) {
+  ThemePathScope theme;
+  ASSERT_TRUE(QIcon::hasThemeIcon(QStringLiteral("slack-indicator")));
+  auto* screen = QGuiApplication::primaryScreen();
+  ASSERT_NE(screen, nullptr);
+  const auto spec = TooltipSurface::surfaceSpec(screen, 100, 20);
+  ASSERT_TRUE(spec.before_load);
+  QQmlEngine engine;
+  spec.before_load(&engine);
+  QQmlComponent component(&engine);
+  component.setData(R"(import QtQuick
+Image { source: "image://icon/slack-indicator" }
+)",
+                    QUrl{});
+  const std::unique_ptr<QObject> image(component.create());
+  ASSERT_NE(image, nullptr) << qPrintable(component.errorString());
+  EXPECT_TRUE(QTest::qWaitFor([&] { return image->property("status").toInt() == 1; }));
+}
+
+namespace {
+class TrayMenuPeer : public QDBusVirtualObject {
+ public:
+  QString introspect(const QString&) const override { return {}; }
+
+  bool handleMessage(const QDBusMessage& message, const QDBusConnection& connection) override {
+    if (message.member() == QStringLiteral("Get")) {
+      connection.send(message.createReply(QVariant::fromValue(QDBusVariant(QVariant::fromValue(menu_path)))));
+      return true;
+    }
+    if (message.member() == QStringLiteral("GetLayout")) {
+      layouts.append(message);
+      return true;
+    }
+    if (message.member() == QStringLiteral("AboutToShow")) {
+      connection.send(message.createReply(false));
+      return true;
+    }
+    if (message.member() == QStringLiteral("ContextMenu")) {
+      fallback_calls.append(message.arguments());
+      connection.send(message.createReply());
+      return true;
+    }
+    return false;
+  }
+
+  QDBusObjectPath menu_path{QStringLiteral("/NO_DBUSMENU")};
+  QList<QDBusMessage> layouts;
+  QList<QVariantList> fallback_calls;
+};
+}  // namespace
+
+TEST(TrayModel, RoutesMenuRepliesToTheCurrentClick) {
+  const QString connection_name = QStringLiteral("tray-menu-test-peer");
+  auto peer_bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, connection_name);
+  const auto disconnect = qScopeGuard([&] { QDBusConnection::disconnectFromBus(connection_name); });
+  if (!peer_bus.isConnected()) {
+    GTEST_SKIP() << "D-Bus session required";
+  }
+  TrayMenuPeer peer;
+  ASSERT_TRUE(peer_bus.registerVirtualObject(QStringLiteral("/TrayTest"), &peer, QDBusConnection::SubPath));
+  TrayModel model;
+  const QString key = QStringLiteral("menu");
+  model.addItem(makeItem(peer_bus.baseService(), QStringLiteral("/TrayTest")), key);
+
+  model.openContextMenu(key, 10, 20);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return peer.fallback_calls.size() == 1; }));
+  EXPECT_TRUE(peer.layouts.isEmpty());
+  EXPECT_EQ(peer.fallback_calls.constLast(), (QVariantList{10, 20}));
+
+  peer.menu_path = QDBusObjectPath(QStringLiteral("/TrayTest/Menu"));
+  model.openContextMenu(key, 30, 40);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return peer.layouts.size() == 1; }));
+  ASSERT_TRUE(peer_bus.send(peer.layouts.constLast().createErrorReply(QDBusError::UnknownObject, "Missing menu")));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return peer.fallback_calls.size() == 2; }));
+  EXPECT_EQ(peer.fallback_calls.constLast(), (QVariantList{30, 40}));
+
+  model.openContextMenu(key, 50, 60);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return peer.layouts.size() == 2; }));
+  peer.menu_path = QDBusObjectPath(QStringLiteral("/NO_DBUSMENU"));
+  model.openContextMenu(key, 70, 80);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return peer.fallback_calls.size() == 3; }));
+  auto* stale_client = model.findChild<DbusMenuClient*>();
+  ASSERT_NE(stale_client, nullptr);
+  QSignalSpy missing(stale_client, &DbusMenuClient::menuObjectMissing);
+  ASSERT_TRUE(peer_bus.send(peer.layouts.constLast().createErrorReply(QDBusError::UnknownObject, "Stale menu")));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return missing.size() == 1; }));
+
+  peer.menu_path = QDBusObjectPath(QStringLiteral("/TrayTest/Menu"));
+  model.openContextMenu(key, 90, 100);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return peer.layouts.size() == 3; }));
+  auto* client = model.findChild<DbusMenuClient*>();
+  ASSERT_NE(client, nullptr);
+  QSignalSpy ready(client, &DbusMenuClient::menuReady);
+  QDBusArgument child;
+  child.beginStructure();
+  child << 1 << QVariantMap{{QStringLiteral("label"), QStringLiteral("Open")}};
+  child.beginArray(QMetaType::fromType<QDBusVariant>());
+  child.endArray();
+  child.endStructure();
+
+  QDBusArgument layout;
+  layout.beginStructure();
+  layout << 0 << QVariantMap{};
+  layout.beginArray(QMetaType::fromType<QDBusVariant>());
+  layout << QDBusVariant(QVariant::fromValue(child));
+  layout.endArray();
+  layout.endStructure();
+  ASSERT_TRUE(peer_bus.send(peer.layouts.constLast().createReply({1u, QVariant::fromValue(layout)})));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return ready.size() == 1; }));
+  auto* menu = ready.constFirst().at(0).value<DbusMenuModel*>();
+  ASSERT_NE(menu, nullptr);
+  EXPECT_EQ(menu->rowCount(), 1);
+  EXPECT_EQ(ready.constFirst().at(1).toInt(), 90);
+  EXPECT_EQ(ready.constFirst().at(2).toInt(), 100);
+  EXPECT_EQ(peer.fallback_calls.size(), 3);
 }

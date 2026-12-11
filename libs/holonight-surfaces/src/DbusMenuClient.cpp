@@ -56,6 +56,10 @@ void DbusMenuClient::doGetLayout() {
   connect(pending, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* ptr) {
     ptr->deleteLater();
     if (ptr->isError()) {
+      if (ptr->error().type() == QDBusError::UnknownObject) {
+        Q_EMIT menuObjectMissing();
+        return;
+      }
       qCWarning(lcDbusMenu) << "GetLayout failed:" << ptr->error().message();
       Q_EMIT menuFailed();
       return;

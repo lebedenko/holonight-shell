@@ -81,6 +81,7 @@ class TrayModel : public QAbstractListModel {
   int revision_{0};
   int max_visible_{3};
   HoloNight::ShellConfig::TrayIconOverridesConfig tray_icon_overrides_;
+  quint64 menu_request_{0};
   DbusMenuClient* menu_client_{nullptr};
   TrayMenuSurface* menu_surface_{nullptr};
 };

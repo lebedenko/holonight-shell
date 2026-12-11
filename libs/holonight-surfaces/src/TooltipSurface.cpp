@@ -1,8 +1,10 @@
 #include "TooltipSurface.h"
 
+#include "IconImageProvider.h"
 #include "TooltipGeometry.h"
 
 #include <QGuiApplication>
+#include <QQmlEngine>
 #include <QScreen>
 
 #include <holonight/wayland/layershellcontext.h>
@@ -73,6 +75,8 @@ LayerSurfaceSpec TooltipSurface::surfaceSpec(QScreen* screen, int anchor_x, int 
       .qml_url = QUrl(QStringLiteral("qrc:/HolonightShell/Popups/Tooltip/TooltipPopup.qml")),
       .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
       .color = Qt::transparent,
+      .before_load =
+          [](QQmlEngine* engine) { engine->addImageProvider(QStringLiteral("icon"), new IconImageProvider()); },
   };
 }
 
