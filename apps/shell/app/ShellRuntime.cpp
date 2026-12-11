@@ -21,6 +21,11 @@ int ShellRuntime::sidebarTabIndex(const QString& id) const {
   return sidebar_tabs_.value(id).toMap().value("index", -1).toInt();
 }
 
+int ShellRuntime::sidebarTabIndexOrOverview(const QString& id) const {
+  const int index = sidebarTabIndex(id);
+  return index >= 0 ? index : sidebarTabIndex(QStringLiteral("overview"));
+}
+
 QVariantMap ShellRuntime::loadSidebarTabs() {
   QVariantMap tabs;
   const auto add = [&tabs](const QString& id, const QString& label, const QString& icon, const QUrl& component,

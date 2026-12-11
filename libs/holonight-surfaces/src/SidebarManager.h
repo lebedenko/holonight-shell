@@ -31,6 +31,7 @@ class SidebarManager : public QObject {
   void start();
   [[nodiscard]] Q_INVOKABLE bool isOpen(const QString& monitor_name) const;
   [[nodiscard]] Q_INVOKABLE static bool isKnownMonitor(const QString& monitor_name);
+  void open(const QString& monitor_name, int tab_index);
   Q_INVOKABLE void toggle(const QString& monitor_name);
   Q_INVOKABLE void close(const QString& monitor_name);
   Q_INVOKABLE void closeAll();

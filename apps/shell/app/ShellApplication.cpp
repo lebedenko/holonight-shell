@@ -363,7 +363,8 @@ void ShellApplication::registerQmlTypes() {
   reg(package_updates_, "PackageUpdatesService");
   reg(bluetooth_, "BluetoothService");
   reg(settings_navigation_service_, "SettingsNavigationService");
-  reg(new ShellRuntime(this), "ShellRuntime");
+  shell_runtime_ = new ShellRuntime(this);
+  reg(shell_runtime_, "ShellRuntime");
   reg(network_, "NetworkService");
   reg(power_profiles_, "PowerProfilesService");
   reg(session_, "SessionService");
@@ -444,6 +445,11 @@ void ShellApplication::startServices() {
           [this] { launcher_surface_->toggle(resolveOsdMonitor()); });
   connect(control_server_, &ControlServer::toggleClipboardRequested, this,
           [this] { launcher_surface_->toggleClipboard(resolveOsdMonitor()); });
+  connect(control_server_, &ControlServer::openSidebarRequested, this, [this](const QString& tab_id) {
+    if (sidebar_manager_ != nullptr) {
+      sidebar_manager_->open(resolveOsdMonitor(), shell_runtime_->sidebarTabIndexOrOverview(tab_id));
+    }
+  });
   connect(control_server_, &ControlServer::toggleSidebarRequested, this, [this](const QString& monitor_name) {
     if (sidebar_manager_ != nullptr) {
       sidebar_manager_->toggle(monitor_name);

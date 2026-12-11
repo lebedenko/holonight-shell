@@ -49,6 +49,7 @@ class NotificationService;
 class OsdController;
 class OsdSurface;
 class PowerProfilesService;
+class ShellRuntime;
 class SidebarManager;
 class StatusPopupSurface;
 class SessionService;
@@ -182,6 +183,7 @@ class ShellApplication : public QObject {
   MimeService* mime_service_ = nullptr;
   PortalService* portal_service_ = nullptr;
   ScreenSaverAdaptor* screen_saver_adaptor_ = nullptr;
+  ShellRuntime* shell_runtime_ = nullptr;
   ControlServer* control_server_ = nullptr;
   std::unique_ptr<LayerShellManager> layer_shell_manager_;
   std::unique_ptr<BackgroundManager> background_manager_;

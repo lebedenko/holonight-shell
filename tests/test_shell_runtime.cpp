@@ -1,6 +1,12 @@
 #include "ShellRuntime.h"
 
+#include <QDir>
+#include <QFile>
+#include <QScopeGuard>
+#include <QTemporaryDir>
+
 #include <gtest/gtest.h>
+
 TEST(ShellRuntime, CapturesExactStartupValue) {
   const auto saved = qgetenv("HOLONIGHT_TROUBLESHOOT");
   const bool was_set = qEnvironmentVariableIsSet("HOLONIGHT_TROUBLESHOOT");
@@ -27,4 +33,40 @@ TEST(ShellRuntime, CapturesExactStartupValue) {
   } else {
     qunsetenv("HOLONIGHT_TROUBLESHOOT");
   }
+}
+
+TEST(ShellRuntime, ResolvesOpenSidebarTabFromLoadedRegistry) {
+  QTemporaryDir config;
+  ASSERT_TRUE(config.isValid());
+  const auto saved = qgetenv("XDG_CONFIG_HOME");
+  const auto restore = qScopeGuard([&saved] {
+    if (saved.isNull()) {
+      qunsetenv("XDG_CONFIG_HOME");
+    } else {
+      qputenv("XDG_CONFIG_HOME", saved);
+    }
+  });
+  ASSERT_TRUE(qputenv("XDG_CONFIG_HOME", QFile::encodeName(config.path())));
+  const QDir directory(config.filePath("holonight"));
+  ASSERT_TRUE(QDir().mkpath(directory.path()));
+  QFile component(directory.filePath("Schedule.qml"));
+  ASSERT_TRUE(component.open(QIODevice::WriteOnly));
+  component.close();
+  QFile manifest(directory.filePath("sidebar-extensions.json"));
+  ASSERT_TRUE(manifest.open(QIODevice::WriteOnly));
+  const QByteArray registrations = R"([
+    {"id":"outage-watch.schedule","label":"Schedule","icon":"system","component":"Schedule.qml","enabled":true},
+    {"id":"disabled.schedule","label":"Disabled","icon":"system","component":"Schedule.qml","enabled":false}
+  ])";
+  ASSERT_EQ(manifest.write(registrations), registrations.size());
+  manifest.close();
+
+  const ShellRuntime runtime;
+  const int overview = runtime.sidebarTabIndex(QStringLiteral("overview"));
+  const int schedule = runtime.sidebarTabIndex(QStringLiteral("outage-watch.schedule"));
+  ASSERT_GT(schedule, overview);
+  EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QStringLiteral("outage-watch.schedule")), schedule);
+  EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QString()), overview);
+  EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QStringLiteral("unknown.schedule")), overview);
+  EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QStringLiteral("disabled.schedule")), overview);
 }

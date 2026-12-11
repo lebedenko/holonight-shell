@@ -38,8 +38,18 @@ TEST(ControlServer, DecodesChatToggleWithDefaultMonitor) {
   EXPECT_TRUE(decoded.argument.isEmpty());
 }
 
+TEST(ControlServer, DecodesSidebarOpenWithOptionalTab) {
+  const auto overview = ControlServer::decodeCommand("sidebar:open:");
+  EXPECT_EQ(overview.type, ControlServer::CommandType::OpenSidebar);
+  EXPECT_TRUE(overview.argument.isEmpty());
+
+  const auto schedule = ControlServer::decodeCommand("sidebar:open:outage-watch.schedule");
+  EXPECT_EQ(schedule.type, ControlServer::CommandType::OpenSidebar);
+  EXPECT_EQ(schedule.argument, QStringLiteral("outage-watch.schedule"));
+}
+
 TEST(ControlServer, IgnoresUnknownCommand) {
-  const ControlServer::DecodedCommand decoded = ControlServer::decodeCommand(QByteArrayLiteral("sidebar:open:DP-3"));
+  const ControlServer::DecodedCommand decoded = ControlServer::decodeCommand(QByteArrayLiteral("sidebar:unknown:DP-3"));
 
   EXPECT_EQ(decoded.type, ControlServer::CommandType::Unknown);
   EXPECT_TRUE(decoded.argument.isEmpty());

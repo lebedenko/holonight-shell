@@ -14,6 +14,7 @@ class ShellRuntime : public QObject {
   [[nodiscard]] bool troubleshootEnabled() const { return troubleshoot_enabled_; }
 
   [[nodiscard]] QVariantList sidebarTabs() const;
+  [[nodiscard]] int sidebarTabIndexOrOverview(const QString& id) const;
   Q_INVOKABLE int sidebarTabIndex(const QString& id) const;
 
  private:

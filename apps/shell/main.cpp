@@ -42,6 +42,7 @@ int main(int argc, char* argv[]) {
       std::println(stdout, "  -V, --version          Show version information");
       std::println(stdout, "  --toggle-workspace-overview Toggle the workspace overview");
       std::println(stdout, "  --toggle-window-overview Toggle the window overview");
+      std::println(stdout, "  --open-sidebar [tab-id] Open the sidebar on the requested tab");
       std::println(stdout, "  --toggle-clipboard     Toggle Clipboard mode in the launcher");
       std::println(stdout, "  --toggle-launcher      Toggle the desktop launcher popup");
       std::println(stdout, "  -v, --verbose          Show info and warning logs on terminal");
@@ -59,6 +60,19 @@ int main(int argc, char* argv[]) {
   for (int index = 1; index < argc; ++index) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     const QString arg = QString::fromLocal8Bit(argv[index]);
+    if (arg == QStringLiteral("--open-sidebar")) {
+      QByteArray command("sidebar:open:");
+      if (index + 1 < argc) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        const QString tab_id = QString::fromLocal8Bit(argv[index + 1]);
+        if (!tab_id.startsWith(QLatin1Char('-'))) {
+          command += tab_id.toUtf8();
+        }
+      }
+      const int result = sendControlCommand(argc, argv, command);
+      holonight::logger::shutdown();
+      return result;
+    }
     if (arg == QStringLiteral("--toggle-window-overview") || arg == QStringLiteral("--toggle-workspace-overview") ||
         arg == QStringLiteral("--toggle-launcher") || arg == QStringLiteral("--toggle-clipboard")) {
       const int result = sendControlCommand(argc, argv, arg.sliced(2).toLatin1());

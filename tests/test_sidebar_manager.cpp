@@ -61,6 +61,26 @@ TEST(SidebarManagerLifecycle, OpensWithCachedHeightAndTabAndEmitsOnce) {
   EXPECT_EQ(manager.specs[0].initial_properties.value(QStringLiteral("currentTab")).toInt(), 4);
 }
 
+TEST(SidebarManagerLifecycle, OpenSelectsInitialTabAndRetainsHostOnRepeatedRequests) {
+  SidebarManagerHarness manager;
+  const QString monitor = QStringLiteral("DP-3");
+  QSignalSpy opened(&manager, &SidebarManager::sidebarOpened);
+  QSignalSpy closed(&manager, &SidebarManager::sidebarClosed);
+  manager.onCurrentTabChanged(monitor, 2);
+  manager.open(monitor, 6);
+  ASSERT_TRUE(manager.isOpen(monitor));
+  ASSERT_EQ(manager.specs.size(), 1);
+  EXPECT_EQ(manager.specs.front().initial_properties.value(QStringLiteral("currentTab")).toInt(), 6);
+
+  manager.open(monitor, 0);
+  manager.open(monitor, 0);
+  EXPECT_TRUE(manager.isOpen(monitor));
+  EXPECT_EQ(manager.currentTabForMonitor(monitor), 0);
+  EXPECT_EQ(manager.specs.size(), 1);
+  EXPECT_EQ(opened.count(), 1);
+  EXPECT_EQ(closed.count(), 0);
+}
+
 TEST(SidebarManagerLifecycle, ConfigureNotificationDoesNotDuplicateOpenSignal) {
   SidebarManagerHarness manager;
   QSignalSpy opened(&manager, &SidebarManager::sidebarOpened);

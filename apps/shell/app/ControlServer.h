@@ -20,6 +20,7 @@ class ControlServer : public QObject {
     ToggleWindowOverview,
     ToggleWorkspaceOverview,
     ToggleSidebar,
+    OpenSidebar,
     ToggleChat,
   };
 
@@ -46,6 +47,7 @@ class ControlServer : public QObject {
   void toggleClipboardRequested();
   void toggleWindowOverviewRequested();
   void toggleWorkspaceOverviewRequested();
+  void openSidebarRequested(const QString& tab_id);
   void toggleSidebarRequested(const QString& monitor_name);
   void toggleChatRequested(const QString& monitor_name);
 

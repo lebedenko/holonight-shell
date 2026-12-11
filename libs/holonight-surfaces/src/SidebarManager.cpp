@@ -69,6 +69,20 @@ void SidebarManager::toggle(const QString& monitor_name) {
   openOnMonitor(monitor_name);
 }
 
+void SidebarManager::open(const QString& monitor_name, int tab_index) {
+  if (screenForName(monitor_name) == nullptr) {
+    return;
+  }
+  current_tabs_.insert(monitor_name, tab_index);
+  if (QObject* root = rootObject(monitor_name)) {
+    root->setProperty("currentTab", tab_index);
+  }
+  if (!isOpen(monitor_name)) {
+    closeAll();
+    openOnMonitor(monitor_name);
+  }
+}
+
 void SidebarManager::close(const QString& monitor_name) {
   if (isOpen(monitor_name)) {
     closeOnMonitor(monitor_name);
