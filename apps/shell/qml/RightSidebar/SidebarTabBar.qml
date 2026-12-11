@@ -76,6 +76,7 @@ Item {
 
                     tabIndex: index
                     iconName: modelData.iconName
+                    iconSource: modelData.iconSource
                     label: modelData.label
                     isActive: root.currentTab === index
                     badgeCount: modelData.id === "notifications" ? NotificationService.unreadCount : 0

@@ -24,10 +24,11 @@ int ShellRuntime::sidebarTabIndex(const QString& id) const {
 QVariantMap ShellRuntime::loadSidebarTabs() {
   QVariantMap tabs;
   const auto add = [&tabs](const QString& id, const QString& label, const QString& icon, const QUrl& component,
-                           int width) {
+                           int width, const QUrl& icon_source = {}) {
     tabs.insert(id, QVariantMap{{"id", id},
                                 {"label", label},
                                 {"iconName", icon},
+                                {"iconSource", icon_source},
                                 {"source", component},
                                 {"width", width},
                                 {"index", tabs.size()}});
@@ -66,7 +67,13 @@ QVariantMap ShellRuntime::loadSidebarTabs() {
       qWarning() << "Invalid sidebar extension registration:" << id;
       continue;
     }
-    add(id, label, icon, QUrl::fromLocalFile(file.absoluteFilePath()), width);
+    QUrl icon_source;
+    const auto icon_path = entry.value("iconSource").toString();
+    const QFileInfo icon_file(directory.absoluteFilePath(icon_path));
+    if (icon_file.suffix().compare("svg", Qt::CaseInsensitive) == 0 && icon_file.isFile() && icon_file.isReadable()) {
+      icon_source = QUrl::fromLocalFile(icon_file.absoluteFilePath());
+    }
+    add(id, label, icon, QUrl::fromLocalFile(file.absoluteFilePath()), width, icon_source);
   }
   return tabs;
 }

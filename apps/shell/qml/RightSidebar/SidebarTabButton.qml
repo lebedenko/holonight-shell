@@ -10,6 +10,7 @@ HnNavigationDelegate {
     objectName: "sidebarNavigationDelegate"
     property int tabIndex: 0
     property string iconName: ""
+    property url iconSource: ""
     property string label: ""
     property bool isActive: false
     property int badgeCount: 0
@@ -23,27 +24,45 @@ HnNavigationDelegate {
     checkable: true
     checked: root.isActive
     leadingContent: Component {
-        Canvas {
-            id: iconCanvas
+        Item {
+            implicitWidth: 24
+            implicitHeight: 24
+            width: implicitWidth
+            height: implicitHeight
 
-            width: 24
-            height: 24
+            HnIcon {
+                id: artwork
+                objectName: "sidebarTabArtwork"
 
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                ctx.scale(24 / 48, 24 / 48) // Scale the 48x48 icon definitions to fit 24x24
-                ctx.lineCap = "round"
-                ctx.lineJoin = "round"
-                ctx.strokeStyle = root.iconColor
-                ctx.lineWidth = 3
-                root.drawIcon(ctx, root.iconName)
+                anchors.fill: parent
+                source: root.iconSource
+                size: 24
+                normalColor: root.iconColor
             }
 
-            Connections {
-                target: root
-                function onIsActiveChanged() { iconCanvas.requestPaint() }
-                function onIconNameChanged() { iconCanvas.requestPaint() }
+            Canvas {
+                id: iconCanvas
+                objectName: "sidebarTabFallback"
+
+                anchors.fill: parent
+                visible: String(root.iconSource).length === 0 || artwork.hasError
+
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.scale(24 / 48, 24 / 48) // Scale the 48x48 icon definitions to fit 24x24
+                    ctx.lineCap = "round"
+                    ctx.lineJoin = "round"
+                    ctx.strokeStyle = root.iconColor
+                    ctx.lineWidth = 3
+                    root.drawIcon(ctx, root.iconName)
+                }
+
+                Connections {
+                    target: root
+                    function onIconColorChanged() { iconCanvas.requestPaint() }
+                    function onIconNameChanged() { iconCanvas.requestPaint() }
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ TestCase {
     width: 420
     height: 640
     when: windowShown
+    visible: true
 
     Component {
         id: tabComponent
@@ -65,6 +66,31 @@ TestCase {
         verify(spy)
         tab.clicked()
         compare(spy.count, 1)
+    }
+
+    function test_tab_svg_artwork_and_fallback() {
+        const tab = createTemporaryObject(tabComponent, this)
+        verify(tab)
+        const fallback = findChild(tab, "sidebarTabFallback")
+        verify(fallback.visible)
+
+        tab.iconSource = Qt.resolvedUrl("fixtures/sidebar-tools.svg")
+        const artwork = findChild(tab, "sidebarTabArtwork")
+        verify(artwork)
+        compare(artwork.size, 24)
+        verify(!artwork.hasError)
+        verify(!fallback.visible)
+        const center = artwork.mapToItem(tab, 12, 12)
+        const pixel = () => grabImage(tab).pixel(Math.round(center.x), Math.round(center.y))
+        tryVerify(() => Qt.colorEqual(pixel(), HoloniightPalette.selectionIndicator))
+        compare(artwork.width, 24)
+
+        tab.isActive = false
+        tryVerify(() => Qt.colorEqual(pixel(), HoloniightPalette.textSecondary))
+
+        tab.iconSource = "qrc:/missing-sidebar-artwork.svg"
+        tryCompare(artwork, "hasError", true)
+        verify(fallback.visible)
     }
 
     function test_notification_rules_use_shared_rows_and_combos() {
