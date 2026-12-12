@@ -121,7 +121,7 @@ BarSection {
 
     TapHandler {
         id: tapHandler
-        onTapped: SidebarManager.toggle(root.barMonitorName)
+        onTapped: SidebarManager.toggle(root.barMonitorName, "notifications")
     }
 
     BarTooltipArea {

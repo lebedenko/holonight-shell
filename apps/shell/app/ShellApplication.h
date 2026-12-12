@@ -2,12 +2,15 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
 class QGuiApplication;
+struct SurfaceRequest;
 class ClipboardHistory;
 class CompositorService;
 class IntegrationLoader;
@@ -81,6 +84,8 @@ class ShellApplication : public QObject {
   void startShell();
 
 #ifdef HOLONIGHT_TESTS
+  friend class ShellSurfaceTestAccess;
+
   void markReadyForShellStartForTest() {
     registered_ = true;
     services_started_ = true;
@@ -112,6 +117,20 @@ class ShellApplication : public QObject {
   // WidgetManager per definition. Runs on initial layer-surface start and on every widgetsConfigChanged.
   void rebuildWidgets();
   void closeTransientOverlays();
+  void coordinateSurface(SurfaceRequest& request, std::function<void()> dismiss, std::function<void()> retire,
+                         std::function<bool()> closing = {});
+  void retireInteractiveSurface();
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
+  struct InteractiveSurface {
+    const SurfaceRequest* owner = nullptr;
+    QString trigger;
+    QString output;
+    std::function<void()> dismiss;
+    std::function<void()> retire;
+  };
+  InteractiveSurface interactive_surface_;
+  quint64 interactive_generation_ = 0;
   // Which monitor the next OSD event belongs on: the focused one, falling back to the primary
   // screen's name when nothing is focused yet (REQ-F-008). Resolved per event rather than cached, so
   // moving focus between monitors routes the *next* event without any explicit teardown.
@@ -197,5 +216,5 @@ class ShellApplication : public QObject {
   bool services_started_ = false;
   bool shell_started_ = false;
   bool managers_started_ = false;
-  QString compositor_navigation_key_;
+  QSet<QPair<QString, QString>> visible_workspaces_;
 };

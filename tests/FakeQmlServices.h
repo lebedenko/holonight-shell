@@ -34,6 +34,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QPointF>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QScreen>
@@ -640,6 +641,9 @@ class FakeSettingsNavigationService : public QObject {
 
 class FakeTooltipSurface : public QObject {
   Q_OBJECT
+  Q_PROPERTY(bool suppressed READ suppressed WRITE setSuppressed NOTIFY suppressedChanged)
+  Q_PROPERTY(int anchorX READ anchorX NOTIFY tooltipVisibleChanged)
+  Q_PROPERTY(int anchorWidth READ anchorWidth NOTIFY tooltipVisibleChanged)
   Q_PROPERTY(bool tooltipVisible READ tooltipVisible NOTIFY tooltipVisibleChanged)
   Q_PROPERTY(QString iconName READ iconName NOTIFY tooltipChanged)
   Q_PROPERTY(QString title READ title NOTIFY tooltipChanged)
@@ -656,9 +660,47 @@ class FakeTooltipSurface : public QObject {
   [[nodiscard]] int batteryPercent() const { return battery_percent_; }
   [[nodiscard]] bool charging() const { return charging_; }
   [[nodiscard]] int signalStrength() const { return signal_strength_; }
-  Q_INVOKABLE void show(const QString& /*monitor_name*/, int /*x*/, int /*width*/, const QString& title,
-                        const QString& description, const QString& icon_name, int battery_percent, bool charging,
-                        int signal_strength) {
+  [[nodiscard]] bool suppressed() const { return suppressed_; }
+  [[nodiscard]] int anchorX() const { return anchor_x_; }
+  [[nodiscard]] int anchorWidth() const { return anchor_width_; }
+
+  void setSuppressed(bool suppressed) {
+    suppressed_ = suppressed;
+    if (suppressed_) {
+      cancelHovers();
+    }
+    Q_EMIT suppressedChanged();
+  }
+
+  Q_INVOKABLE void cancelHovers(const QString& output = {}) {
+    if (output.isEmpty() || output == output_) {
+      clearOwner();
+    }
+    Q_EMIT hoversCancelled(output);
+  }
+
+  Q_INVOKABLE void showFor(QObject* owner, const QString& output, int x, int width, const QString& title,
+                           const QString& description, const QString& icon_name, int battery_percent, bool charging,
+                           int signal_strength) {
+    if (suppressed_) {
+      return;
+    }
+    disconnect(owner_destroyed_);
+    owner_ = owner;
+    owner_destroyed_ = connect(owner, &QObject::destroyed, this, &FakeTooltipSurface::clearOwner);
+    output_ = output;
+    anchor_x_ = x;
+    anchor_width_ = width;
+    updateFor(owner, title, description, icon_name, battery_percent, charging, signal_strength);
+    tooltip_visible_ = true;
+    Q_EMIT tooltipVisibleChanged();
+  }
+
+  Q_INVOKABLE void updateFor(QObject* owner, const QString& title, const QString& description, const QString& icon_name,
+                             int battery_percent, bool charging, int signal_strength) {
+    if (!owner || owner != owner_) {
+      return;
+    }
     if (title_ != title || description_ != description || icon_name_ != icon_name ||
         battery_percent_ != battery_percent || charging_ != charging || signal_strength_ != signal_strength) {
       title_ = title;
@@ -669,24 +711,36 @@ class FakeTooltipSurface : public QObject {
       signal_strength_ = signal_strength;
       Q_EMIT tooltipChanged();
     }
-    if (!tooltip_visible_) {
-      tooltip_visible_ = true;
-      Q_EMIT tooltipVisibleChanged();
-    }
   }
-  Q_INVOKABLE void hide() {
-    if (!tooltip_visible_) {
-      return;
+
+  Q_INVOKABLE void hideFor(QObject* owner) {
+    if (owner && owner == owner_) {
+      clearOwner();
     }
-    tooltip_visible_ = false;
-    Q_EMIT tooltipVisibleChanged();
   }
 
  Q_SIGNALS:
   void tooltipVisibleChanged();
   void tooltipChanged();
+  void suppressedChanged();
+  void hoversCancelled(const QString& output);
 
  private:
+  void clearOwner() {
+    disconnect(owner_destroyed_);
+    owner_.clear();
+    if (tooltip_visible_) {
+      tooltip_visible_ = false;
+      Q_EMIT tooltipVisibleChanged();
+    }
+  }
+
+  QMetaObject::Connection owner_destroyed_;
+  QPointer<QObject> owner_;
+  QString output_;
+  bool suppressed_ = false;
+  int anchor_x_ = 0;
+  int anchor_width_ = 0;
   bool tooltip_visible_ = false;
   QString icon_name_;
   QString title_;
@@ -1001,7 +1055,9 @@ class FakeSidebarManager : public QObject {
  public:
   [[nodiscard]] QString lastToggledMonitor() const { return last_toggled_monitor_; }
 
-  Q_INVOKABLE void toggle(const QString& monitor_name) { last_toggled_monitor_ = monitor_name; }
+  Q_INVOKABLE void toggle(const QString& monitor_name, const QString& /*trigger*/ = {}) {
+    last_toggled_monitor_ = monitor_name;
+  }
   Q_INVOKABLE void close(const QString& /*monitor_name*/ = {}) {}
   Q_INVOKABLE void onCurrentTabChanged(const QString& /*monitor_name*/, int /*tab_index*/) {}
   Q_INVOKABLE void onContentHeightChanged(const QString& /*monitor_name*/, int /*height*/) {}
@@ -1659,7 +1715,8 @@ class FakeWindowSurface : public QObject {
     beside_anchor_ = beside;
     open(screen);
   }
-  Q_INVOKABLE void chooser(const QStringList& ids, const QString& screen, const QRectF& anchor = {}) {
+  Q_INVOKABLE void chooser(const QStringList& ids, const QString& screen, const QRectF& anchor = {},
+                           const QString& /*group_key*/ = {}) {
     hide();
     mode_ = 2;
     choices_ = ids;

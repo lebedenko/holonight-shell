@@ -65,8 +65,8 @@ TestCase {
         compare(widget.visible, false)
         fakeProvider.launchError = "launch failed"
         compare(widget.visible, true)
-        TooltipSurface.show("test", 0, 44, "Packages", widget.tooltipText, "", 100, false, 100)
-        verify(TooltipSurface.tooltipVisible)
+        mouseMove(widget, 20, 10)
+        tryCompare(TooltipSurface, "tooltipVisible", true)
         mouseClick(widget, 20, 10, Qt.LeftButton)
         compare(TooltipSurface.tooltipVisible, false)
         compare(fakeProvider.launches, 1)

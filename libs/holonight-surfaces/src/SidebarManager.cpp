@@ -56,17 +56,22 @@ bool SidebarManager::isKnownMonitor(const QString& monitor_name) {
                              [&monitor_name](const QScreen* screen) { return screen->name() == monitor_name; });
 }
 
-void SidebarManager::toggle(const QString& monitor_name) {
+void SidebarManager::toggle(const QString& monitor_name, const QString& trigger) {
   if (screenForName(monitor_name) == nullptr) {
     qCWarning(lcSidebar) << "toggle: rejecting unknown monitor" << monitor_name;
     return;
   }
-  if (isOpen(monitor_name)) {
+  if (!request.begin && isOpen(monitor_name)) {
     closeOnMonitor(monitor_name);
     return;
   }
-  closeAll();
-  openOnMonitor(monitor_name);
+  if (request.open(trigger, monitor_name, true)) {
+    closeAll();
+    openOnMonitor(monitor_name);
+    if (!isOpen(monitor_name)) {
+      request.finish();
+    }
+  }
 }
 
 void SidebarManager::open(const QString& monitor_name, int tab_index) {
@@ -77,9 +82,12 @@ void SidebarManager::open(const QString& monitor_name, int tab_index) {
   if (QObject* root = rootObject(monitor_name)) {
     root->setProperty("currentTab", tab_index);
   }
-  if (!isOpen(monitor_name)) {
+  if (!isOpen(monitor_name) && request.open(QStringLiteral("sidebar"), monitor_name)) {
     closeAll();
     openOnMonitor(monitor_name);
+    if (!isOpen(monitor_name)) {
+      request.finish();
+    }
   }
 }
 
@@ -98,12 +106,22 @@ void SidebarManager::closeAll() {
   }
 }
 
+void SidebarManager::retire() {
+  closeAll();
+  const auto monitors = surfaces_.keys();
+  for (const QString& monitor : monitors) {
+    destroySurface(monitor, surfaces_.value(monitor).generation);
+  }
+  request.finish();
+}
+
 void SidebarManager::onClosingAnimationFinished(const QString& monitor_name) {
   const auto iter = surfaces_.constFind(monitor_name);
   if (iter == surfaces_.constEnd() || !iter->closing || isOpen(monitor_name)) {
     return;
   }
   destroySurface(monitor_name, iter->generation);
+  request.finish();
 }
 
 void SidebarManager::onContentHeightChanged(const QString& monitor_name, int height) {
@@ -239,6 +257,7 @@ void SidebarManager::handleHostTerminated(const QString& monitor_name, quint64 g
   if (was_open) {
     Q_EMIT sidebarClosed(monitor_name);
   }
+  request.finish();
 }
 
 void SidebarManager::handleProviderAvailabilityChanged() {

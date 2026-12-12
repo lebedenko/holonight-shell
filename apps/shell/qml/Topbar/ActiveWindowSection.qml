@@ -129,5 +129,7 @@ BarSection {
             ? "Focused app: " + root.localAppClass + "."
             : "No active window information."
         iconName: "window"
+        anchorToPointerX: true
+        dismissOnPointerMovement: true
     }
 }

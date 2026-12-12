@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SurfaceRequest.h"
+
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -20,6 +22,8 @@ class SidebarManager : public QObject {
   QML_SINGLETON
 
  public:
+  SurfaceRequest request;
+
   explicit SidebarManager(QObject* parent = nullptr);
   ~SidebarManager() override;
 
@@ -29,10 +33,11 @@ class SidebarManager : public QObject {
   SidebarManager& operator=(SidebarManager&&) = delete;
 
   void start();
+  void retire();
   [[nodiscard]] Q_INVOKABLE bool isOpen(const QString& monitor_name) const;
   [[nodiscard]] Q_INVOKABLE static bool isKnownMonitor(const QString& monitor_name);
   void open(const QString& monitor_name, int tab_index);
-  Q_INVOKABLE void toggle(const QString& monitor_name);
+  Q_INVOKABLE void toggle(const QString& monitor_name, const QString& trigger = QStringLiteral("sidebar"));
   Q_INVOKABLE void close(const QString& monitor_name);
   Q_INVOKABLE void closeAll();
   Q_INVOKABLE void onClosingAnimationFinished(const QString& monitor_name);

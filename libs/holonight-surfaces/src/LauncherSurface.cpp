@@ -34,15 +34,18 @@ void LauncherSurface::setClipboardMode(bool clipboard) {
 }
 
 void LauncherSurface::toggleMode(bool clipboard, const QString& screen_name) {
-  const bool switch_in_place = visible_ && !lifecycle_.closing() && clipboard_mode_ != clipboard;
-  setClipboardMode(clipboard);
-  if (switch_in_place) {
+  const auto trigger = clipboard ? QStringLiteral("clipboard") : QStringLiteral("launcher");
+  if (!request.open(trigger, screen_name, true)) {
     return;
   }
-  executeCommand(lifecycle_.toggle(screen_name, LayerShellContext::instance()->isAvailable(), hasSurface()));
+  setClipboardMode(clipboard);
+  executeCommand(lifecycle_.show(screen_name, LayerShellContext::instance()->isAvailable()));
 }
 
 void LauncherSurface::show(const QString& screen_name) {
+  if (!request.open(QStringLiteral("launcher"), screen_name)) {
+    return;
+  }
   setClipboardMode(false);
   qCInfo(lcLauncher) << "show requested" << screen_name << "provider available"
                      << LayerShellContext::instance()->isAvailable() << "visible" << visible_ << "closing"
@@ -53,7 +56,18 @@ void LauncherSurface::show(const QString& screen_name) {
 void LauncherSurface::hide() {
   qCInfo(lcLauncher) << "hide requested"
                      << "view" << view() << "visible" << visible_ << "closing" << lifecycle_.closing();
-  executeCommand(lifecycle_.hide(hasSurface()));
+  if (!hasSurface()) {
+    retire();
+    return;
+  }
+  executeCommand(lifecycle_.hide(true));
+}
+
+void LauncherSurface::retire() {
+  lifecycle_ = {};
+  destroySurface();
+  setVisible(false);
+  request.finish();
 }
 
 void LauncherSurface::notifyHideReady() {
@@ -116,7 +130,7 @@ LayerSurfaceSpec LauncherSurface::surfaceSpec(QScreen* screen) {
   };
 }
 
-void LauncherSurface::onSurfaceTerminated() { executeCommand(lifecycle_.surfaceClosed()); }
+void LauncherSurface::onSurfaceTerminated() { retire(); }
 
 void LauncherSurface::executeCommand(const LauncherSurfaceCommand& command) {
   switch (command.type) {
@@ -139,6 +153,9 @@ void LauncherSurface::executeCommand(const LauncherSurfaceCommand& command) {
 
   if (command.visible.has_value()) {
     setVisible(*command.visible);
+    if (!*command.visible) {
+      request.finish();
+    }
   }
 }
 

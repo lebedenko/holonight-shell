@@ -14,49 +14,70 @@ static constexpr int kTooltipHeight = 106;
 
 using namespace Holonight::Wayland;
 
-TooltipSurface::TooltipSurface(QObject* parent) : TransientSurfaceHost("TooltipSurface", parent) {}
+TooltipSurface::TooltipSurface(QObject* parent) : TransientSurfaceHost("TooltipSurface", parent) {
+  auto* context = LayerShellContext::instance();
+  connect(context, &LayerShellContext::availabilityChanged, this, [this, context] {
+    if (!context->isAvailable()) {
+      cancelHovers();
+    }
+  });
+  connect(qGuiApp, &QGuiApplication::screenRemoved, this,
+          [this](QScreen* screen) { emit hoversCancelled(screen->name()); });
+}
 
-TooltipSurface::~TooltipSurface() { destroySurface(); }
+TooltipSurface::~TooltipSurface() { hide(); }
 
-void TooltipSurface::show(const QString& screen_name, int anchor_x, int anchor_width, const QString& title,
-                          const QString& description, const QString& icon_name, int battery_percent, bool charging,
-                          int signal_strength) {
-  setContent(title, description, icon_name, battery_percent, charging, signal_strength);
+void TooltipSurface::setSuppressed(bool suppressed) {
+  if (suppressed_ == suppressed) {
+    return;
+  }
+  suppressed_ = suppressed;
+  if (suppressed_) {
+    cancelHovers();
+  }
+  emit suppressedChanged();
+}
 
-  if (tooltip_visible_ && hasSurface() && current_screen_ == screen_name && current_anchor_x_ == anchor_x &&
-      current_anchor_width_ == anchor_width) {
+void TooltipSurface::cancelHovers() {
+  hide();
+  emit hoversCancelled({});
+}
+
+void TooltipSurface::showFor(QObject* owner, const QString& screen_name, int anchor_x, int anchor_width,
+                             const QString& title, const QString& description, const QString& icon_name,
+                             int battery_percent, bool charging, int signal_strength) {
+  if (!owner || suppressed_ || !providerAvailable()) {
+    return;
+  }
+  QScreen* screen = screen_name.isEmpty() ? QGuiApplication::primaryScreen() : nullptr;
+  for (QScreen* candidate : QGuiApplication::screens()) {
+    if (candidate->name() == screen_name) {
+      screen = candidate;
+      break;
+    }
+  }
+  if (!screen) {
     return;
   }
 
-  destroySurface();
-  const bool surface_created = ensureSurface(screen_name, anchor_x, anchor_width);
-  setTooltipVisible(surface_created);
+  hide();
+  owner_ = owner;
+  owner_destroyed_ = connect(owner, &QObject::destroyed, this, &TooltipSurface::hide);
+  setContent(title, description, icon_name, battery_percent, charging, signal_strength);
+  setTooltipVisible(openSurface(surfaceSpec(screen, anchor_x, anchor_width)));
 }
 
-void TooltipSurface::hide() {
-  setTooltipVisible(false);
-  destroySurface();
+void TooltipSurface::updateFor(QObject* owner, const QString& title, const QString& description,
+                               const QString& icon_name, int battery_percent, bool charging, int signal_strength) {
+  if (owner && owner == owner_) {
+    setContent(title, description, icon_name, battery_percent, charging, signal_strength);
+  }
 }
 
-bool TooltipSurface::ensureSurface(const QString& screen_name, int anchor_x, int anchor_width) {
-  QScreen* screen = QGuiApplication::primaryScreen();
-  if (!screen_name.isEmpty()) {
-    for (QScreen* candidate : QGuiApplication::screens()) {
-      if (candidate->name() == screen_name) {
-        screen = candidate;
-        break;
-      }
-    }
+void TooltipSurface::hideFor(QObject* owner) {
+  if (owner && owner == owner_) {
+    hide();
   }
-  if (screen == nullptr) {
-    qCritical("TooltipSurface: no screen available");
-    return false;
-  }
-
-  current_screen_ = screen_name;
-  current_anchor_x_ = anchor_x;
-  current_anchor_width_ = anchor_width;
-  return openSurface(surfaceSpec(screen, anchor_x, anchor_width));
 }
 
 LayerSurfaceSpec TooltipSurface::surfaceSpec(QScreen* screen, int anchor_x, int anchor_width) {
@@ -72,6 +93,7 @@ LayerSurfaceSpec TooltipSurface::surfaceSpec(QScreen* screen, int anchor_x, int 
       .margin_top = kTooltipGap,
       .margin_left = left,
       .exclusive_zone = 0,
+      .input_region_policy = InputRegionPolicy::Empty,
       .qml_url = QUrl(QStringLiteral("qrc:/HolonightShell/Popups/Tooltip/TooltipPopup.qml")),
       .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
       .color = Qt::transparent,
@@ -80,15 +102,15 @@ LayerSurfaceSpec TooltipSurface::surfaceSpec(QScreen* screen, int anchor_x, int 
   };
 }
 
-void TooltipSurface::onSurfaceTerminated() { setTooltipVisible(false); }
+void TooltipSurface::onSurfaceTerminated() { hide(); }
 void TooltipSurface::onSurfaceConfigured() { setTooltipVisible(true); }
 
-void TooltipSurface::destroySurface() {
+void TooltipSurface::hide() {
+  disconnect(owner_destroyed_);
+  owner_.clear();
   clearPendingSurface();
   closeSurface();
-  current_screen_.clear();
-  current_anchor_x_ = 0;
-  current_anchor_width_ = 0;
+  setTooltipVisible(false);
 }
 
 void TooltipSurface::setTooltipVisible(bool visible) {

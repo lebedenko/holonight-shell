@@ -77,7 +77,7 @@ BarSection {
     MouseArea {
         anchors.fill: parent
         hoverEnabled: false
-        onClicked: SidebarManager.toggle(root.barMonitorName)
+        onClicked: SidebarManager.toggle(root.barMonitorName, "clock")
     }
 
     HoverHandler {

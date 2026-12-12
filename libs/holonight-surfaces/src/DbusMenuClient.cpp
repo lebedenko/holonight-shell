@@ -55,6 +55,9 @@ void DbusMenuClient::doGetLayout() {
   auto* pending = new QDBusPendingCallWatcher(bus_.asyncCall(msg, 5000), this);
   connect(pending, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* ptr) {
     ptr->deleteLater();
+    if (!menu_open_) {
+      return;
+    }
     if (ptr->isError()) {
       if (ptr->error().type() == QDBusError::UnknownObject) {
         Q_EMIT menuObjectMissing();
@@ -117,7 +120,11 @@ void DbusMenuClient::doAboutToShow(const QList<int>& root_ids, DbusMenuModel* mo
     *finished = true;
     timeout->stop();
     timeout->deleteLater();
-    Q_EMIT menuReady(model, screen_x, screen_y);
+    if (menu_open_) {
+      Q_EMIT menuReady(model, screen_x, screen_y);
+    } else {
+      model->deleteLater();
+    }
   };
 
   connect(timeout, &QTimer::timeout, this, finish);

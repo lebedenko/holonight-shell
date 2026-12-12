@@ -34,7 +34,7 @@ TestCase {
     }
 
     function cleanup() {
-        TooltipSurface.hide()
+        TooltipSurface.cancelHovers()
         SystemInfoService.setLogo(bundledLogo, true)
     }
 

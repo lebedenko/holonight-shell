@@ -60,7 +60,7 @@ TestCase {
     }
 
     function test_battery_tooltip_preserves_state_and_aspect_ratio() {
-        TooltipSurface.show("", 0, 0, "Battery", "37% charged", "battery", 37, true, 100)
+        TooltipSurface.showFor(root, "", 0, 0, "Battery", "37% charged", "battery", 37, true, 100)
         const tooltip = createTemporaryObject(tooltipComponent, null)
         verify(tooltip !== null, "TooltipPopup should instantiate")
 
@@ -71,7 +71,7 @@ TestCase {
         compare(icon.batteryPercent, 37)
         compare(icon.charging, true)
 
-        TooltipSurface.hide()
+        TooltipSurface.hideFor(root)
     }
 
     function test_network_signal_strength_controls_visible_bars() {

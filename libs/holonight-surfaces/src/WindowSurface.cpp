@@ -5,17 +5,14 @@
 
 #include <QGuiApplication>
 #include <QQmlEngine>
+#include <QQuickView>
 #include <QScreen>
 
 using namespace Holonight::Wayland;
 
 void WindowSurface::toggle(const QString& screen, const QRectF& anchor) {
-  if (hasSurface() && !workspaceOverview()) {
-    hide();
+  if (!request.open(QStringLiteral("windows"), screen, true)) {
     return;
-  }
-  if (workspaceOverview() && hasSurface()) {
-    hide();
   }
   mode_ = 0;
   target_.clear();
@@ -24,22 +21,25 @@ void WindowSurface::toggle(const QString& screen, const QRectF& anchor) {
   show(screen, anchor);
 }
 void WindowSurface::toggleWorkspaceOverview(const QString& screen) {
-  const bool closing = hasSurface() && workspaceOverview();
-  hide();
-  if (!closing) {
+  if (request.open(QStringLiteral("workspace-overview"), screen, true)) {
     mode_ = kWorkspaceOverviewMode;
     show(screen);
   }
 }
 void WindowSurface::menu(const QString& identifier, const QString& screen, const QRectF& anchor, bool beside) {
-  hide();
+  if (!request.open(QStringLiteral("window-menu:") + identifier, screen, true)) {
+    return;
+  }
   mode_ = 1;
   target_ = identifier;
   beside_anchor_ = beside;
   show(screen, anchor);
 }
-void WindowSurface::chooser(const QStringList& ids, const QString& screen, const QRectF& anchor) {
-  hide();
+void WindowSurface::chooser(const QStringList& ids, const QString& screen, const QRectF& anchor,
+                            const QString& group_key) {
+  if (!request.open(QStringLiteral("window-chooser:") + group_key, screen, true)) {
+    return;
+  }
   mode_ = 2;
   choices_ = ids;
   target_.clear();
@@ -47,7 +47,9 @@ void WindowSurface::chooser(const QStringList& ids, const QString& screen, const
   show(screen, anchor);
 }
 void WindowSurface::desktopMenu(const QString& screen, qreal position_x, qreal position_y) {
-  hide();
+  if (!request.open(QStringLiteral("desktop-menu"), screen, true)) {
+    return;
+  }
   mode_ = 3;
   menu_position_ = QPointF(position_x, position_y);
   target_.clear();
@@ -64,6 +66,7 @@ void WindowSurface::show(const QString& name, const QRectF& anchor) {
     }
   }
   if (screen == nullptr) {
+    request.finish();
     return;
   }
   screen_name_ = screen->name();
@@ -80,7 +83,7 @@ void WindowSurface::show(const QString& name, const QRectF& anchor) {
   const bool opened_surface = openSurface(spec);
   emit changed();
   if (!opened_surface) {
-    emit dismissed();
+    hide();
   }
 }
 LayerSurfaceSpec WindowSurface::surfaceSpec(QScreen* screen, bool /*desktop_menu*/, bool workspace_overview) {
@@ -94,6 +97,8 @@ LayerSurfaceSpec WindowSurface::surfaceSpec(QScreen* screen, bool /*desktop_menu
       // All menu anchors use the full output coordinate space.
       .exclusive_zone = -1,
       .keyboard_interactivity = KeyboardInteractivity::Exclusive,
+      .input_region_policy = workspace_overview ? InputRegionPolicy::Default : InputRegionPolicy::Region,
+      .input_region = workspace_overview ? QRegion{} : inputBelowBar(screen->geometry().size()),
       .qml_url = QUrl(workspace_overview ? QStringLiteral("qrc:/HolonightShell/Windows/WorkspaceOverview.qml")
                                          : QStringLiteral("qrc:/HolonightShell/Windows/WindowOverlay.qml")),
       .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
@@ -103,12 +108,28 @@ LayerSurfaceSpec WindowSurface::surfaceSpec(QScreen* screen, bool /*desktop_menu
   };
 }
 void WindowSurface::hide() {
+  const bool was_visible = hasSurface();
   clearPendingSurface();
   closeSurface();
-  emit changed();
+  if (was_visible) {
+    emit changed();
+  }
   emit dismissed();
+  request.finish();
 }
+QRegion WindowSurface::inputBelowBar(const QSize& size) {
+  return QRegion(0, kBarHeight, size.width(), qMax(0, size.height() - kBarHeight));
+}
+
+void WindowSurface::onSurfaceConfigured() {
+  if (!workspaceOverview() && view() != nullptr) {
+    host()->setInputRegion(InputRegionPolicy::Region, inputBelowBar(view()->size()));
+  }
+}
+
 void WindowSurface::onSurfaceTerminated() {
+  clearPendingSurface();
   emit changed();
   emit dismissed();
+  request.finish();
 }

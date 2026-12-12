@@ -17,6 +17,7 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
         onClicked: StatusPopupSurface.hide()
     }
 }

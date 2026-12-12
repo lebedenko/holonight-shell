@@ -1,5 +1,6 @@
 #include "TooltipSurface.h"
 #include "TrayItemProperties.h"
+#include "TrayMenuSurface.h"
 #include "TrayModel.h"
 
 #include <QDBusMessage>
@@ -561,4 +562,32 @@ TEST(TrayModel, RoutesMenuRepliesToTheCurrentClick) {
   EXPECT_EQ(ready.constFirst().at(1).toInt(), 90);
   EXPECT_EQ(ready.constFirst().at(2).toInt(), 100);
   EXPECT_EQ(peer.fallback_calls.size(), 3);
+}
+
+TEST(TrayModel, DelayedLayoutCannotDispatchFallbackAfterDismissal) {
+  const QString connection_name = QStringLiteral("tray-menu-dismissal-peer");
+  auto peer_bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, connection_name);
+  const auto disconnect = qScopeGuard([&] { QDBusConnection::disconnectFromBus(connection_name); });
+  if (!peer_bus.isConnected()) {
+    GTEST_SKIP() << "D-Bus session required";
+  }
+  TrayMenuPeer peer;
+  peer.menu_path = QDBusObjectPath(QStringLiteral("/TrayTest/Menu"));
+  ASSERT_TRUE(peer_bus.registerVirtualObject(QStringLiteral("/TrayTest"), &peer, QDBusConnection::SubPath));
+  TrayMenuSurface surface;
+  TrayModel model;
+  model.setMenuSurface(&surface);
+  const QString key = QStringLiteral("menu");
+  model.addItem(makeItem(peer_bus.baseService(), QStringLiteral("/TrayTest")), key);
+
+  model.openContextMenu(key, 10, 20);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return peer.layouts.size() == 1; }));
+  surface.hide();
+  ASSERT_TRUE(peer_bus.send(peer.layouts.constLast().createErrorReply(QDBusError::UnknownObject, "Stale menu")));
+
+  // Route a second request through the same connection to drain the old reply.
+  peer.menu_path = QDBusObjectPath(QStringLiteral("/NO_DBUSMENU"));
+  model.openContextMenu(key, 30, 40);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !peer.fallback_calls.isEmpty(); }));
+  EXPECT_EQ(peer.fallback_calls, (QList<QVariantList>{{30, 40}}));
 }

@@ -3,6 +3,7 @@
 #include "DbusMenuClient.h"
 #include "DbusMenuItem.h"
 #include "PairedTransientSurfaceHost.h"
+#include "SurfaceRequest.h"
 
 #include <QQmlEngine>
 #include <QRegion>
@@ -16,6 +17,8 @@ class TrayMenuSurface : public PairedTransientSurfaceHost {
   Q_PROPERTY(bool menuVisible READ isMenuVisible NOTIFY menuVisibleChanged)
 
  public:
+  SurfaceRequest request;
+
   explicit TrayMenuSurface(QObject* parent = nullptr);
   ~TrayMenuSurface() override;
   TrayMenuSurface(const TrayMenuSurface&) = delete;
@@ -26,17 +29,17 @@ class TrayMenuSurface : public PairedTransientSurfaceHost {
   [[nodiscard]] bool isMenuVisible() const { return menu_visible_; }
 
   [[nodiscard]] PairedLayerSurfaceSpec surfaceSpec(QScreen* screen, int screen_x, int screen_y, DbusMenuModel* model);
-  Q_INVOKABLE void show(const QString& screen_name, int screen_x, int screen_y, DbusMenuModel* model,
-                        DbusMenuClient* client);
+  [[nodiscard]] bool reserve(const QString& key, const QString& screen_name, int screen_x, int screen_y);
+  void show(int screen_x, int screen_y, DbusMenuModel* model, DbusMenuClient* client);
   Q_INVOKABLE void hide();
   Q_INVOKABLE void activateItem(int item_id);
   Q_INVOKABLE void close();
 
  Q_SIGNALS:
   void menuVisibleChanged();
+  void requestEnded();
 
  protected:
-  bool eventFilter(QObject* watched, QEvent* event) override;
   void onPairOpened() override;
   void onPairConfigured() override;
   void onPairTerminated() override;
@@ -45,10 +48,12 @@ class TrayMenuSurface : public PairedTransientSurfaceHost {
   void applyInputRegion();
 
  private:
-  [[nodiscard]] bool ensureSurface(const QString& screen_name, int screen_x, int screen_y, DbusMenuModel* model);
+  void closePendingDismiss();
   void destroySurface();
   void setMenuVisible(bool visible);
 
+  QPointer<QScreen> reserved_output_;
+  std::unique_ptr<Holonight::Wayland::LayerSurfaceHost> pending_dismiss_;
   DbusMenuClient* active_client_{nullptr};
   DbusMenuModel* active_model_{nullptr};
   bool menu_visible_{false};

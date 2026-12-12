@@ -7,7 +7,6 @@
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QMetaMethod>
-#include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQmlProperty>
 #include <QQuickView>
@@ -35,6 +34,21 @@ QScreen* screenForMenuRequest(const QString& screen_name, int screen_x, int scre
   return QGuiApplication::primaryScreen();
 }
 
+LayerSurfaceSpec dismissSpec(QScreen* screen) {
+  return {
+      .output = screen,
+      .name_space = QStringLiteral("tray-menu-dismiss"),
+      .layer = Layer::Top,
+      .anchors = Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+      .width = 0,
+      .height = 0,
+      .exclusive_zone = 0,
+      .qml_url = QUrl(QStringLiteral("qrc:/HolonightShell/Tray/TrayMenuDismissOverlay.qml")),
+      .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
+      .color = Qt::transparent,
+  };
+}
+
 bool hasOpenableSubmenu(const DbusMenuModel* model) {
   if (model == nullptr) {
     return false;
@@ -55,29 +69,55 @@ bool hasOpenableSubmenu(const DbusMenuModel* model) {
 TrayMenuSurface::TrayMenuSurface(QObject* parent) : PairedTransientSurfaceHost("TrayMenuSurface", parent) {}
 TrayMenuSurface::~TrayMenuSurface() { destroySurface(); }
 
-void TrayMenuSurface::show(const QString& screen_name, int screen_x, int screen_y, DbusMenuModel* model,
-                           DbusMenuClient* client) {
-  destroySurface();
+bool TrayMenuSurface::reserve(const QString& key, const QString& screen_name, int screen_x, int screen_y) {
+  auto* screen = screenForMenuRequest(screen_name, screen_x, screen_y);
+  if (!screen || !request.open(key, screen->name(), true)) {
+    return false;
+  }
+
+  reserved_output_ = screen;
+  if (providerAvailable()) {
+    pending_dismiss_ = std::make_unique<LayerSurfaceHost>();
+    const QPointer<LayerSurfaceHost> pending = pending_dismiss_.get();
+    const auto dismiss = [this, pending] {
+      if (pending && pending == pending_dismiss_.get()) {
+        hide();
+      }
+    };
+    connect(pending, &LayerSurfaceHost::closed, this, dismiss, Qt::QueuedConnection);
+    connect(pending, &LayerSurfaceHost::failed, this, dismiss, Qt::QueuedConnection);
+    if (!openHost(*pending, dismissSpec(screen))) {
+      hide();
+      return false;
+    }
+  }
+  return true;
+}
+
+void TrayMenuSurface::show(int screen_x, int screen_y, DbusMenuModel* model, DbusMenuClient* client) {
+  closePendingDismiss();
   if (model != nullptr) {
     model->setParent(this);
   }
   active_model_ = model;
   active_client_ = client;
-  setMenuVisible(ensureSurface(screen_name, screen_x, screen_y, model));
+  if (!reserved_output_ || !openPair(surfaceSpec(reserved_output_, screen_x, screen_y, model))) {
+    hide();
+  }
 }
 
 void TrayMenuSurface::hide() {
   destroySurface();
   setMenuVisible(false);
+  emit requestEnded();
+  request.finish();
 }
 
-bool TrayMenuSurface::ensureSurface(const QString& screen_name, int screen_x, int screen_y, DbusMenuModel* model) {
-  QScreen* screen = screenForMenuRequest(screen_name, screen_x, screen_y);
-  if (screen == nullptr) {
-    qCritical("TrayMenuSurface: no screen available");
-    return false;
+void TrayMenuSurface::closePendingDismiss() {
+  if (auto* pending = pending_dismiss_.release()) {
+    pending->close();
+    pending->deleteLater();
   }
-  return openPair(surfaceSpec(screen, screen_x, screen_y, model));
 }
 
 PairedLayerSurfaceSpec TrayMenuSurface::surfaceSpec(QScreen* screen, int screen_x, int screen_y, DbusMenuModel* model) {
@@ -87,19 +127,7 @@ PairedLayerSurfaceSpec TrayMenuSurface::surfaceSpec(QScreen* screen, int screen_
   const auto geometry = trayMenuGeometry(screen_geometry, placement);
 
   return {
-      .dismiss =
-          {
-              .output = screen,
-              .name_space = QStringLiteral("tray-menu-dismiss"),
-              .layer = Layer::Top,
-              .anchors = Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
-              .width = 0,
-              .height = 0,
-              .exclusive_zone = 0,
-              .qml_url = QUrl(QStringLiteral("qrc:/HolonightShell/Tray/TrayMenuDismissOverlay.qml")),
-              .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
-              .color = Qt::transparent,
-          },
+      .dismiss = dismissSpec(screen),
       .content =
           {
               .output = screen,
@@ -158,6 +186,10 @@ void TrayMenuSurface::activateItem(int item_id) {
 }
 
 void TrayMenuSurface::close() {
+  if (pending_dismiss_) {
+    hide();
+    return;
+  }
   const QPointer<QQuickView> menu = contentView();
   QTimer::singleShot(0, this, [this, menu] {
     if (!menu || menu != contentView()) {
@@ -169,19 +201,6 @@ void TrayMenuSurface::close() {
       hide();
     }
   });
-}
-
-bool TrayMenuSurface::eventFilter(QObject* watched, QEvent* event) {
-  if (event->type() == QEvent::MouseButtonRelease) {
-    const auto* bar = qobject_cast<QQuickView*>(watched);
-    const auto* release = static_cast<QMouseEvent*>(event);
-    const auto* menu = contentView();
-    if (menu != nullptr && bar != nullptr && bar->screen() == menu->screen() &&
-        QRectF(QPointF(), bar->size()).contains(release->position())) {
-      close();
-    }
-  }
-  return PairedTransientSurfaceHost::eventFilter(watched, event);
 }
 
 void TrayMenuSurface::onPairOpened() {
@@ -204,15 +223,14 @@ void TrayMenuSurface::onPairConfigured() {
 void TrayMenuSurface::onPairTerminated() {
   applied_input_region_ = {};
   setMenuVisible(false);
-  if (hasPendingPair()) {
-    return;
-  }
-  active_client_ = nullptr;
-  delete active_model_;
-  active_model_ = nullptr;
+  destroySurface();
+  emit requestEnded();
+  request.finish();
 }
 
 void TrayMenuSurface::destroySurface() {
+  closePendingDismiss();
+  reserved_output_.clear();
   clearPendingPair();
   closePair();
   applied_input_region_ = {};

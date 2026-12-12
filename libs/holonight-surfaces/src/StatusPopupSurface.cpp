@@ -12,18 +12,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QScreen>
 #include <QThread>
-#include <QtGui/qguiapplication_platform.h>
 
 #include <atomic>
 #include <memory>
-#include <wayland-client-core.h>
 
 using namespace Holonight::Wayland;
 
@@ -145,51 +142,37 @@ StatusPopupSurface::StatusPopupSurface(QObject* parent) : PairedTransientSurface
 StatusPopupSurface::~StatusPopupSurface() { destroySurface(); }
 
 void StatusPopupSurface::toggle(const QString& popup_id, const QString& screen_name, int anchor_x, int anchor_width) {
-  if (popup_visible_ && active_popup_id_ == popup_id) {
+  if (!request.begin && popup_visible_ && active_popup_id_ == popup_id && current_screen_ &&
+      current_screen_->name() == screen_name) {
     hide();
     return;
   }
-  show(popup_id, screen_name, anchor_x, anchor_width);
+  if (request.open(popup_id, screen_name, true)) {
+    showRequested(popup_id, screen_name, anchor_x, anchor_width);
+  }
 }
 
 void StatusPopupSurface::show(const QString& popup_id, const QString& screen_name, int anchor_x, int anchor_width) {
-  const bool replacing = contentView() != nullptr;
-  destroySurface();
-  if (replacing) {
-    // Send the old layer's destruction before loading the replacement QML.
-    const auto* wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
-    if (wayland != nullptr && wayland->display() != nullptr) {
-      wl_display_flush(wayland->display());
-    }
+  if (request.open(popup_id, screen_name)) {
+    showRequested(popup_id, screen_name, anchor_x, anchor_width);
   }
-  setPopupVisible(ensureSurface(popup_id, screen_name, anchor_x, anchor_width));
+}
+
+void StatusPopupSurface::showRequested(const QString& popup_id, const QString& screen_name, int anchor_x,
+                                       int anchor_width) {
+  destroySurface();
+  const bool opened = ensureSurface(popup_id, screen_name, anchor_x, anchor_width);
+  setPopupVisible(opened);
+  if (!opened && !hasPendingPair()) {
+    request.finish();
+  }
 }
 
 void StatusPopupSurface::hide() {
   destroySurface();
   setPopupVisible(false);
   setActivePopupId({});
-}
-
-bool StatusPopupSurface::eventFilter(QObject* watched, QEvent* event) {
-  if (event->type() == QEvent::MouseButtonRelease) {
-    const auto* release = dynamic_cast<QMouseEvent*>(event);
-    const auto* bar = qobject_cast<QQuickView*>(watched);
-    const QPointer<QQuickView> popup = contentView();
-    if (popup && bar != nullptr && release != nullptr && release->button() == Qt::LeftButton &&
-        QRectF(QPointF(), bar->size()).contains(release->position())) {
-      // Let the bar handle the click first. It may close or replace this popup.
-      QMetaObject::invokeMethod(
-          this,
-          [this, popup] {
-            if (popup && popup == contentView()) {
-              hide();
-            }
-          },
-          Qt::QueuedConnection);
-    }
-  }
-  return PairedTransientSurfaceHost::eventFilter(watched, event);
+  request.finish();
 }
 
 bool StatusPopupSurface::ensureSurface(const QString& popup_id, const QString& screen_name, int anchor_x,
@@ -362,6 +345,7 @@ void StatusPopupSurface::onPairTerminated() {
   setPopupVisible(false);
   if (!hasPendingPair()) {
     setActivePopupId({});
+    request.finish();
   }
 }
 

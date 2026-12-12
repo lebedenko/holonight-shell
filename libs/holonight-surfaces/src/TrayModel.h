@@ -63,7 +63,7 @@ class TrayModel : public QAbstractListModel {
   Q_INVOKABLE void activate(const QString& key, int screen_x, int screen_y);
   Q_INVOKABLE void secondaryActivate(const QString& key, int screen_x, int screen_y);
   Q_INVOKABLE void scroll(const QString& key, int delta, const QString& orientation);
-  Q_INVOKABLE void openContextMenu(const QString& key, int screen_x, int screen_y);
+  Q_INVOKABLE void openContextMenu(const QString& key, int screen_x, int screen_y, const QString& screen_name = {});
 
  Q_SIGNALS:
   void revisionChanged();

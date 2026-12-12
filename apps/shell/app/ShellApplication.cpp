@@ -55,6 +55,7 @@ using namespace HoloNight::ShellConfig;
 #include "ShellRuntime.h"
 #include "SidebarManager.h"
 #include "StatusPopupSurface.h"
+#include "SurfaceRequest.h"
 #include "SuspendInhibitorService.h"
 #include "SystemInfoService.h"
 #include "TooltipSurface.h"
@@ -69,11 +70,13 @@ using namespace HoloNight::ShellConfig;
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QLoggingCategory>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QQuickView>
 #include <QScreen>
 #include <QSet>
 #include <QTimer>
+#include <QtGui/qguiapplication_platform.h>
 #include <QtQml/qqml.h>
 #include <QtQml/qqmlengine.h>
 #include <QtWaylandClient/QWaylandClientExtension>
@@ -84,6 +87,7 @@ using namespace HoloNight::ShellConfig;
 #include <cstdio>
 #include <holonight/wayland/layershellcontext.h>
 #include <utility>
+#include <wayland-client-core.h>
 
 Q_LOGGING_CATEGORY(lcWidgetCoord, "holonight.widgets")
 
@@ -258,6 +262,25 @@ ShellApplication::ShellApplication(QObject* parent)
       suspend_inhibitor_service_(new SuspendInhibitorService(this)),
       screen_saver_adaptor_(new ScreenSaverAdaptor(idle_service_, this)),
       control_server_(new ControlServer(this)) {
+  coordinateSurface(
+      status_popup_surface_->request, [this] { status_popup_surface_->hide(); },
+      [this] { status_popup_surface_->hide(); });
+  coordinateSurface(
+      launcher_surface_->request, [this] { launcher_surface_->hide(); }, [this] { launcher_surface_->retire(); },
+      [this] { return launcher_surface_->closing(); });
+  coordinateSurface(
+      tray_menu_surface_->request, [this] { tray_menu_surface_->hide(); }, [this] { tray_menu_surface_->hide(); });
+  auto* context = Holonight::Wayland::LayerShellContext::instance();
+  connect(context, &Holonight::Wayland::LayerShellContext::availabilityChanged, this, [this, context] {
+    if (!context->isAvailable()) {
+      retireInteractiveSurface();
+    }
+  });
+  connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this](QScreen* screen) {
+    if (interactive_surface_.owner && interactive_surface_.output == screen->name()) {
+      retireInteractiveSurface();
+    }
+  });
   session_integration_service_->setExpectedCursorTheme(appearance_->cursorTheme());
   connect(appearance_, &AppearanceService::cursorThemeChanged, this,
           [this] { session_integration_service_->setExpectedCursorTheme(appearance_->cursorTheme()); });
@@ -328,6 +351,9 @@ void ShellApplication::registerQmlTypes() {
   connect(config_service_, &ConfigService::taskbarChanged, this, configure_windows);
   window_surface_ = new WindowSurface(this);
   auto* window_surface = window_surface_;
+  coordinateSurface(
+      window_surface->request, [window_surface] { window_surface->hide(); },
+      [window_surface] { window_surface->hide(); });
   reg(window_surface, "WindowSurface");
   auto* thumbnails = new OverviewThumbnails(this);
   reg(thumbnails, "OverviewThumbnails");
@@ -408,12 +434,22 @@ void ShellApplication::startServices() {
   connect(config_service_, &ConfigService::barWorkspacesChanged, this,
           [this] { workspace_presentation_->setWorkspaceDisplayCount(config_service_->barWorkspaces().count); });
   connect(compositor_, &CompositorService::revisionChanged, this, [this] {
-    const QString key =
-        compositor_->focusedOutput() + QLatin1Char(':') + QString::number(compositor_->focusedWorkspaceRow());
-    if (!compositor_navigation_key_.isEmpty() && key != compositor_navigation_key_) {
+    QSet<QPair<QString, QString>> visible_workspaces;
+    for (const auto& workspace : compositor_->snapshot().workspaces) {
+      if (!workspace.active) {
+        continue;
+      }
+      if (workspace.outputs.isEmpty()) {
+        visible_workspaces.insert({{}, workspace.id});
+      }
+      for (const auto& output : workspace.outputs) {
+        visible_workspaces.insert({output, workspace.id});
+      }
+    }
+    if (!visible_workspaces_.isEmpty() && visible_workspaces_ != visible_workspaces) {
       closeTransientOverlays();
     }
-    compositor_navigation_key_ = key;
+    visible_workspaces_ = std::move(visible_workspaces);
   });
 
   compositor_->start();
@@ -545,10 +581,8 @@ void ShellApplication::startShell() {
   }
 
   layer_shell_manager_ = std::make_unique<LayerShellManager>(tray_model_, this);
-  connect(layer_shell_manager_.get(), &PerMonitorLayerManager::surfaceCreated, status_popup_surface_,
-          [this](QQuickView* view) { view->installEventFilter(status_popup_surface_); });
-  connect(layer_shell_manager_.get(), &PerMonitorLayerManager::surfaceCreated, tray_menu_surface_,
-          [this](QQuickView* view) { view->installEventFilter(tray_menu_surface_); });
+  connect(layer_shell_manager_.get(), &PerMonitorLayerManager::surfaceCreated, this,
+          [this](QQuickView* view) { view->installEventFilter(this); });
   background_manager_ = std::make_unique<BackgroundManager>(config_service_, this);
   const auto update_desktop_input = [this] {
     const bool supported = integration_->integration() && integration_->integration()->windowPresentationPolicy() ==
@@ -614,6 +648,9 @@ void ShellApplication::startLayerSurfaces() {
   // Register as a QML singleton before any QML loads so ClockSection.qml can call
   // SidebarManager.toggle() once T-014 wires the clock trigger.
   sidebar_manager_ = std::make_unique<SidebarManager>(this);
+  coordinateSurface(
+      sidebar_manager_->request, [this] { sidebar_manager_->closeAll(); }, [this] { sidebar_manager_->retire(); },
+      [this] { return !sidebar_manager_->isOpen(interactive_surface_.output); });
   QQmlEngine::setObjectOwnership(sidebar_manager_.get(), QQmlEngine::CppOwnership);
   qmlRegisterSingletonType<SidebarManager>(
       "HolonightShell", 1, 0, "SidebarManager",
@@ -648,16 +685,90 @@ void ShellApplication::startLayerSurfaces() {
   connect(config_service_, &ConfigService::widgetsConfigChanged, this, &ShellApplication::rebuildWidgets);
 }
 
-void ShellApplication::closeTransientOverlays() {
-  tooltip_surface_->hide();
-  status_popup_surface_->hide();
-  launcher_surface_->hide();
-  if (window_surface_ != nullptr) {
-    window_surface_->hide();
+void ShellApplication::coordinateSurface(SurfaceRequest& request, std::function<void()> dismiss,
+                                         std::function<void()> retire, std::function<bool()> closing) {
+  request.begin = [this, &request, dismiss = std::move(dismiss), retire = std::move(retire),
+                   closing = std::move(closing)](const QString& trigger, const QString& output, bool toggle) {
+    QString resolved_output = output;
+    const auto screens = QGuiApplication::screens();
+    if (std::ranges::none_of(screens, [&](const QScreen* screen) { return screen->name() == output; })) {
+      const auto* primary = QGuiApplication::primaryScreen();
+      if (!primary) {
+        return false;
+      }
+      resolved_output = primary->name();
+    }
+
+    if (toggle && interactive_surface_.owner == &request && interactive_surface_.trigger == trigger &&
+        interactive_surface_.output == resolved_output && (!closing || !closing())) {
+      dismiss();
+      return false;
+    }
+
+    ++interactive_generation_;
+    auto outgoing = std::exchange(interactive_surface_, {});
+    tooltip_surface_->setSuppressed(true);
+    if (outgoing.retire) {
+      outgoing.retire();
+      // Send the role destruction before loading the replacement QML.
+      const auto* wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
+      if (wayland && wayland->display()) {
+        wl_display_flush(wayland->display());
+      }
+    }
+    interactive_surface_ = {&request, trigger, resolved_output, dismiss, retire};
+    return true;
+  };
+
+  request.finished = [this, &request] {
+    if (interactive_surface_.owner == &request) {
+      interactive_surface_ = {};
+      ++interactive_generation_;
+      tooltip_surface_->setSuppressed(false);
+    }
+  };
+}
+
+void ShellApplication::retireInteractiveSurface() {
+  auto outgoing = std::exchange(interactive_surface_, {});
+  ++interactive_generation_;
+  if (outgoing.retire) {
+    outgoing.retire();
   }
-  tray_menu_surface_->hide();
-  if (sidebar_manager_ != nullptr) {
-    sidebar_manager_->closeAll();
+  tooltip_surface_->setSuppressed(false);
+}
+
+bool ShellApplication::eventFilter(QObject* watched, QEvent* event) {
+  if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick ||
+      event->type() == QEvent::TouchBegin) {
+    tooltip_surface_->cancelHovers();
+  }
+  if (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::TouchEnd) {
+    const auto* bar = qobject_cast<QQuickView*>(watched);
+    const auto* pointer = static_cast<QPointerEvent*>(event);
+    if (bar && !pointer->points().empty() &&
+        QRectF(QPointF(), bar->size()).contains(pointer->points().constFirst().position())) {
+      const quint64 generation = interactive_generation_;
+      // Deliver the click to the bar first. Its action can dismiss or replace the request.
+      QMetaObject::invokeMethod(
+          this,
+          [this, generation] {
+            if (generation == interactive_generation_ && interactive_surface_.dismiss) {
+              auto dismiss = interactive_surface_.dismiss;
+              dismiss();
+            }
+          },
+          Qt::QueuedConnection);
+    }
+  }
+  return QObject::eventFilter(watched, event);
+}
+
+void ShellApplication::closeTransientOverlays() {
+  tooltip_surface_->cancelHovers();
+  if (interactive_surface_.dismiss) {
+    auto dismiss = interactive_surface_.dismiss;
+    dismiss();
   }
 }
 

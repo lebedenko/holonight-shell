@@ -78,6 +78,7 @@ BarSection {
         delegate: Controls.Button {
             id: task
             hoverEnabled: true
+            required property string groupKey
             required property string appId
             required property string title
             required property var windows
@@ -151,14 +152,14 @@ BarSection {
             onClicked: {
                 tooltip.dismissForClick()
                 if (windows.length === 1) WindowPresentation.click(windows[0].windowId)
-                else WindowSurface.chooser(windows.map(w => w.windowId), root.barMonitorName, root.globalAnchor(task))
+                else WindowSurface.chooser(windows.map(w => w.windowId), root.barMonitorName, root.globalAnchor(task), task.groupKey)
             }
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: {
                     tooltip.dismissForClick()
                     if (task.windows.length === 1) WindowSurface.menu(task.windows[0].windowId, root.barMonitorName, root.globalAnchor(task))
-                    else WindowSurface.chooser(task.windows.map(w => w.windowId), root.barMonitorName, root.globalAnchor(task))
+                    else WindowSurface.chooser(task.windows.map(w => w.windowId), root.barMonitorName, root.globalAnchor(task), task.groupKey)
                 }
             }
         }

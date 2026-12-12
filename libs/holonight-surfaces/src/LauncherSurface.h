@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LauncherSurfaceLifecycle.h"
+#include "SurfaceRequest.h"
 #include "TransientSurfaceHost.h"
 
 #include <QObject>
@@ -19,6 +20,8 @@ class LauncherSurface : public TransientSurfaceHost {
   Q_PROPERTY(bool visible READ isVisible NOTIFY visibleChanged)
 
  public:
+  SurfaceRequest request;
+
   explicit LauncherSurface(QObject* parent = nullptr);
   ~LauncherSurface() override;
 
@@ -32,6 +35,8 @@ class LauncherSurface : public TransientSurfaceHost {
   [[nodiscard]] bool clipboardMode() const { return clipboard_mode_; }
   void setClipboardMode(bool clipboard);
   void setEngineDecorator(std::function<void(QQmlEngine&)> decorator);
+  void retire();
+  [[nodiscard]] bool closing() const { return lifecycle_.closing(); }
   void toggleClipboard(const QString& screen_name);
 
   Q_INVOKABLE void toggle(const QString& screen_name = {});

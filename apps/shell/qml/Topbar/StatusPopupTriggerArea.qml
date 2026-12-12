@@ -24,7 +24,6 @@ Item {
         gesturePolicy: TapHandler.ReleaseWithinBounds
 
         onTapped: {
-            TooltipSurface.hide()
             const globalPos = root.mapToGlobal(0, 0)
             StatusPopupSurface.toggle(root.popupId, root.barMonitorName,
                                       Math.round(globalPos.x), Math.round(root.width))

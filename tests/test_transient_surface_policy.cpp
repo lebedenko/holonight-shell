@@ -118,7 +118,12 @@ TEST(TransientSurfacePolicy, DesktopMenuUsesOutputCoordinatesIgnoringReservedBar
   EXPECT_EQ(desktop.margin_top, 0);
   EXPECT_EQ(desktop.margin_bottom, 0);
 
-  EXPECT_EQ(WindowSurface::surfaceSpec(screen).exclusive_zone, -1);
+  const auto taskbar = WindowSurface::surfaceSpec(screen);
+  EXPECT_EQ(taskbar.exclusive_zone, -1);
+  EXPECT_EQ(taskbar.input_region_policy, InputRegionPolicy::Region);
+  EXPECT_FALSE(taskbar.input_region.contains(QPoint(0, kBarHeight - 1)));
+  EXPECT_TRUE(taskbar.input_region.contains(QPoint(0, kBarHeight)));
+  EXPECT_EQ(WindowSurface::surfaceSpec(screen, false, true).input_region_policy, InputRegionPolicy::Default);
 }
 
 TEST(TransientSurfacePolicy, DescribesOsdPlacementAndInputPolicy) {
@@ -152,6 +157,7 @@ TEST(TransientSurfacePolicy, ComputesTooltipGeometryInSpec) {
   const LayerSurfaceSpec spec = TooltipSurface::surfaceSpec(screen, anchor_x, 40);
   expectTransientDefaults(spec, screen);
   EXPECT_EQ(spec.name_space, QStringLiteral("tooltip"));
+  EXPECT_EQ(spec.input_region_policy, InputRegionPolicy::Empty);
   EXPECT_EQ(spec.layer, Layer::Top);
   EXPECT_EQ(spec.anchors, Anchor::Top | Anchor::Left);
   EXPECT_EQ(spec.width, TooltipGeometry::kWidth);

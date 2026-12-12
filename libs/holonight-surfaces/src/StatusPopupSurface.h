@@ -2,6 +2,7 @@
 
 #include "PairedTransientSurfaceHost.h"
 #include "StatusPopupGeometry.h"
+#include "SurfaceRequest.h"
 
 #include <QQmlEngine>
 #include <QString>
@@ -18,6 +19,8 @@ class StatusPopupSurface : public PairedTransientSurfaceHost {
   Q_PROPERTY(QString activePopupId READ activePopupId NOTIFY activePopupChanged)
 
  public:
+  SurfaceRequest request;
+
   explicit StatusPopupSurface(QObject* parent = nullptr);
   ~StatusPopupSurface() override;
   StatusPopupSurface(const StatusPopupSurface&) = delete;
@@ -39,7 +42,6 @@ class StatusPopupSurface : public PairedTransientSurfaceHost {
   void activePopupChanged();
 
  protected:
-  bool eventFilter(QObject* watched, QEvent* event) override;
   void onPairOpened() override;
   void onPairConfigured() override;
   void onPairTerminated() override;
@@ -49,6 +51,7 @@ class StatusPopupSurface : public PairedTransientSurfaceHost {
 
  private:
   [[nodiscard]] bool ensureSurface(const QString& popup_id, const QString& screen_name, int anchor_x, int anchor_width);
+  void showRequested(const QString& popup_id, const QString& screen_name, int anchor_x, int anchor_width);
   void destroySurface();
   void updateSurfacePlacement();
   void setPopupVisible(bool visible);

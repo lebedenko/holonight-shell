@@ -220,7 +220,7 @@ Item {
             if (mouse.button === Qt.LeftButton) {
                 TrayModel.activate(root.itemKey, pos.x, pos.y)
             } else if (mouse.button === Qt.RightButton) {
-                TrayModel.openContextMenu(root.itemKey, pos.x, pos.y)
+                TrayModel.openContextMenu(root.itemKey, pos.x, pos.y, root.barMonitorName)
             } else if (mouse.button === Qt.MiddleButton) {
                 TrayModel.secondaryActivate(root.itemKey, pos.x, pos.y)
             }
@@ -249,6 +249,5 @@ Item {
                    : root.status
         iconName: root.tooltipIconName.length > 0 ? root.tooltipIconName : root.iconName
         anchorToPointerX: true
-        blockRetriggerUntilExit: true
     }
 }

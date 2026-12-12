@@ -347,21 +347,32 @@ void TrayModel::scroll(const QString& key, int delta, const QString& orientation
   qCInfo(lcTrayModel) << "scroll" << key << delta << orientation;
 }
 
-void TrayModel::openContextMenu(const QString& key, int screen_x, int screen_y) {
+void TrayModel::openContextMenu(const QString& key, int screen_x, int screen_y, const QString& screen_name) {
   auto pos = index_by_key_.find(key);
   if (pos == index_by_key_.end()) {
     return;
   }
   qCInfo(lcTrayModel) << "openContextMenu" << key << screen_x << screen_y;
+  if (menu_surface_ != nullptr && !menu_surface_->reserve(key, screen_name, screen_x, screen_y)) {
+    return;
+  }
   const TrayItem& item = rows_.at(pos.value()).second;
   fetchMenuPath(key, item, screen_x, screen_y);
 }
 
-void TrayModel::setMenuSurface(TrayMenuSurface* surface) { menu_surface_ = surface; }
+void TrayModel::setMenuSurface(TrayMenuSurface* surface) {
+  menu_surface_ = surface;
+  connect(surface, &TrayMenuSurface::requestEnded, this, [this] {
+    ++menu_request_;
+    if (menu_client_ != nullptr) {
+      menu_client_->close();
+    }
+  });
+}
 
 void TrayModel::showContextMenu(DbusMenuModel* model, int screen_x, int screen_y) {
   if (menu_surface_ != nullptr) {
-    menu_surface_->show(QString{}, screen_x, screen_y, model, menu_client_);
+    menu_surface_->show(screen_x, screen_y, model, menu_client_);
   }
 }
 
@@ -376,6 +387,14 @@ void TrayModel::fetchMenuPath(const QString& key, const TrayItem& item, int scre
   static constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
   static constexpr auto kSniIface = "org.kde.StatusNotifierItem";
   const auto request = ++menu_request_;
+  const auto fallback = [this, request, service = item.service, path = item.object_path, screen_x, screen_y] {
+    if (request == menu_request_) {
+      if (menu_surface_ != nullptr) {
+        menu_surface_->hide();
+      }
+      callContextMenuFallback(service, path, screen_x, screen_y);
+    }
+  };
 
   auto msg =
       QDBusMessage::createMethodCall(item.service, item.object_path, QLatin1String(kPropsIface), QStringLiteral("Get"));
@@ -383,8 +402,7 @@ void TrayModel::fetchMenuPath(const QString& key, const TrayItem& item, int scre
   auto* pending = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(msg, 5000), this);
   connect(
       pending, &QDBusPendingCallWatcher::finished, this,
-      [this, key, service = item.service, object_path = item.object_path, screen_x, screen_y,
-       request](QDBusPendingCallWatcher* ptr) {
+      [this, key, service = item.service, screen_x, screen_y, request, fallback](QDBusPendingCallWatcher* ptr) {
         ptr->deleteLater();
         if (request != menu_request_) {
           return;
@@ -392,7 +410,7 @@ void TrayModel::fetchMenuPath(const QString& key, const TrayItem& item, int scre
         QDBusPendingReply<QDBusVariant> reply = *ptr;
         if (reply.isError()) {
           qCInfo(lcTrayModel) << "Get Menu failed for" << key << "— ContextMenu fallback";
-          callContextMenuFallback(service, object_path, screen_x, screen_y);
+          fallback();
           return;
         }
 
@@ -401,32 +419,28 @@ void TrayModel::fetchMenuPath(const QString& key, const TrayItem& item, int scre
 
         if (menu_path.isEmpty() || menu_path == QLatin1String("/") || menu_path == QLatin1String("/NO_DBUSMENU")) {
           qCInfo(lcTrayModel) << "No Menu for" << key << "— ContextMenu fallback";
-          callContextMenuFallback(service, object_path, screen_x, screen_y);
+          fallback();
           return;
         }
 
         qCInfo(lcTrayModel) << "opening DBusMenu for" << key << menu_path;
-        if (menu_surface_ != nullptr) {
-          menu_surface_->hide();
-        }
         delete menu_client_;
         menu_client_ = new DbusMenuClient(this);
         connect(menu_client_, &DbusMenuClient::menuReady, this, [this, request](DbusMenuModel* model, int x, int y) {
           if (request == menu_request_) {
             showContextMenu(model, x, y);
+          } else {
+            model->deleteLater();
           }
         });
-        connect(menu_client_, &DbusMenuClient::menuObjectMissing, this,
-                [this, request, service, object_path, screen_x, screen_y] {
-                  if (request == menu_request_) {
-                    callContextMenuFallback(service, object_path, screen_x, screen_y);
-                  }
-                });
-        if (menu_surface_ != nullptr) {
-          connect(menu_client_, &DbusMenuClient::menuClosed, menu_surface_, &TrayMenuSurface::hide);
-        }
-        connect(menu_client_, &DbusMenuClient::menuFailed, this,
-                [] { qCWarning(lcTrayModel) << "DBusMenu fetch failed"; });
+        connect(menu_client_, &DbusMenuClient::menuObjectMissing, this, fallback);
+        const auto dismiss = [this, request] {
+          if (request == menu_request_ && menu_surface_ != nullptr) {
+            menu_surface_->hide();
+          }
+        };
+        connect(menu_client_, &DbusMenuClient::menuClosed, this, dismiss);
+        connect(menu_client_, &DbusMenuClient::menuFailed, this, dismiss);
         menu_client_->open(service, menu_path, screen_x, screen_y);
       });
 }

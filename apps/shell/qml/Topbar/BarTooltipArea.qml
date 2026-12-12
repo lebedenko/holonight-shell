@@ -14,8 +14,11 @@ Item {
     property int signalStrength: 100
     property int showDelay: 450
     property bool anchorToPointerX: false
-    property bool blockRetriggerUntilExit: true
-    property bool tooltipTriggeredDuringHover: false
+    property bool dismissOnPointerMovement: false
+
+    property bool blockedUntilExit: false
+    property bool revealed: false
+    property point revealPosition
 
     anchors.fill: parent
 
@@ -23,25 +26,30 @@ Item {
         id: hoverHandler
         onHoveredChanged: {
             if (hovered) {
-                root.scheduleTooltip()
+                if (TooltipSurface.suppressed)
+                    root.blockedUntilExit = true
+                if (root.enabled && !root.blockedUntilExit)
+                    showTimer.restart()
             } else {
-                showTimer.stop()
-                TooltipSurface.hide()
-                root.tooltipTriggeredDuringHover = false
+                root.dismissForClick()
+                root.blockedUntilExit = false
             }
+        }
+        onPointChanged: {
+            if (!root.dismissOnPointerMovement || !root.revealed)
+                return
+            const position = root.mapToGlobal(point.position)
+            const dx = position.x - root.revealPosition.x
+            const dy = position.y - root.revealPosition.y
+            if (dx * dx + dy * dy > 16)
+                root.dismissForClick()
         }
     }
 
     onEnabledChanged: {
-        if (enabled && hoverHandler.hovered) {
-            root.scheduleTooltip()
-        } else {
-            showTimer.stop()
-            TooltipSurface.hide()
-            root.tooltipTriggeredDuringHover = false
-        }
+        if (!enabled)
+            dismissForClick()
     }
-
     onTitleChanged: refreshVisibleTooltip()
     onDescriptionChanged: refreshVisibleTooltip()
     onIconNameChanged: refreshVisibleTooltip()
@@ -52,95 +60,39 @@ Item {
     Timer {
         id: showTimer
         interval: root.showDelay
-        repeat: false
-        onTriggered: root.showTooltip()
+        onTriggered: {
+            if (!root.enabled || !hoverHandler.hovered || root.blockedUntilExit
+                    || TooltipSurface.suppressed || root.title.length === 0)
+                return
+            root.revealPosition = root.mapToGlobal(hoverHandler.point.position)
+            root.revealed = true
+            root.blockedUntilExit = true
+            const anchorX = root.anchorToPointerX ? root.revealPosition.x : root.mapToGlobal(0, 0).x
+            TooltipSurface.showFor(root, root.barMonitorName, Math.round(anchorX),
+                                   root.anchorToPointerX ? 0 : Math.round(root.width),
+                                   root.title, root.description, root.iconName, root.batteryPercent,
+                                   root.charging, root.signalStrength)
+        }
     }
 
     Connections {
-        target: StatusPopupSurface
-        function onPopupVisibleChanged() { root.handleOtherPopupVisibilityChanged(StatusPopupSurface.popupVisible) }
-    }
-
-    Connections {
-        target: TrayMenuSurface
-        function onMenuVisibleChanged() { root.handleOtherPopupVisibilityChanged(TrayMenuSurface.menuVisible) }
-    }
-
-    Connections {
-        target: WindowSurface
-        function onChanged() { root.handleOtherPopupVisibilityChanged(WindowSurface.visible) }
-    }
-
-    function anyOtherPopupVisible() {
-        return StatusPopupSurface.popupVisible || TrayMenuSurface.menuVisible || WindowSurface.visible
-    }
-
-    function scheduleTooltip() {
-        showTimer.stop()
-        if (!root.enabled || !hoverHandler.hovered) {
-            return
+        target: TooltipSurface
+        function onHoversCancelled(output) {
+            if (output.length === 0 || output === root.barMonitorName)
+                root.dismissForClick()
         }
-        if (root.blockRetriggerUntilExit && root.tooltipTriggeredDuringHover) {
-            return
-        }
-        if (root.anyOtherPopupVisible()) {
-            root.tooltipTriggeredDuringHover = true
-            return
-        }
-        showTimer.restart()
-    }
-
-    function handleOtherPopupVisibilityChanged(visible) {
-        if (!visible || !hoverHandler.hovered) {
-            return
-        }
-        showTimer.stop()
-        TooltipSurface.hide()
-        if (root.blockRetriggerUntilExit) {
-            root.tooltipTriggeredDuringHover = true
-        }
-    }
-
-    function showTooltip() {
-        if (root.blockRetriggerUntilExit && root.tooltipTriggeredDuringHover) {
-            return
-        }
-        if (root.anyOtherPopupVisible()) {
-            root.tooltipTriggeredDuringHover = true
-            return
-        }
-        root.showTooltipNow()
-    }
-
-    function showTooltipNow() {
-        if (!root.enabled || !hoverHandler.hovered || root.title.length === 0) {
-            return
-        }
-        if (root.anyOtherPopupVisible()) {
-            root.tooltipTriggeredDuringHover = true
-            return
-        }
-
-        const pointerX = hoverHandler.point.position.x
-        const globalPoint = root.mapToGlobal(root.anchorToPointerX ? pointerX : 0, 0)
-        const anchorWidth = root.anchorToPointerX ? 0 : Math.round(root.width)
-        TooltipSurface.show(barMonitorName, Math.round(globalPoint.x), anchorWidth,
-                            root.title, root.description, root.iconName, root.batteryPercent,
-                            root.charging, root.signalStrength)
-        root.tooltipTriggeredDuringHover = true
     }
 
     function dismissForClick() {
         showTimer.stop()
-        TooltipSurface.hide()
-        if (root.blockRetriggerUntilExit) {
-            root.tooltipTriggeredDuringHover = true
-        }
+        if (hoverHandler.hovered)
+            blockedUntilExit = true
+        revealed = false
+        TooltipSurface.hideFor(root)
     }
 
     function refreshVisibleTooltip() {
-        if (root.enabled && hoverHandler.hovered && TooltipSurface.tooltipVisible) {
-            root.showTooltipNow()
-        }
+        if (revealed)
+            TooltipSurface.updateFor(root, title, description, iconName, batteryPercent, charging, signalStrength)
     }
 }

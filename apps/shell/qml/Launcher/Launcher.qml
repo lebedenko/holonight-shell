@@ -70,7 +70,7 @@ Item {
 
     function restoreClipboard(row) {
         if (row && ClipboardHistory.recall(row.entryId))
-            root.startClose()
+            LauncherSurface.hide()
     }
 
     function forceReopen() {
@@ -86,7 +86,7 @@ Item {
         closeAnimation.start()
     }
 
-    Keys.onEscapePressed: root.startClose()
+    Keys.onEscapePressed: LauncherSurface.hide()
 
     Connections {
         target: LauncherService
@@ -94,7 +94,7 @@ Item {
             root.HnInputInteraction.suppressHover()
         }
         function onLaunched() {
-            root.startClose()
+            LauncherSurface.hide()
         }
     }
 
@@ -147,7 +147,8 @@ Item {
 
     MouseArea {
         anchors.fill: parent
-        onClicked: root.startClose()
+        acceptedButtons: Qt.AllButtons
+        onClicked: LauncherSurface.hide()
     }
 
     Rectangle {
@@ -224,7 +225,7 @@ Item {
                     else
                         LauncherService.launchSelected()
                 }
-                onCloseRequested: root.startClose()
+                onCloseRequested: LauncherSurface.hide()
             }
 
             HnLabel {

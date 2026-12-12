@@ -112,16 +112,35 @@ Start:
   3. In another terminal, run this checklist: scripts/hyprland-smoke-check.sh
   4. Optional D-Bus trace: dbus-monitor "interface='org.freedesktop.Notifications'"
 
-Popup positioning:
-  1. Open Weather, Network, and Audio in turn. Check that each popup opens below its widget
-     with the notch centered on it.
-  2. With each popup open, left-click empty bar space and verify that it closes.
-  3. Reopen each popup and left-click the clock. The popup closes and the sidebar opens on the same click.
-  4. Reopen each popup and left-click another status widget. The replacement popup stays open.
-  5. Re-click the active widget to close its popup. Reopen it and check that controls inside remain usable.
-  6. Verify dismissal by clicking below the bar outside the popup and by pressing Esc.
-  7. On multiple monitors, verify that each popup opens on its triggering monitor and that
-     left-clicking empty bar space on a second monitor closes it.
+Topbar surfaces:
+  1. Open Weather, Network, and Audio in turn. Check notch alignment and click a panel control.
+     Check that only the panel control receives that click and the popup stays open.
+  2. With a popup open, click empty bar space with the left and right buttons. It closes.
+  3. Reopen it and click the clock, bell, launcher, or another status widget. The replacement
+     opens on the same click. Clicking its active trigger again closes it.
+  4. Repeat with launcher, clipboard, sidebar, a tray menu, and a taskbar window popup as the
+     original surface. From the window popup, verify its input strip still routes clicks to the bar.
+  5. Click below the bar outside the surface. Check that the surface closes and the underlying
+     application or desktop does not receive the click. Reopen and press Escape with keyboard focus.
+  6. On two outputs, click the same status trigger on the other output. The popup moves there.
+     Click empty bar space on the first output. The popup closes.
+  7. With a delayed tray D-Bus reply outstanding, open another surface, click outside, or remove
+     the tray's output. The old reply must not open a shell menu or dispatch an app fallback.
+  8. Open a tray submenu. Verify it stays in the parent menu and interacts normally.
+
+Tooltips:
+  1. Click the clock and bell once before and once after the 450 ms hover delay. Check the
+     sidebar opens and the tooltip disappears or never appears. Close with Escape and keep
+     the pointer stationary. The next hover requires leaving and re-entering.
+  2. Repeat while another widget's tooltip is visible. Check stale leave and content events
+     do not affect a newer tooltip.
+  3. Hover near each end of the active-window widget. Check the tooltip anchors under the
+     pointer and clamps at output edges. Move at most 4 logical pixels from the reveal point,
+     then beyond that radius, including diagonally. Check it disappears beyond the radius
+     and stays hidden until leaving and re-entering. Repeat on a scaled output.
+  4. Change the active window title with the pointer inside the radius. Check the text updates
+     in place and the original movement origin still applies. Check compact widgets stay
+     centered and tray icons keep their pointer anchor.
 
 Sidebar:
   1. Click the clock widget and the notification bell.

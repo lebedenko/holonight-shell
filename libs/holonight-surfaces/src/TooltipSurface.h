@@ -18,6 +18,7 @@ class TooltipSurface : public TransientSurfaceHost {
   Q_PROPERTY(int batteryPercent READ batteryPercent NOTIFY contentChanged)
   Q_PROPERTY(bool charging READ charging NOTIFY contentChanged)
   Q_PROPERTY(int signalStrength READ signalStrength NOTIFY contentChanged)
+  Q_PROPERTY(bool suppressed READ suppressed NOTIFY suppressedChanged)
   Q_PROPERTY(bool tooltipVisible READ isTooltipVisible NOTIFY tooltipVisibleChanged)
 
  public:
@@ -37,21 +38,28 @@ class TooltipSurface : public TransientSurfaceHost {
   [[nodiscard]] int signalStrength() const { return signal_strength_; }
   [[nodiscard]] bool isTooltipVisible() const { return tooltip_visible_; }
 
-  Q_INVOKABLE void show(const QString& screen_name, int anchor_x, int anchor_width, const QString& title,
-                        const QString& description, const QString& icon_name, int battery_percent, bool charging,
-                        int signal_strength);
-  Q_INVOKABLE void hide();
+  [[nodiscard]] bool suppressed() const { return suppressed_; }
+  void setSuppressed(bool suppressed);
+  void cancelHovers();
+
+  Q_INVOKABLE void showFor(QObject* owner, const QString& screen_name, int anchor_x, int anchor_width,
+                           const QString& title, const QString& description, const QString& icon_name,
+                           int battery_percent, bool charging, int signal_strength);
+  Q_INVOKABLE void updateFor(QObject* owner, const QString& title, const QString& description, const QString& icon_name,
+                             int battery_percent, bool charging, int signal_strength);
+  Q_INVOKABLE void hideFor(QObject* owner);
 
   [[nodiscard]] static Holonight::Wayland::LayerSurfaceSpec surfaceSpec(QScreen* screen, int anchor_x,
                                                                         int anchor_width);
 
  Q_SIGNALS:
   void contentChanged();
+  void suppressedChanged();
+  void hoversCancelled(const QString& output);
   void tooltipVisibleChanged();
 
  private:
-  [[nodiscard]] bool ensureSurface(const QString& screen_name, int anchor_x, int anchor_width);
-  void destroySurface();
+  void hide();
   void setTooltipVisible(bool visible);
   void setContent(const QString& title, const QString& description, const QString& icon_name, int battery_percent,
                   bool charging, int signal_strength);
@@ -60,13 +68,9 @@ class TooltipSurface : public TransientSurfaceHost {
   void onSurfaceConfigured() override;
 
   bool tooltip_visible_ = false;
-  bool pending_show_ = false;
-  QString pending_screen_;
-  int pending_anchor_x_ = 0;
-  int pending_anchor_width_ = 0;
-  QString current_screen_;
-  int current_anchor_x_ = 0;
-  int current_anchor_width_ = 0;
+  bool suppressed_ = false;
+  QPointer<QObject> owner_;
+  QMetaObject::Connection owner_destroyed_;
   QString title_;
   QString description_;
   QString icon_name_;

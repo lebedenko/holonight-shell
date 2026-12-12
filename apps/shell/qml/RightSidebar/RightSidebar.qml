@@ -37,6 +37,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         enabled: root.active
+        acceptedButtons: Qt.AllButtons
         onClicked: SidebarManager.close(root.barMonitorName)
     }
 
