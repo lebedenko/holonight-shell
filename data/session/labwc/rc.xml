@@ -1,5 +1,9 @@
 <?xml version="1.0"?>
 <labwc_config>
+  <theme>
+    <name>HoloNight</name>
+    <icon>hicolor</icon>
+  </theme>
   <keyboard>
     <default/>
     <keybind key="W-S-Tab"><action name="Execute" command="holonight-shell --toggle-workspace-overview"/></keybind>

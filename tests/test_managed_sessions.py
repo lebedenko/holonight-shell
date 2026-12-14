@@ -83,6 +83,26 @@ class Sessions(unittest.TestCase):
                 self.assertNotIn('start holonight-shell', log)
                 self.assertIn('--config', log)
 
+    def test_labwc_passes_packaged_and_selected_paths_to_startup(self):
+        for tool in ('uwsm', 'holonight-appearance-adapter'):
+            self.fake(tool, 'if [ "$1" = start ] || [ "$1" = apply ]; then '
+                      'printf "%s|%s|%s\\n" "$1" "$HOLONIGHT_LABWC_CONFIG_DIR" '
+                      '"$HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR" >> "$TEST_LOG"; fi')
+        packaged = SOURCE / 'data/session/labwc'
+        personal = Path(self.env['XDG_CONFIG_HOME']) / 'labwc'
+        for selected in (packaged, personal):
+            if selected == personal:
+                personal.mkdir(parents=True)
+                (personal / 'rc.xml').write_text('<labwc_config/>')
+            result = self.run_script('holonight-session', 'labwc')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            paths = self.log.read_text().splitlines()[-2:]
+            self.assertEqual([line.split('|')[0] for line in paths], ['apply', 'start'])
+            for line in paths:
+                _, selected_dir, packaged_dir = line.split('|')
+                self.assertEqual(Path(selected_dir).resolve(), selected)
+                self.assertEqual(Path(packaged_dir).resolve(), packaged)
+
     def test_auto_without_uwsm_fails_without_starting_compositor(self):
         (self.bin / 'uwsm').unlink()
         self.fake('holonight-appearance-adapter', 'exit 1')

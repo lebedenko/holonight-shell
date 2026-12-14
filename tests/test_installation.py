@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 SOURCE = Path(__file__).resolve().parents[1]
 
@@ -84,6 +85,9 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/InstallIntegration.cmake")
                          "holonight/session/sway.conf", "holonight/session/labwc/rc.xml",
                          *(f"xdg-desktop-portal/holonight-{c}-portals.conf" for c in ("hyprland", "sway", "labwc"))):
             self.assertTrue(self.staged(datadir / relative).is_file())
+        labwc = ET.parse(self.staged(datadir / "holonight/session/labwc/rc.xml"))
+        self.assertEqual(labwc.findtext("theme/name"), "HoloNight")
+        self.assertEqual(labwc.findtext("theme/icon"), "hicolor")
         for helper in ("holonight-session-state", "holonight-session-config", "holonight-session-finalize", "holonight-session-doctor"):
             installed = self.staged(bindir / helper)
             self.assertTrue(os.access(installed, os.X_OK))

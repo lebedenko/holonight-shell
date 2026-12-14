@@ -49,6 +49,7 @@ defaults="@CMAKE_INSTALL_FULL_DATADIR@/holonight/session/holonight-session-defau
 [[ "$defaults" != '@'* ]] || defaults="$script_directory/holonight-session-defaults"
 . "$defaults"
 have_command "${executable}" || die "${executable} was not found in PATH"
+stale_vars+=(HOLONIGHT_LABWC_CONFIG_DIR HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR)
 unset "${stale_vars[@]}"
 case "$compositor" in
   hyprland) identity=HoloNight-Hyprland:HoloNight:Hyprland ;;
@@ -87,6 +88,10 @@ case "$mode" in
     config="$(holonight-session-config "$compositor")" || die "could not prepare managed configuration"
     if [[ "$compositor" == labwc ]]; then
       export HOLONIGHT_LABWC_CONFIG_DIR="$config"
+      export HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR="$installation_datadir/holonight/session/labwc"
+      if [[ "$defaults" == "$script_directory/holonight-session-defaults" ]]; then
+        export HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR="$installation_datadir/session/labwc"
+      fi
       export HOLONIGHT_SESSION_RUN_DIR="$(mktemp -d "$XDG_RUNTIME_DIR/holonight-session-XXXXXX")"
       export LABWC_UPDATE_ACTIVATION_ENV=0
     else
