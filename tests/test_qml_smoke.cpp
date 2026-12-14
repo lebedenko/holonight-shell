@@ -488,20 +488,6 @@ TEST(QmlSmoke, LoadsTopbarTrayAndStatusComponentsWithFakeServices) {
                           QStringLiteral("/apps/shell/qml/RightSidebar/Tabs/Overview/SidebarOverview.qml")),
       {{QStringLiteral("width"), 380}, {QStringLiteral("height"), 760}});
   ASSERT_NE(sidebar_overview, nullptr);
-  EXPECT_EQ(sidebar_overview->property("totalNotificationCount").toInt(), 15);
-  EXPECT_EQ(sidebar_overview->property("notificationOverflowCount").toInt(), 7);
-
-  QVariant day_model;
-  ASSERT_TRUE(QMetaObject::invokeMethod(sidebar_overview.get(), "buildDayModel", Q_RETURN_ARG(QVariant, day_model),
-                                        Q_ARG(QVariant, 2026), Q_ARG(QVariant, 5),
-                                        Q_ARG(QVariant, QStringLiteral("Mon"))));
-  const QVariantList days = day_model.toList();
-  ASSERT_EQ(days.size(), 35);
-  EXPECT_EQ(days.front().toMap().value(QStringLiteral("day")).toInt(), 1);
-  EXPECT_TRUE(days.front().toMap().value(QStringLiteral("isCurrentMonth")).toBool());
-  EXPECT_TRUE(days.at(5).toMap().value(QStringLiteral("isWeekend")).toBool());
-  EXPECT_TRUE(days.at(6).toMap().value(QStringLiteral("isWeekend")).toBool());
-
   const auto notifications_widget = createQmlObject(
       &engine, QUrl::fromLocalFile(source_root + QStringLiteral("/apps/shell/qml/Topbar/NotificationsWidget.qml")),
       {

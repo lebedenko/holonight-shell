@@ -47,6 +47,10 @@ class CalendarSyncManager : public QObject, public IActivityGate {
 
   [[nodiscard]] CalendarEventModel* eventModel() { return &model_; }
 
+  [[nodiscard]] QList<CalendarEvent> eventsForDates(const QDate& first, const QDate& end) const {
+    return cache_.queryDates(first, end);
+  }
+
   // Refreshes the model from cache; triggers sync for any account past its next_sync_time.
   void notifySidebarOpened();
 
@@ -64,6 +68,7 @@ class CalendarSyncManager : public QObject, public IActivityGate {
 
  Q_SIGNALS:
   void eventsUpdated();
+  void cachedEventsChanged();
   void syncError(SyncError::Kind kind, const QString& message);
 
  private Q_SLOTS:
@@ -126,5 +131,4 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   static constexpr int kBatteryResumeThreshold{20};
   static constexpr int kNotifyPreEventMinutes{15};
   static constexpr int kNotifyWindowSecs{kNotifyPreEventMinutes * 60};
-  static constexpr int kModelEventLimit{3};
 };

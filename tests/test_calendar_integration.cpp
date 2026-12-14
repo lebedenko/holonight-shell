@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimeZone>
 
 #include <atomic>
 #include <gtest/gtest.h>
@@ -1065,6 +1066,37 @@ TEST(CalendarSyncManagerTest, StorageFailureDoesNotReportSuccessfulSync) {
   EXPECT_EQ(events_updated.count(), 0);
 
   qunsetenv("XDG_CACHE_HOME");
+}
+
+TEST(CalendarCacheTest, DateQueryUsesLocalMidnightForTimedEventsAndCalendarDateForAllDayEvents) {
+  QTemporaryDir directory;
+  ASSERT_TRUE(directory.isValid());
+  CalendarCache cache;
+  ASSERT_TRUE(cache.open(directory.filePath(QStringLiteral("calendar.sqlite"))));
+
+  const QDate first(2026, 8, 1);
+  const QDate end = first.addDays(1);
+  const auto make_event = [](const QString& id, const QDateTime& start) {
+    return makeCacheEvent(id, QStringLiteral("work"), QStringLiteral("caldav"), start);
+  };
+  auto all_day = make_event(QStringLiteral("all-day"), first.startOfDay(QTimeZone::utc()));
+  all_day.is_all_day = true;
+  all_day.end_time = end.startOfDay(QTimeZone::utc());
+  auto overnight = make_event(QStringLiteral("overnight"), first.startOfDay().addSecs(-30));
+  overnight.end_time = first.startOfDay().addSecs(30);
+  auto ends_at_midnight = make_event(QStringLiteral("ends-at-midnight"), first.startOfDay().addSecs(-60));
+  ends_at_midnight.end_time = first.startOfDay();
+  const auto at_end = make_event(QStringLiteral("at-end"), end.startOfDay());
+  ASSERT_TRUE(cache.upsertEvents({all_day, overnight, ends_at_midnight, at_end}));
+
+  QStringList matching;
+  for (const auto& event : cache.queryDates(first, end)) {
+    matching.append(event.uid);
+  }
+  matching.sort();
+  EXPECT_EQ(matching, (QStringList{QStringLiteral("all-day"), QStringLiteral("overnight")}));
+  EXPECT_TRUE(cache.queryDates(first, first.addDays(43)).isEmpty());
+  EXPECT_TRUE(cache.queryDates(end, first).isEmpty());
 }
 
 // REQ-F-011: end-to-end reconciliation across two CalendarSyncManager instances sharing the same

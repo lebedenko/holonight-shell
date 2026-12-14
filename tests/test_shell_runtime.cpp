@@ -56,12 +56,13 @@ TEST(ShellRuntime, ResolvesOpenSidebarTabFromLoadedRegistry) {
   ASSERT_TRUE(manifest.open(QIODevice::WriteOnly));
   const QByteArray registrations = R"([
     {"id":"outage-watch.schedule","label":"Schedule","icon":"system","component":"Schedule.qml","enabled":true},
+    {"id":"second.page","label":"Second","icon":"system","component":"Schedule.qml","preferredWidth":-1,"enabled":true},
     {"id":"disabled.schedule","label":"Disabled","icon":"system","component":"Schedule.qml","enabled":false}
   ])";
   ASSERT_EQ(manifest.write(registrations), registrations.size());
   manifest.close();
 
-  const ShellRuntime runtime;
+  ShellRuntime runtime;
   const int overview = runtime.sidebarTabIndex(QStringLiteral("overview"));
   const int schedule = runtime.sidebarTabIndex(QStringLiteral("outage-watch.schedule"));
   ASSERT_GT(schedule, overview);
@@ -69,4 +70,20 @@ TEST(ShellRuntime, ResolvesOpenSidebarTabFromLoadedRegistry) {
   EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QString()), overview);
   EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QStringLiteral("unknown.schedule")), overview);
   EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QStringLiteral("disabled.schedule")), overview);
+  EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QStringLiteral("media")), overview);
+
+  const auto initial = runtime.sidebarExtensions();
+  ASSERT_EQ(initial.size(), 2);
+  EXPECT_EQ(initial.front().toMap().value("id").toString(), QStringLiteral("outage-watch.schedule"));
+  EXPECT_TRUE(initial.front().toMap().value("pinned").toBool());
+
+  runtime.moveSidebarExtension(QStringLiteral("second.page"), -1);
+  runtime.setSidebarExtensionPinned(QStringLiteral("second.page"), false);
+
+  const ShellRuntime reopened;
+  const auto updated = reopened.sidebarExtensions();
+  ASSERT_EQ(updated.size(), 2);
+  EXPECT_EQ(updated.front().toMap().value("id").toString(), QStringLiteral("second.page"));
+  EXPECT_FALSE(updated.front().toMap().value("pinned").toBool());
+  EXPECT_EQ(reopened.sidebarTabIndex(QStringLiteral("outage-watch.schedule")), schedule);
 }

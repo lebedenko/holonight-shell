@@ -1,393 +1,207 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Window
 import QtQuick.Controls as Controls
-import QtQuick.Effects
+import QtQuick.Layouts
 import Holonight.Core
-import Holonight.Controls
-
 import HolonightShell
 
 Item {
     id: root
-
     property int currentTab: 0
-    property bool active: false
-
+    property int menuWidth: 310
     signal tabSelected(string tabId)
 
-    width: 224
-
-    readonly property int panelPadding: 8
-    readonly property int titlePadding: 16
-    readonly property int tabProfileGap: 12
-
     readonly property var tabs: ShellRuntime.sidebarTabs
+    readonly property var extensions: ShellRuntime.sidebarExtensions
+    readonly property var pinned: extensions.filter(tab => tab.pinned).slice(0, capacity)
+    readonly property int capacity: Math.max(0, Math.floor((height - 220) / 46))
+    readonly property bool activeInMore: currentTab >= 3 && !pinned.some(tab => tab.index === currentTab)
 
-    // Brand Header at the top
-    Item {
-        id: brandHeader
-
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.leftMargin: root.titlePadding
-        anchors.right: parent.right
-        anchors.rightMargin: root.titlePadding
-        height: 64
-
-        HnAppTitle {
-            objectName: "shellAppTitle"
-            anchors.centerIn: parent
-            applicationName: qsTr("Shell")
-            iconSource: "qrc:/HolonightShell/holonight-shell.svg"
-            iconTinted: false
-        }
+    onEnabledChanged: {
+        if (!enabled)
+            moreMenu.close()
     }
 
-    // Tab buttons column
-    Flickable {
-        id: tabList
+    function focusNeighbor(button, offset) {
+        const buttons = []
+        for (let index = 0; index < primaryPages.count; ++index)
+            buttons.push(primaryPages.itemAt(index))
+        for (let index = 0; index < pinnedPages.count; ++index)
+            buttons.push(pinnedPages.itemAt(index))
+        buttons.push(more)
+        const next = buttons[buttons.indexOf(button) + offset]
+        if (next)
+            next.forceActiveFocus(Qt.TabFocusReason)
+    }
 
-        anchors.top: brandHeader.bottom
-        anchors.topMargin: 12
-        anchors.bottom: bottomDivider.top
-        anchors.bottomMargin: root.tabProfileGap
-        anchors.left: parent.left
-        anchors.leftMargin: root.panelPadding
-        anchors.right: parent.right
-        anchors.rightMargin: root.panelPadding
+    component PageButton: SidebarTabButton {
+        id: pageButton
+        required property var page
+        width: railColumn.width
+        height: 42
+        label: page.label
+        iconName: page.iconName
+        iconSource: page.iconSource
+        isActive: page.index === root.currentTab
+        badgeCount: page.id === "notifications" ? NotificationService.unreadCount : 0
+        Keys.onUpPressed: root.focusNeighbor(pageButton, -1)
+        Keys.onDownPressed: root.focusNeighbor(pageButton, 1)
+        onClicked: root.tabSelected(page.id)
+    }
+
+    Flickable {
+        anchors.fill: parent
+        anchors.topMargin: 14
+        anchors.bottomMargin: 58
+        anchors.leftMargin: 6
+        anchors.rightMargin: 6
         clip: true
+        contentHeight: railColumn.implicitHeight
         contentWidth: width
-        contentHeight: tabColumn.implicitHeight
-        boundsBehavior: Flickable.StopAtBounds
-        interactive: contentHeight > height
 
         Column {
-            id: tabColumn
-            width: tabList.width
+            id: railColumn
+            width: parent.width
             spacing: 4
-
             Repeater {
-                model: root.tabs
-
-                SidebarTabButton {
+                id: primaryPages
+                model: root.tabs.slice(0, 3)
+                PageButton {
                     required property var modelData
-                    required property int index
-
-                    tabIndex: index
-                    iconName: modelData.iconName
-                    iconSource: modelData.iconSource
-                    label: modelData.label
-                    isActive: root.currentTab === index
-                    badgeCount: modelData.id === "notifications" ? NotificationService.unreadCount : 0
-                    width: tabColumn.width
-
-                    onClicked: root.tabSelected(modelData.id)
+                    page: modelData
                 }
             }
-        }
-    }
-
-    // Horizontal divider above the user profile
-    Rectangle {
-        id: bottomDivider
-
-        anchors.bottom: userProfile.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 1
-        color: HoloniightPalette.surface
-        opacity: 0.4
-    }
-
-    // User profile section at the bottom
-    Item {
-        id: userProfile
-
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: Math.max(64, profileName.implicitHeight + onlineLabel.implicitHeight + 18)
-
-        Rectangle {
-            id: profileBg
-
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            anchors.topMargin: 4
-            anchors.bottomMargin: 4
-            radius: 8
-            color: profileMouseArea.containsMouse
-                ? Qt.rgba(HoloniightPalette.surface.r, HoloniightPalette.surface.g, HoloniightPalette.surface.b, 0.25)
-                : "transparent"
-
-            Behavior on color {
-                ColorAnimation { duration: 150 }
-            }
-        }
-
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: 20
-            anchors.right: parent.right
-            anchors.rightMargin: 20
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 12
-
             Rectangle {
-                id: avatarContainer
-
-                width: 36
-                height: 36
-                radius: 18
-                color: "transparent"
-                anchors.verticalCenter: parent.verticalCenter
-
-                // Fallback gradient background when image is not loaded
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 18
-                    clip: true
-                    visible: avatarImage.status !== Image.Ready
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: HoloniightPalette.accentViolet }
-                        GradientStop { position: 1.0; color: HoloniightPalette.accentCyan }
-                    }
-
-                    // Procedural user silhouette fallback
-                    Item {
-                        anchors.fill: parent
-
-                        Rectangle {
-                            width: 14
-                            height: 14
-                            radius: 7
-                            color: HoloniightPalette.surface
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.top: parent.top
-                            anchors.topMargin: 6
-                        }
-
-                        Rectangle {
-                            width: 26
-                            height: 18
-                            radius: 9
-                            color: HoloniightPalette.surface
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: -4
-                        }
-                    }
-                }
-
-                // Hidden source image for MultiEffect
-                Image {
-                    id: avatarImage
-                    anchors.fill: parent
-                    cache: false
-                    Component.onCompleted: source = SystemInfoService.avatarSource
-
-                    Connections {
-                        target: SystemInfoService
-                        function onProfileChanged() {
-                            avatarImage.source = "";
-                            avatarImage.source = SystemInfoService.avatarSource;
-                        }
-                    }
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true
-                    visible: false
-                    layer.enabled: true
-                    layer.textureSize: Qt.size(width * (Screen.devicePixelRatio || 2), height * (Screen.devicePixelRatio || 2))
-                }
-
-                // Mask source for MultiEffect
-                Rectangle {
-                    id: avatarMask
-                    anchors.fill: parent
-                    radius: width / 2
-                    color: "black"
-                    visible: false
-                    antialiasing: true
-                    layer.enabled: true
-                    layer.textureSize: Qt.size(width * (Screen.devicePixelRatio || 2), height * (Screen.devicePixelRatio || 2))
-                    layer.samples: 4
-                }
-
-                // Apply MultiEffect to clip the image to the circular mask
-                MultiEffect {
-                    anchors.fill: parent
-                    source: avatarImage
-                    maskEnabled: true
-                    maskSource: avatarMask
-                    visible: avatarImage.status === Image.Ready
-                }
+                width: parent.width
+                height: 1
+                visible: root.pinned.length > 0
+                color: HoloniightPalette.borderPassive
             }
-
-            Column {
-                width: parent.width - avatarContainer.width - chevronCanvas.width - 24
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-
-                HnLabel {
-                    id: profileName
-                    rawText: SystemInfoService.realName
-                        ? SystemInfoService.realName
-                        : (SystemInfoService.userName ? SystemInfoService.userName : qsTr("Unknown user"))
-                    role: HnTypographyRole.Body
-                    color: HoloniightPalette.textPrimary
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    width: parent.width
+            Repeater {
+                id: pinnedPages
+                model: root.pinned
+                PageButton {
+                    required property var modelData
+                    page: modelData
                 }
-
-                Row {
-                    spacing: 6
-
-                    Rectangle {
-                        width: 6
-                        height: 6
-                        radius: 3
-                        color: HoloniightPalette.success
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-
-                    HnLabel {
-                        id: onlineLabel
-                        rawText: qsTr("Online")
-                        role: HnTypographyRole.Caption
-                        color: HoloniightPalette.textSecondary
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-            }
-
-            Canvas {
-                id: chevronCanvas
-
-                width: 12
-                height: 12
-                anchors.verticalCenter: parent.verticalCenter
-
-                onPaint: {
-                    const ctx = getContext("2d")
-                    ctx.reset()
-                    ctx.lineCap = "round"
-                    ctx.lineJoin = "round"
-                    ctx.strokeStyle = HoloniightPalette.textSecondary
-                    ctx.lineWidth = 1.5
-                    ctx.beginPath()
-                    ctx.moveTo(2, 4)
-                    ctx.lineTo(6, 8)
-                    ctx.lineTo(10, 4)
-                    ctx.stroke()
-                }
-            }
-        }
-
-        MouseArea {
-            id: profileMouseArea
-
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: {
-                sessionMenu.open()
-            }
-        }
-
-        // Session controls dropdown menu
-        Controls.Menu {
-            id: sessionMenu
-
-            y: -sessionMenu.height - 4
-            x: 8
-            width: 184
-
-            background: Rectangle {
-                color: HoloniightPalette.surface
-                border.color: HoloniightPalette.accentViolet
-                border.width: 1
-                radius: 8
-            }
-
-            Controls.MenuItem {
-                id: lockItem
-
-                text: qsTr("Lock")
-                contentItem: HnLabel {
-                    rawText: lockItem.text
-                    role: HnTypographyRole.Body
-                    color: HoloniightPalette.textPrimary
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: lockItem.hovered ? Qt.rgba(HoloniightPalette.textPrimary.r, HoloniightPalette.textPrimary.g, HoloniightPalette.textPrimary.b, 0.08) : "transparent"
-                    radius: 4
-                }
-                onTriggered: SessionService.lockScreen()
-            }
-
-            Controls.MenuItem {
-                id: logoutItem
-
-                text: qsTr("Log out")
-                contentItem: HnLabel {
-                    rawText: logoutItem.text
-                    role: HnTypographyRole.Body
-                    color: HoloniightPalette.textPrimary
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: logoutItem.hovered ? Qt.rgba(HoloniightPalette.textPrimary.r, HoloniightPalette.textPrimary.g, HoloniightPalette.textPrimary.b, 0.08) : "transparent"
-                    radius: 4
-                }
-                onTriggered: SessionService.logout()
-            }
-
-            Controls.MenuItem {
-                id: rebootItem
-
-                text: qsTr("Reboot")
-                contentItem: HnLabel {
-                    rawText: rebootItem.text
-                    role: HnTypographyRole.Body
-                    color: HoloniightPalette.textPrimary
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: rebootItem.hovered ? Qt.rgba(HoloniightPalette.textPrimary.r, HoloniightPalette.textPrimary.g, HoloniightPalette.textPrimary.b, 0.08) : "transparent"
-                    radius: 4
-                }
-                onTriggered: SessionService.reboot()
-            }
-
-            Controls.MenuItem {
-                id: shutdownItem
-
-                text: qsTr("Shut down")
-                contentItem: HnLabel {
-                    rawText: shutdownItem.text
-                    role: HnTypographyRole.Body
-                    color: HoloniightPalette.textPrimary
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: shutdownItem.hovered ? Qt.rgba(HoloniightPalette.textPrimary.r, HoloniightPalette.textPrimary.g, HoloniightPalette.textPrimary.b, 0.08) : "transparent"
-                    radius: 4
-                }
-                onTriggered: SessionService.shutdown()
             }
         }
     }
 
-    // Divider on the right of the entire tab bar
+    SidebarTabButton {
+        id: more
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 8
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(0, root.width - 12)
+        height: 42
+        label: qsTr("More")
+        isActive: root.activeInMore || moreMenu.opened
+        Keys.onUpPressed: root.focusNeighbor(more, -1)
+        onClicked: moreMenu.open()
+
+        Controls.Popup {
+            id: moreMenu
+            x: more.width
+            y: more.height - height
+            width: root.menuWidth
+            height: Math.min(root.height, list.implicitHeight + 2 * padding)
+            focus: true
+            onClosed: {
+                if (more.enabled)
+                    more.forceActiveFocus(Qt.PopupFocusReason)
+            }
+            closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
+
+            Controls.ScrollView {
+                anchors.fill: parent
+                clip: true
+                contentWidth: availableWidth
+                Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+
+                Column {
+                    id: list
+                    width: parent.width
+
+                    Repeater {
+                        model: root.tabs.slice(3, 5)
+                        Controls.ItemDelegate {
+                            required property var modelData
+                            width: list.width
+                            text: modelData.label
+                            highlighted: root.currentTab === modelData.index
+                            onClicked: {
+                                moreMenu.close()
+                                root.tabSelected(modelData.id)
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: root.extensions
+                        RowLayout {
+                            id: extensionRow
+                            required property var modelData
+                            required property int index
+                            width: list.width
+                            spacing: 0
+
+                            Controls.ItemDelegate {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: extensionRow.modelData.label
+                                highlighted: root.currentTab === extensionRow.modelData.index
+                                visible: !root.pinned.some(tab => tab.id === extensionRow.modelData.id)
+                                onClicked: {
+                                    moreMenu.close()
+                                    root.tabSelected(extensionRow.modelData.id)
+                                }
+                            }
+                            HnLabel {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                rawText: extensionRow.modelData.label
+                                elide: Text.ElideRight
+                                visible: root.pinned.some(tab => tab.id === extensionRow.modelData.id)
+                            }
+                            Controls.ToolButton {
+                                text: extensionRow.modelData.pinned ? "★" : "☆"
+                                Accessible.name: extensionRow.modelData.pinned ? qsTr("Unpin %1").arg(extensionRow.modelData.label)
+                                                                              : qsTr("Pin %1").arg(extensionRow.modelData.label)
+                                Controls.ToolTip.text: Accessible.name
+                                Controls.ToolTip.visible: hovered
+                                onClicked: ShellRuntime.setSidebarExtensionPinned(extensionRow.modelData.id,
+                                                                                  !extensionRow.modelData.pinned)
+                            }
+                            Controls.ToolButton {
+                                text: "↑"
+                                enabled: extensionRow.index > 0
+                                Accessible.name: qsTr("Move %1 up").arg(extensionRow.modelData.label)
+                                Controls.ToolTip.text: Accessible.name
+                                Controls.ToolTip.visible: hovered
+                                onClicked: ShellRuntime.moveSidebarExtension(extensionRow.modelData.id, -1)
+                            }
+                            Controls.ToolButton {
+                                text: "↓"
+                                enabled: extensionRow.index + 1 < root.extensions.length
+                                Accessible.name: qsTr("Move %1 down").arg(extensionRow.modelData.label)
+                                Controls.ToolTip.text: Accessible.name
+                                Controls.ToolTip.visible: hovered
+                                onClicked: ShellRuntime.moveSidebarExtension(extensionRow.modelData.id, 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Rectangle {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.right: parent.right
+        anchors.topMargin: 1
         width: 1
         color: HoloniightPalette.borderPassive
-        opacity: 0.5
     }
 }

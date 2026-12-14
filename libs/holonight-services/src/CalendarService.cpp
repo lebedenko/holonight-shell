@@ -107,11 +107,13 @@ void CalendarService::initSyncManager() {
 
   sync_manager_ =
       std::make_unique<CalendarSyncManager>(std::move(caldav_providers), std::move(ics_providers), battery, this);
+  connect(sync_manager_.get(), &CalendarSyncManager::cachedEventsChanged, this, &CalendarService::cachedEventsChanged);
   connect(sync_manager_.get(), &CalendarSyncManager::eventsUpdated, this, &CalendarService::onEventsUpdated);
   connect(sync_manager_.get(), &CalendarSyncManager::syncError, this,
           [this](SyncError::Kind kind, const QString& msg) { onSyncError(static_cast<int>(kind), msg); });
 
   emit upcomingEventsChanged();
+  emit cachedEventsChanged();
 }
 
 void CalendarService::onCalendarConfigChanged() {
@@ -163,7 +165,29 @@ void CalendarService::onCalendarConfigChanged() {
   }
 }
 
+QVariantList CalendarService::eventsForDates(const QString& first_date, const QString& end_date) const {
+  QVariantList result;
+  if (sync_manager_ == nullptr) {
+    return result;
+  }
+  const auto events = sync_manager_->eventsForDates(QDate::fromString(first_date, Qt::ISODate),
+                                                    QDate::fromString(end_date, Qt::ISODate));
+  for (const auto& event : events) {
+    const auto start = event.is_all_day ? event.start_time : event.start_time.toLocalTime();
+    const auto end = event.is_all_day ? event.end_time : event.end_time.toLocalTime();
+    const auto last = end > start ? end.addMSecs(-1).date() : start.date();
+    result.append(QVariantMap{{"firstDate", start.date().toString(Qt::ISODate)},
+                              {"lastDate", last.toString(Qt::ISODate)},
+                              {"startTime", start},
+                              {"title", event.title},
+                              {"location", event.location},
+                              {"isAllDay", event.is_all_day}});
+  }
+  return result;
+}
+
 void CalendarService::onEventsUpdated() {
+  emit cachedEventsChanged();
   if (upcoming_state_ != UpcomingState::Ready) {
     upcoming_state_ = UpcomingState::Ready;
     emit upcomingStateChanged();

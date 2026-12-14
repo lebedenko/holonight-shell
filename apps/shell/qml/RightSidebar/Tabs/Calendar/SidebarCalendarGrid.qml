@@ -1,0 +1,200 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as Controls
+import Holonight.Core
+import Holonight.Controls
+
+import HolonightShell
+
+ColumnLayout {
+    id: root
+
+    property date today: new Date()
+    property date month: new Date(today.getFullYear(), today.getMonth(), 1)
+    property string selectedDate: dateKey(today)
+    property int cacheRevision: 0
+    readonly property var dayModel: buildDayModel(month.getFullYear(), month.getMonth(), CalendarService.weekStartDay)
+    readonly property var events: {
+        const revision = cacheRevision
+        const last = dayModel[dayModel.length - 1]
+        const end = new Date(last.year, last.month, last.day + 1)
+        return CalendarService.eventsForDates(dayModel[0].key, dateKey(end))
+    }
+    readonly property var agenda: events.filter(event => onDate(event, selectedDate))
+    readonly property var weekdays: Array.from({length: 7}, (_, index) =>
+        Qt.locale().dayName((index + (CalendarService.weekStartDay === "Sun" ? 6 : 0)) % 7 + 1,
+                            Locale.ShortFormat))
+    readonly property real dayCellHeight: Math.max(32, dayFontMetrics.height + 8)
+
+    Layout.fillWidth: true
+    spacing: 4
+
+    FontMetrics {
+        id: dayFontMetrics
+        font.family: AppearanceService.uiFont
+        font.pointSize: HolonightTheme.captionSize
+    }
+
+    Connections {
+        target: CalendarService
+        function onCachedEventsChanged() { root.cacheRevision++ }
+    }
+
+    Timer {
+        interval: 60000
+        repeat: true
+        running: root.visible
+        onTriggered: {
+            const now = new Date()
+            if (root.dateKey(now) !== root.dateKey(root.today))
+                root.today = now
+        }
+    }
+
+    function dateKey(date) {
+        return Qt.formatDate(date, "yyyy-MM-dd")
+    }
+
+    function onDate(event, date) {
+        return event.firstDate <= date && event.lastDate >= date
+    }
+
+    function moveMonth(offset) {
+        const date = new Date(month.getFullYear(), month.getMonth() + offset, 1)
+        month = date
+        selectedDate = dateKey(date)
+    }
+
+    function buildDayModel(year, month, weekStart) {
+        const startDayOffset = (weekStart === "Sun") ? 0 : 1
+        const firstDate = new Date(year, month, 1)
+        const firstDayOfWeek = firstDate.getDay()
+        const leadingDays = (firstDayOfWeek - startDayOffset + 7) % 7
+        const today = root.today
+        const todayYear = today.getFullYear()
+        const todayMonth = today.getMonth()
+        const todayDay = today.getDate()
+        const result = []
+
+        for (let i = 0; i < 42; i++) {
+            const dayDate = new Date(year, month, 1 - leadingDays + i)
+            const dayYear = dayDate.getFullYear()
+            const dayMonth = dayDate.getMonth()
+            const dayOfMonth = dayDate.getDate()
+            const dayOfWeek = dayDate.getDay()
+            result.push({
+                key: root.dateKey(dayDate),
+                day: dayOfMonth,
+                month: dayMonth,
+                year: dayYear,
+                isCurrentMonth: dayYear === year && dayMonth === month,
+                isToday: dayYear === todayYear && dayMonth === todayMonth && dayOfMonth === todayDay,
+                isWeekend: dayOfWeek === 0 || dayOfWeek === 6
+            })
+        }
+        return result
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+
+        HnLabel {
+            rawText: Qt.formatDate(root.month, "MMMM yyyy")
+            role: HnTypographyRole.Subheading
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+        }
+        Controls.Button {
+            text: qsTr("Today")
+            onClicked: {
+                root.today = new Date()
+                root.month = new Date(root.today.getFullYear(), root.today.getMonth(), 1)
+                root.selectedDate = root.dateKey(root.today)
+            }
+        }
+        Controls.ToolButton {
+            text: "‹"
+            Accessible.name: qsTr("Previous month")
+            onClicked: root.moveMonth(-1)
+        }
+        Controls.ToolButton {
+            text: "›"
+            Accessible.name: qsTr("Next month")
+            onClicked: root.moveMonth(1)
+        }
+    }
+
+    Item {
+        id: dayHeaderRow
+        Layout.fillWidth: true
+        implicitHeight: Math.max(20, dayFontMetrics.height + 4)
+
+        Repeater {
+            model: root.weekdays
+            HnLabel {
+                required property string modelData
+                required property int index
+                x: index * width
+                width: dayHeaderRow.width / 7
+                horizontalAlignment: Text.AlignHCenter
+                rawText: modelData
+                role: HnTypographyRole.Caption
+                color: HoloniightPalette.textSecondary
+            }
+        }
+    }
+
+    Item {
+        id: dayGrid
+        Layout.fillWidth: true
+        implicitHeight: 6 * root.dayCellHeight
+
+        Repeater {
+            model: root.dayModel
+            Controls.ToolButton {
+                id: dayButton
+                required property var modelData
+                required property int index
+                readonly property bool selected: root.selectedDate === modelData.key
+                x: (index % 7) * width
+                y: Math.floor(index / 7) * height
+                width: dayGrid.width / 7
+                height: root.dayCellHeight
+                text: String(modelData.day)
+                Accessible.name: Qt.formatDate(new Date(modelData.year, modelData.month, modelData.day),
+                                               Qt.locale().dateFormat(Locale.LongFormat))
+                Accessible.selected: selected
+                onClicked: root.selectedDate = modelData.key
+
+                contentItem: HnLabel {
+                    rawText: dayButton.text
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    role: HnTypographyRole.Caption
+                    font.bold: dayButton.modelData.isToday
+                    color: dayButton.modelData.isCurrentMonth ? HoloniightPalette.textPrimary : HoloniightPalette.textMuted
+                }
+
+                background: Rectangle {
+                    radius: 4
+                    color: dayButton.selected || dayButton.hovered
+                           ? Qt.alpha(HoloniightPalette.selectionIndicator, 0.16) : "transparent"
+                    border.color: dayButton.visualFocus || dayButton.selected ? HoloniightPalette.selectionIndicator
+                                  : dayButton.modelData.isToday ? HoloniightPalette.borderPassive : "transparent"
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 3
+                    width: 4
+                    height: 4
+                    radius: 2
+                    color: HoloniightPalette.accentViolet
+                    visible: root.events.some(event => root.onDate(event, dayButton.modelData.key))
+                }
+            }
+        }
+    }
+}

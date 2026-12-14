@@ -192,6 +192,17 @@ class Setup : public QObject {
     holonight::configureQuickControls();
     qmlRegisterType<AuthenticationUiFixture>("Holonight.Authentication.Test", 1, 0, "AuthenticationUiFixture");
     services_ = std::make_unique<FakeQmlServices>();
+    const QString config = config_dir_.filePath("holonight");
+    if (!QDir().mkpath(config) ||
+        !writeFile(config + "/Schedule.qml",
+                   "import QtQuick\nItem { objectName: \"sidebarExtensionFixture\"; property int preferredWidth: 900; "
+                   "property int preferredHeight: 1500 }") ||
+        !writeFile(
+            config + "/sidebar-extensions.json",
+            R"([{"id":"sidebar-test","label":"Extension","icon":"system","component":"Schedule.qml","enabled":true}])")) {
+      qFatal("Failed to create sidebar extension fixture");
+    }
+    qputenv("XDG_CONFIG_HOME", QFile::encodeName(config_dir_.path()));
     if (!services_->registerSingletons()) {
       qFatal("Failed to register FakeQmlServices singletons");
     }
@@ -218,6 +229,7 @@ class Setup : public QObject {
   QMetaObject::Connection popup_frames_connection_;
   QVariantList popup_frames_;
   QTemporaryDir modules_dir_;
+  QTemporaryDir config_dir_;
   std::unique_ptr<FakeQmlServices> services_;
 };
 

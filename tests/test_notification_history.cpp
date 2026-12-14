@@ -3,12 +3,14 @@
 #include "NotificationStore.h"
 #include "NotificationTypes.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -170,4 +172,55 @@ TEST(NotificationServiceHistory, closePersistsBoundedHistoryInMemory) {
 
   qunsetenv("XDG_CONFIG_HOME");
   qunsetenv("XDG_STATE_HOME");
+}
+
+TEST(NotificationServiceHistory, ClearUpdatesReadHistoryAndPersistsWithoutDismissingToast) {
+  QTemporaryDir config_dir;
+  QTemporaryDir state_dir;
+  ASSERT_TRUE(config_dir.isValid());
+  ASSERT_TRUE(state_dir.isValid());
+  qputenv("XDG_CONFIG_HOME", config_dir.path().toUtf8());
+  qputenv("XDG_STATE_HOME", state_dir.path().toUtf8());
+  const auto restore = qScopeGuard([] {
+    qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_STATE_HOME");
+  });
+  writeFile(config_dir.filePath("holonight/config.toml"),
+            "[notifications.history]\nenabled = true\nmax_age_days = 14\n");
+
+  ConfigService config;
+  {
+    auto yesterday = makeHistoryItem(QStringLiteral("Yesterday"), {});
+    yesterday.timestamp_ms = QDateTime::currentDateTime().addDays(-1).toMSecsSinceEpoch();
+    NotificationStore store(config.notificationHistory());
+    store.persist({yesterday});
+  }
+  {
+    NotificationService service(&config, nullptr);
+    const uint32_t closed = service.addOrReplace(makeHistoryNotif(QStringLiteral("Today")));
+    const uint32_t live = service.addOrReplace(makeHistoryNotif(QStringLiteral("Active toast")));
+    service.requestClose(closed);
+    service.onSidebarOpened(QStringLiteral("DP-1"));
+    ASSERT_EQ(service.unreadCount(), 0);
+    const auto history = service.historyByDay();
+    ASSERT_EQ(history.size(), 2);
+    EXPECT_TRUE(history.front().toMap().value("today").toBool());
+    EXPECT_FALSE(history.back().toMap().value("today").toBool());
+    EXPECT_EQ(service.recentHistoryGrouped(3).size(), 1);
+
+    QSignalSpy changed(&service, &NotificationService::historyChanged);
+    QSignalSpy unread(&service, &NotificationService::unreadCountChanged);
+    QSignalSpy dismissed(&service, &NotificationService::notificationClosed);
+    service.clearHistory();
+
+    EXPECT_EQ(changed.count(), 1);
+    EXPECT_EQ(unread.count(), 0);
+    EXPECT_EQ(dismissed.count(), 0);
+    EXPECT_EQ(service.rowCount(), 1);
+    EXPECT_EQ(service.index(0).data(NotificationService::NotifIdRole).toUInt(), live);
+    EXPECT_TRUE(service.historyByDay().isEmpty());
+    EXPECT_TRUE(service.recentHistoryGrouped(3).isEmpty());
+  }
+  NotificationService reopened(&config, nullptr);
+  EXPECT_TRUE(reopened.historyByDay().isEmpty());
 }

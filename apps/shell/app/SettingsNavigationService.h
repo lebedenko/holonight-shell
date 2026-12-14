@@ -23,6 +23,7 @@ class SettingsNavigationService : public QObject {
 
   Q_INVOKABLE void openWallpaper(const QString& connector);
   [[nodiscard]] static QDBusMessage wallpaperMessage(const QString& connector);
+  Q_INVOKABLE void activate();
   Q_INVOKABLE void openPage(const QString& page_key);
   [[nodiscard]] static QDBusMessage openPageMessage(const QString& page_key);
 

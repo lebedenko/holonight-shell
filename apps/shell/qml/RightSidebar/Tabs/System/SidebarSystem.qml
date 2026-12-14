@@ -9,8 +9,7 @@ import HolonightShell
 Item {
     id: root
 
-    property int preferredWidth: 340
-    property int preferredHeight: contentColumn.implicitHeight + 32
+    implicitHeight: contentColumn.implicitHeight + 32
     readonly property var failingDiagnostics: visibleDiagnostics(SessionIntegrationService.diagnostics)
 
     function visibleDiagnostics(diagnostics) {

@@ -73,9 +73,11 @@ workspace into the panel or restore it. See
 
 ### Right sidebar
 
-A persistent per-monitor layer-shell panel anchored to the top-right of each output, opened by clicking the clock widget or notification bell. Six tabs — Overview, Calendar, Notifications, System, Quick Settings, Media — with a 64px Canvas-drawn icon tab bar. Three-phase animated open/close (grow down → expand content → content fade-in); tab switching animates width only. Click outside or Esc to dismiss; mutual exclusion ensures only one monitor's sidebar is open at a time.
+Click the clock or notification bell to open the right drawer on that output. It slides in at 500 logical pixels wide, shrinks on narrow outputs, and fills the usable height below the bar with 10-pixel insets. The title, icon rail, and footer stay fixed while the page scrolls. Click outside or press Escape to close it.
 
-The sidebar profile displays the AccountsService full name or username when available. If neither is available, it uses the Linux username for the shell process's real user ID, or "Unknown user" if that lookup also fails. The open sidebar refreshes the name and avatar when AccountsService reports a profile change.
+The footer shows the live account avatar and offers Screenshot, Settings, Lock, and Power. Screenshot closes the drawer before launching area capture and is disabled when `holonight-screenshot` is unavailable. Settings opens HoloNight Settings over D-Bus. Power offers Suspend, Log out, Restart, and Shut down.
+
+Open **System** and **Quick Settings** from **More**. Applications are available through the launcher. Enabled [sidebar extensions](docs/sdd/sidebar-extension-registration/README.md) start pinned in manifest order. Use **More** to pin, unpin, or reorder them.
 
 **System tab** (implemented): default application role pickers and KDE environment diagnostics.
 - *Default Applications* — six inline `ComboBox` rows (Browser, Terminal, File Manager, Image Viewer, Text Editor, Video Player). Each picker lists only installed apps that declare the relevant MIME type in their `.desktop` file; reads and writes via `xdg-mime` (async, non-blocking). Both the candidate list and the selected default update live (within ~500ms) when apps are installed/removed or when `mimeapps.list` / `mimeinfo.cache` changes — no shell restart required.
@@ -91,20 +93,14 @@ The sidebar profile displays the AccountsService full name or username when avai
 - *Low battery notifications* — fires a desktop notification at 20 % (warning) and 10 % (critical) while discharging; each threshold fires at most once per discharge cycle and resets on charging, full charge, or battery re-insertion. Thresholds are configurable via `holonight/power/warningThreshold` and `holonight/power/criticalThreshold` in QSettings.
 - *Lid-close activity gating* — pauses background activity (e.g. suspend-inhibitor polling) when the laptop lid is closed; resumes when opened. Desktop systems without a lid are detected and skipped automatically.
 
-**Notifications tab** (implemented): DND mode and per-app notification rules.
-- *Do Not Disturb* — runtime-only manual toggle (disc button, red glow when active). While DND is on, all non-critical notifications are suppressed; critical urgency always breaks through.
-- *Per-app rules* — auto-populated from apps seen this session. Each row shows a toggle (enable/disable all) and a urgency filter (All / Block Low / Block Normal / Block Low+Normal). Rules are session-scoped and cleared on restart.
-- *Daemon conflict diagnostic* — if another process owns `org.freedesktop.Notifications` at startup, a ⚠ warning row shows the owner name and explains why HoloNight notifications are inactive.
+**Overview** shows the next three events and the three most recent notification groups, with links to Calendar and Notifications.
 
-**Overview tab** (implemented): a single-scroll panel with four sections:
-- *Calendar* — month view with Mon/Sun week-start (configurable via `[calendar]`), today highlighted in cyan with violet glow, weekend days in violet, adjacent-month days muted. Prev/next month navigation.
-- *Upcoming* — next 3 events from the coming 7 days, pulled from configured CalDAV accounts and ICS feeds. Shows event title, time label (cyan "Now", yellow "in Xm", subdued for later), a description excerpt (first 100 characters), and a "View all ›" link. States: loading spinner, connection error (with error detail), offline indicator, "no events" placeholder. Triggers a sync on sidebar open if the last sync is overdue. CalDAV syncs every 15 minutes; ICS feeds sync every 60 minutes; both are paused when battery is below 10 %. Requires at least one `[calendar.caldav.<name>]` or `[calendar.ics.<name>]` entry (see Configuration).
-- *Notifications* — last 3 notification groups (by app), each with icon, app name, latest summary, unread count, and relative time. "+N notifications / View all" link switches to the Notifications tab.
-- *Session bar* — four icon buttons pinned to the bottom: Log out, Sleep, Reboot, Shut down (via `loginctl`). A failed dispatch (e.g. the target binary vanished from `PATH`) surfaces as a notification toast instead of failing silently.
+**Calendar** shows a month grid with event dots, a Today shortcut, and an agenda for the selected day. The upcoming list covers the next seven days of cached CalDAV and ICS events. The first calendar view opened in the drawer refreshes the cache when sync is overdue.
+
+**Notifications** groups stored history by app within Today and Earlier. Do Not Disturb mutes non-critical toasts, and Clear all erases stored history while active toasts stay visible. Open **App rules and diagnostics** for per-app urgency filters and notification daemon conflict details.
 
 ## Planned
 
-- Remaining sidebar tabs — Calendar, Media (full content)
 - App launcher — keyboard-first with search, pinned apps, recent files
 - Dynamic accent extraction — wallpaper-driven accent colors blended with HoloNight defaults
 

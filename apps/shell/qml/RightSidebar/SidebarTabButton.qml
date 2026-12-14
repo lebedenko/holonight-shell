@@ -1,14 +1,14 @@
 import QtQuick
 import Holonight.Core
 import Holonight.Controls
+import QtQuick.Controls as Controls
 
 import HolonightShell
 
-HnNavigationDelegate {
+Controls.ToolButton {
     id: root
 
     objectName: "sidebarNavigationDelegate"
-    property int tabIndex: 0
     property string iconName: ""
     property url iconSource: ""
     property string label: ""
@@ -19,14 +19,23 @@ HnNavigationDelegate {
                                         : HoloniightPalette.textSecondary
 
     height: 48
-    title: root.label
-    badgeText: root.badgeCount > 0 ? root.badgeCount.toString() : ""
-    checkable: true
-    checked: root.isActive
-    leadingContent: Component {
+    hoverEnabled: true
+    focusPolicy: Qt.StrongFocus
+    Accessible.selected: root.isActive
+    Accessible.name: root.badgeCount > 0 ? qsTr("%1, %2 unread").arg(label).arg(badgeCount) : label
+    Controls.ToolTip.visible: hovered || visualFocus
+    Controls.ToolTip.text: label
+    background: Rectangle {
+        radius: 6
+        color: root.selected || root.hovered ? Qt.alpha(root.iconColor, 0.12) : "transparent"
+        border.color: root.visualFocus ? HoloniightPalette.selectionIndicator : "transparent"
+    }
+    readonly property bool selected: isActive
+    contentItem: Item {
         Item {
             implicitWidth: 24
             implicitHeight: 24
+            anchors.centerIn: parent
             width: implicitWidth
             height: implicitHeight
 
@@ -64,6 +73,15 @@ HnNavigationDelegate {
                     function onIconNameChanged() { iconCanvas.requestPaint() }
                 }
             }
+        }
+        Rectangle {
+            visible: root.badgeCount > 0
+            anchors.right: parent.right
+            anchors.top: parent.top
+            width: 6
+            height: 6
+            radius: 3
+            color: HoloniightPalette.selectionIndicator
         }
     }
 
@@ -158,6 +176,14 @@ HnNavigationDelegate {
                 ctx.lineTo(24 + outer * Math.cos(angle), 24 + outer * Math.sin(angle))
                 ctx.stroke()
             }
+        } else {
+            ctx.beginPath()
+            ctx.arc(10, 24, 2, 0, Math.PI * 2)
+            ctx.moveTo(26, 24)
+            ctx.arc(24, 24, 2, 0, Math.PI * 2)
+            ctx.moveTo(40, 24)
+            ctx.arc(38, 24, 2, 0, Math.PI * 2)
+            ctx.stroke()
         }
     }
 }

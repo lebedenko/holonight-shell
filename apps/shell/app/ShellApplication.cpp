@@ -813,15 +813,13 @@ void ShellApplication::updateBrightnessOsdSuppression() {
   if (sidebar_manager_ == nullptr) {
     return;
   }
-  // Index into ShellRuntime::loadSidebarTabs(). Reordering those entries silently changes what
-  // suppresses the brightness OSD -- there is no compile-time link between the two.
-  static constexpr int kQuickSettingsTabIndex = 4;
+  const int quick_settings_tab = shell_runtime_->sidebarTabIndex(QStringLiteral("quick-settings"));
   // Suppression is one flag per channel, but sidebar state is per monitor, so any monitor showing
   // the QuickSettings tab suppresses the (single) OSD.
   bool suppress = false;
   for (const QScreen* screen : QGuiApplication::screens()) {
     const QString name = screen->name();
-    if (sidebar_manager_->isOpen(name) && sidebar_manager_->currentTabForMonitor(name) == kQuickSettingsTabIndex) {
+    if (sidebar_manager_->isOpen(name) && sidebar_manager_->currentTabForMonitor(name) == quick_settings_tab) {
       suppress = true;
       break;
     }

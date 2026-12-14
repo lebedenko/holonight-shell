@@ -1,17 +1,56 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Layouts
 import Holonight.Core
-import Holonight.Controls
+import "../Overview"
 
-Item {
+ColumnLayout {
     id: root
+    spacing: 14
 
-    property int preferredWidth: 400
-    property int preferredHeight: 480
+    SidebarCalendarGrid {
+        id: grid
+        objectName: "sidebarCalendarGrid"
+        Layout.fillWidth: true
+    }
 
     HnLabel {
-        anchors.centerIn: parent
-        rawText: qsTr("Calendar")
-        role: HnTypographyRole.Body
-        color: HoloniightPalette.textPrimary
+        Layout.fillWidth: true
+        rawText: {
+            const parts = grid.selectedDate.split("-")
+            return Qt.formatDate(new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])),
+                                 Qt.locale().dateFormat(Locale.LongFormat))
+        }
+        role: HnTypographyRole.Subheading
+        elide: Text.ElideRight
+    }
+
+    HnLabel {
+        visible: grid.agenda.length === 0
+        rawText: qsTr("No events")
+        color: HoloniightPalette.textSecondary
+    }
+
+    Repeater {
+        model: grid.agenda
+        RowLayout {
+            id: eventRow
+            required property var modelData
+            Layout.fillWidth: true
+            HnLabel {
+                rawText: eventRow.modelData.isAllDay ? qsTr("All day") : Qt.formatTime(eventRow.modelData.startTime, "hh:mm")
+                color: HoloniightPalette.textSecondary
+            }
+            HnLabel {
+                Layout.fillWidth: true
+                rawText: eventRow.modelData.title
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+
+    SidebarOverviewUpcoming {
+        Layout.fillWidth: true
+        compact: false
     }
 }

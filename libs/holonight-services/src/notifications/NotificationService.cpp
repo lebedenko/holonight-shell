@@ -161,6 +161,7 @@ NotificationService::NotificationService(  // NOLINT(readability-function-cognit
             store_->persist(history_);
           }
         }
+        emit historyChanged();
       }
     });
   }
@@ -195,6 +196,7 @@ void NotificationService::ensureHistoryStore() {
       if (store_ != nullptr) {
         store_->persist(history_);
       }
+      emit historyChanged();
     }
   });
 }
@@ -496,6 +498,7 @@ void NotificationService::closeNotification(uint32_t notif_id, NotifCloseReason 
     recomputeUnreadCount();
     emit unreadCountChanged();
     store_->persist(history_);
+    emit historyChanged();
   }
 }
 
@@ -719,51 +722,79 @@ QString NotificationService::unreadAppNames() const {
 }
 
 QVariantList NotificationService::recentHistoryGrouped(int maxGroups) const {
+  return groupedHistory(std::max(0, maxGroups), false);
+}
+
+QVariantList NotificationService::historyByDay() const { return groupedHistory(-1, true); }
+
+void NotificationService::clearHistory() {
+  if (history_.isEmpty()) {
+    return;
+  }
+  history_.clear();
+  if (store_ != nullptr) {
+    store_->persist(history_);
+  }
+  if (unread_count_ != 0) {
+    unread_count_ = 0;
+    emit unreadCountChanged();
+  }
+  emit historyChanged();
+}
+
+QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_day) const {
+  QList<const NotificationHistoryItem*> sorted;
+  sorted.reserve(history_.size());
+  for (auto it = history_.crbegin(); it != history_.crend(); ++it) {
+    sorted.append(&*it);
+  }
+  std::ranges::stable_sort(sorted, std::greater{}, &NotificationHistoryItem::timestamp_ms);
+  const auto today = QDate::currentDate();
   struct Group {
-    QString app_name;
+    const NotificationHistoryItem* latest;
     QString app_icon;
-    QString latest_summary;
-    qint64 latest_timestamp_ms{0};
+    bool today;
     int total_count{0};
     int unread_count{0};
+    QVariantList members{};
   };
-
-  QHash<QString, Group> groups;
-  for (const NotificationHistoryItem& item : history_) {
-    auto& grp = groups[item.app_name];
-    grp.app_name = item.app_name;
-    if (grp.app_icon.isEmpty()) {
-      grp.app_icon = item.app_icon;
+  QHash<std::pair<bool, QString>, qsizetype> positions;
+  QList<Group> groups;
+  for (const auto* item : sorted) {
+    const bool is_today = QDateTime::fromMSecsSinceEpoch(item->timestamp_ms).date() == today;
+    const auto key = std::make_pair(split_by_day && is_today, item->app_name);
+    const auto found = positions.constFind(key);
+    if (found == positions.constEnd()) {
+      if (max_groups >= 0 && groups.size() >= max_groups) {
+        continue;
+      }
+      positions.insert(key, groups.size());
+      groups.append(Group{.latest = item, .app_icon = item->app_icon, .today = is_today});
     }
-    if (item.timestamp_ms > grp.latest_timestamp_ms) {
-      grp.latest_timestamp_ms = item.timestamp_ms;
-      grp.latest_summary = item.summary;
+    auto& group = groups[positions.value(key)];
+    if (group.app_icon.isEmpty()) {
+      group.app_icon = item->app_icon;
     }
-    grp.total_count++;
-    if (!item.read) {
-      grp.unread_count++;
+    ++group.total_count;
+    group.unread_count += item->read ? 0 : 1;
+    if (split_by_day) {
+      group.members.append(QVariantMap{
+          {"latestSummary", item->summary}, {"latestBody", item->body}, {"latestTimestampMs", item->timestamp_ms}});
     }
-  }
-
-  QList<Group> sorted = groups.values();
-  std::ranges::sort(
-      sorted, [](const Group& lhs, const Group& rhs) { return lhs.latest_timestamp_ms > rhs.latest_timestamp_ms; });
-
-  if (sorted.size() > maxGroups) {
-    sorted.resize(maxGroups);
   }
 
   QVariantList result;
-  result.reserve(sorted.size());
-  for (const Group& grp : std::as_const(sorted)) {
-    QVariantMap map;
-    map[QStringLiteral("appName")] = grp.app_name;
-    map[QStringLiteral("appIcon")] = grp.app_icon;
-    map[QStringLiteral("unreadCount")] = grp.unread_count;
-    map[QStringLiteral("latestSummary")] = grp.latest_summary;
-    map[QStringLiteral("latestTimestampMs")] = grp.latest_timestamp_ms;
-    map[QStringLiteral("totalCount")] = grp.total_count;
-    result.append(map);
+  result.reserve(groups.size());
+  for (const auto& group : std::as_const(groups)) {
+    result.append(QVariantMap{{"appName", group.latest->app_name},
+                              {"appIcon", group.app_icon},
+                              {"unreadCount", group.unread_count},
+                              {"latestSummary", group.latest->summary},
+                              {"latestBody", group.latest->body},
+                              {"latestTimestampMs", group.latest->timestamp_ms},
+                              {"totalCount", group.total_count},
+                              {"today", group.today},
+                              {"members", group.members}});
   }
   return result;
 }
@@ -799,6 +830,7 @@ void NotificationService::onSidebarOpened(const QString& /*monitor_name*/) {
   }
   unread_count_ = 0;
   emit unreadCountChanged();
+  emit historyChanged();
   if (store_ != nullptr) {
     store_->persist(history_);
   }

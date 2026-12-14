@@ -622,6 +622,7 @@ class FakeSettingsNavigationService : public QObject {
  public:
   [[nodiscard]] QString lastOpenedPage() const { return last_opened_page_; }
   [[nodiscard]] QString lastConnector() const { return last_connector_; }
+  Q_INVOKABLE void activate() { openPage({}); }
   Q_INVOKABLE void openWallpaper(const QString& connector) {
     last_connector_ = connector;
     openPage(QStringLiteral("wallpaper"));
@@ -894,7 +895,12 @@ class FakeNotificationService : public QObject {
     emit unreadCountChanged();
   }
 
-  void setHistoryGroups(QVariantList groups) { history_groups_ = std::move(groups); }
+  Q_INVOKABLE void setHistoryGroups(QVariantList groups) {
+    history_groups_ = std::move(groups);
+    Q_EMIT historyChanged();
+  }
+  Q_INVOKABLE QVariantList historyByDay() const { return history_groups_; }
+  Q_INVOKABLE void clearHistory() { setHistoryGroups({}); }
 
   [[nodiscard]] Q_INVOKABLE QVariantList recentHistoryGrouped(int max_groups) const {
     if (max_groups >= history_groups_.size()) {
@@ -930,6 +936,7 @@ class FakeNotificationService : public QObject {
 
  Q_SIGNALS:
   void unreadCountChanged();
+  void historyChanged();
   void notificationClosed(uint identifier, uint reason);
   void dndEnabledChanged();
 
@@ -960,6 +967,10 @@ class FakeCalendarService : public QObject {
   [[nodiscard]] int upcomingState() const { return Ready; }
   [[nodiscard]] QString lastError() const { return {}; }
   Q_INVOKABLE void notifySidebarOpened() {}
+  Q_INVOKABLE QVariantList eventsForDates(const QString&, const QString&) const { return {}; }
+
+ Q_SIGNALS:
+  void cachedEventsChanged();
 
  private:
   QStringListModel events_;
@@ -1060,7 +1071,8 @@ class FakeSidebarManager : public QObject {
   }
   Q_INVOKABLE void close(const QString& /*monitor_name*/ = {}) {}
   Q_INVOKABLE void onCurrentTabChanged(const QString& /*monitor_name*/, int /*tab_index*/) {}
-  Q_INVOKABLE void onContentHeightChanged(const QString& /*monitor_name*/, int /*height*/) {}
+  Q_INVOKABLE bool screenshotAvailable() const { return false; }
+  Q_INVOKABLE void captureArea(const QString& /*monitor_name*/) {}
   Q_INVOKABLE void onClosingAnimationFinished(const QString& /*monitor_name*/) {}
 
  private:

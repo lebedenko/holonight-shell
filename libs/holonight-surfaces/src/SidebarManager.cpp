@@ -4,8 +4,10 @@
 
 #include <QGuiApplication>
 #include <QLoggingCategory>
+#include <QProcess>
 #include <QQuickItem>
 #include <QScreen>
+#include <QStandardPaths>
 
 #include <algorithm>
 #include <holonight/wayland/layershellcontext.h>
@@ -121,15 +123,34 @@ void SidebarManager::onClosingAnimationFinished(const QString& monitor_name) {
   if (iter == surfaces_.constEnd() || !iter->closing || isOpen(monitor_name)) {
     return;
   }
+  const QString screenshot = iter->screenshot;
   destroySurface(monitor_name, iter->generation);
   request.finish();
+  if (!screenshot.isEmpty()) {
+    launchScreenshot(screenshot);
+  }
 }
 
-void SidebarManager::onContentHeightChanged(const QString& monitor_name, int height) {
-  const int clamped = boundedHeight(monitor_name, height);
-  stored_heights_.insert(monitor_name, clamped);
-  if (QObject* root = rootObject(monitor_name)) {
-    root->setProperty("panelHeight", clamped);
+bool SidebarManager::screenshotAvailable() const { return !screenshotExecutable().isEmpty(); }
+
+QString SidebarManager::screenshotExecutable() const {
+  return QStandardPaths::findExecutable(QStringLiteral("holonight-screenshot"));
+}
+
+void SidebarManager::launchScreenshot(const QString& executable) {
+  if (!QProcess::startDetached(executable, {QStringLiteral("--target"), QStringLiteral("area")})) {
+    qCWarning(lcSidebar) << "Could not launch area screenshot";
+  }
+}
+
+void SidebarManager::captureArea(const QString& monitor_name) {
+  auto iter = surfaces_.find(monitor_name);
+  if (iter == surfaces_.end() || !isOpen(monitor_name)) {
+    return;
+  }
+  iter->screenshot = screenshotExecutable();
+  if (!iter->screenshot.isEmpty()) {
+    closeOnMonitor(monitor_name);
   }
 }
 
@@ -165,6 +186,7 @@ void SidebarManager::openOnMonitor(const QString& monitor_name) {
     const auto state = iter->host->state();
     if (state != LayerSurfaceHost::State::Closed && state != LayerSurfaceHost::State::Failed) {
       iter->closing = false;
+      iter->screenshot.clear();
       open_state_.insert(monitor_name, true);
       if (QObject* root = iter->host->rootObject()) {
         root->setProperty("active", true);
@@ -182,9 +204,8 @@ void SidebarManager::openOnMonitor(const QString& monitor_name) {
   if (screen == nullptr) {
     return;
   }
-  const int stored_height = stored_heights_.value(monitor_name, sidebarDefaultHeight());
-  const LayerSurfaceSpec spec = sidebarSurfaceSpec(screen, monitor_name, boundedHeight(monitor_name, stored_height),
-                                                   currentTabForMonitor(monitor_name), keyboard_interactivity_);
+  const LayerSurfaceSpec spec =
+      sidebarSurfaceSpec(screen, monitor_name, currentTabForMonitor(monitor_name), keyboard_interactivity_);
   std::unique_ptr<LayerSurfaceHost> host = host_factory_();
   if (host == nullptr) {
     return;
@@ -282,16 +303,10 @@ void SidebarManager::handleOutputRemoved(const QString& monitor_name) {
   if (surfaces_.contains(monitor_name)) {
     destroySurface(monitor_name, surfaces_.value(monitor_name).generation);
   }
-  stored_heights_.remove(monitor_name);
   current_tabs_.remove(monitor_name);
   if (was_open) {
     Q_EMIT sidebarClosed(monitor_name);
   }
-}
-
-int SidebarManager::boundedHeight(const QString& monitor_name, int requested_height) const {
-  const QScreen* screen = screenForName(monitor_name);
-  return boundedSidebarHeight(requested_height, screen == nullptr ? 0 : screen->geometry().height());
 }
 
 QObject* SidebarManager::rootObject(const QString& monitor_name) const {

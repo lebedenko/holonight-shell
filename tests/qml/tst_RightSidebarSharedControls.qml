@@ -54,8 +54,8 @@ TestCase {
         const tab = createTemporaryObject(tabComponent, this)
         verify(tab)
         compare(tab.objectName, "sidebarNavigationDelegate")
-        compare(tab.title, "Notifications")
-        compare(tab.badgeText, "3")
+        compare(tab.label, "Notifications")
+        compare(tab.badgeCount, 3)
         verify(tab.selected)
         compare(tab.iconColor, HoloniightPalette.selectionIndicator)
 
@@ -96,12 +96,45 @@ TestCase {
     function test_notification_rules_use_shared_rows_and_combos() {
         const notifications = createTemporaryObject(notificationsComponent, this)
         verify(notifications)
+        notifications.showRules = true
         tryVerify(function() {
             return findChild(notifications, "notificationRuleRow") !== null
         })
         verify(findChild(notifications, "notificationRuleEnabled"))
         verify(findChild(notifications, "notificationUrgencyCombo"))
         verify(findChild(notifications, "notificationEmptyState"))
+    }
+
+    function test_clear_updates_history_and_overview() {
+        const sidebar = createTemporaryObject(sidebarComponent, this)
+        verify(sidebar)
+        NotificationService.setHistoryGroups([{
+            appName: "Test Mail", latestSummary: "Message received",
+            latestTimestampMs: Date.now(), today: true, totalCount: 1
+        }])
+        const overview = findChild(sidebar, "sidebarRecentNotifications")
+        verify(overview)
+        compare(overview.groups.length, 1)
+
+        sidebar.selectTab("notifications")
+        const clear = findChild(sidebar, "sidebarClearHistory")
+        verify(clear)
+        verify(clear.enabled)
+        clear.clicked()
+        verify(!clear.enabled)
+
+        sidebar.selectTab("overview")
+        compare(findChild(sidebar, "sidebarRecentNotifications").groups.length, 0)
+    }
+
+    Component {
+        id: sidebarComponent
+        RightSidebar {
+            barMonitorName: "DP-1"
+            active: true
+            width: 420
+            height: 640
+        }
     }
 
     function test_brightness_preserves_throttled_control() {

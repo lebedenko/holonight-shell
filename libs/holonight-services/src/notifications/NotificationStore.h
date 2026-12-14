@@ -8,7 +8,7 @@
 #include <QObject>
 #include <QString>
 
-// Owns disk persistence for notification history. All writes are async
+// Owns disk persistence for notification history. Runtime writes are async
 // (QtConcurrent) and serialized via a dirty-flag pattern so writes never
 // overlap and the full list is always written (no delta tracking needed).
 class NotificationStore : public QObject {
@@ -17,7 +17,7 @@ class NotificationStore : public QObject {
  public:
   explicit NotificationStore(const HoloNight::ShellConfig::NotificationHistoryConfig& config,
                              QObject* parent = nullptr);
-  ~NotificationStore() override = default;
+  ~NotificationStore() override;
 
   NotificationStore(const NotificationStore&) = delete;
   NotificationStore& operator=(const NotificationStore&) = delete;

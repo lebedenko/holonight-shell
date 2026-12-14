@@ -7,6 +7,7 @@
 #include <QQmlEngine>
 #include <QSet>
 #include <QString>
+#include <QVariantList>
 
 #include <cstdint>
 #include <memory>
@@ -49,6 +50,7 @@ class CalendarService : public QObject, public IActivityGate {
   [[nodiscard]] QString lastError() const { return last_error_; }
 
   Q_INVOKABLE void notifySidebarOpened();
+  [[nodiscard]] Q_INVOKABLE QVariantList eventsForDates(const QString& first_date, const QString& end_date) const;
 
  public Q_SLOTS:
   void onIdleChanged(bool idle);
@@ -60,6 +62,7 @@ class CalendarService : public QObject, public IActivityGate {
  Q_SIGNALS:
   void weekStartDayChanged();
   void upcomingEventsChanged();
+  void cachedEventsChanged();
   void upcomingStateChanged();
   void lastErrorChanged();
 

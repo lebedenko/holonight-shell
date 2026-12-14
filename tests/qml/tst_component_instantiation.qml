@@ -21,35 +21,15 @@ TestCase {
 
         SidebarTabBar {
             currentTab: 2
-            active: true
+            width: 56
             height: 420
-        }
-    }
-
-    Component {
-        id: sidebarNotificationsComponent
-
-        SidebarNotifications {
-            width: 380
-            height: 300
-        }
-    }
-
-    Component {
-        id: sidebarContentComponent
-
-        SidebarContent {
-            width: 380
-            height: 300
-            currentTab: 2
-            active: false
         }
     }
 
     Component {
         id: sidebarCalendarComponent
 
-        SidebarOverviewCalendar {
+        SidebarCalendarGrid {
             width: 380
         }
     }
@@ -62,7 +42,6 @@ TestCase {
             active: false
             width: 464
             height: 0
-            panelHeight: 600
         }
     }
 
@@ -134,32 +113,26 @@ TestCase {
     function test_sidebar_tab_bar_exposes_stable_tab_metadata() {
         var tabBar = createTemporaryObject(sidebarTabBarComponent, null)
         verify(tabBar !== null, "SidebarTabBar should instantiate")
-        compare(tabBar.width, 224)
+        compare(tabBar.width, 56)
         compare(tabBar.currentTab, 2)
-        compare(tabBar.active, true)
-        verify(tabBar.tabs.length >= 6)
+        verify(tabBar.tabs.length >= 5)
         compare(tabBar.tabs[0].id, "overview")
         compare(tabBar.tabs[2].id, "notifications")
-        compare(tabBar.tabs[0].iconName, "overview")
-        compare(tabBar.tabs[2].iconName, "notifications")
-
-        const appTitle = findChild(tabBar, "shellAppTitle")
-        verify(appTitle !== null)
-        compare(appTitle.applicationName, "Shell")
-        compare(appTitle.iconSource.toString(), "qrc:/HolonightShell/holonight-shell.svg")
+        compare(tabBar.tabs[4].id, "quick-settings")
     }
 
-    function test_notification_sidebar_reports_preferred_height_beyond_viewport() {
-        var notifications = createTemporaryObject(sidebarNotificationsComponent, null)
-        verify(notifications !== null, "SidebarNotifications should instantiate with fake notification rules")
-        tryVerify(function() { return notifications.preferredHeight > notifications.height })
-    }
+    function test_sidebar_moves_active_extension_into_more_when_rail_is_short() {
+        const tabBar = createTemporaryObject(sidebarTabBarComponent, this, {
+            currentTab: ShellRuntime.sidebarTabIndex("sidebar-test")
+        })
+        verify(tabBar)
+        compare(tabBar.pinned.length, 1)
+        compare(tabBar.pinned[0].id, "sidebar-test")
+        verify(!tabBar.activeInMore)
 
-    function test_sidebar_content_includes_scroll_insets_in_preferred_height() {
-        const content = createTemporaryObject(sidebarContentComponent, this)
-        verify(content)
-        compare(content.preferredHeightForContent(793), 793 + content.verticalInset)
-        compare(content.preferredHeightForContent(0), 0)
+        tabBar.height = 200
+        compare(tabBar.pinned.length, 0)
+        verify(tabBar.activeInMore)
     }
 
     function test_sidebar_navigates_by_registered_id() {
@@ -169,45 +142,56 @@ TestCase {
         compare(sidebar.currentTab, 2)
         sidebar.selectTab("quick-settings")
         compare(sidebar.currentTab, 4)
-        sidebar.selectTab("unknown-tab")
-        compare(sidebar.currentTab, 4)
+        sidebar.selectTab("media")
+        compare(sidebar.page.id, "overview")
     }
 
-    function test_sidebar_calendar_uses_fake_calendar_service() {
-        var calendar = createTemporaryObject(sidebarCalendarComponent, null)
-        verify(calendar !== null, "SidebarOverviewCalendar should instantiate with fake calendar service")
-        compare(calendar.dayHeaders[0], "Mon")
-        compare(calendar.monthLabel(2026, 5), "June 2026")
-
-        var days = calendar.buildDayModel(2026, 5, "Mon")
-        compare(days.length, 35)
-        compare(days[0].day, 1)
-        compare(days[0].isCurrentMonth, true)
-        compare(days[5].isWeekend, true)
+    function test_calendar_six_week_grid_contains_end_of_month() {
+        const calendar = createTemporaryObject(sidebarCalendarComponent, this)
+        verify(calendar)
+        const days = calendar.buildDayModel(2026, 7, "Mon")
+        compare(days.length, 42)
+        compare(days[0].key, "2026-07-27")
+        compare(days[35].key, "2026-08-31")
+        verify(days[35].isCurrentMonth)
     }
 
-    function test_right_sidebar_defers_open_until_surface_has_height() {
-        var sidebar = createTemporaryObject(rightSidebarComponent, null)
-        verify(sidebar !== null, "RightSidebar should instantiate")
-
-        sidebar.active = true
-        compare(sidebar.openDeferredUntilSized, true)
-
-        sidebar.height = 760
-        compare(sidebar.openDeferredUntilSized, false)
-    }
-
-    function test_right_sidebar_finishes_open_at_latest_requested_height() {
-        const sidebar = createTemporaryObject(rightSidebarComponent, this)
+    function test_sidebar_keeps_viewport_and_footer_fixed_through_navigation_and_reopen() {
+        const sidebar = createTemporaryObject(rightSidebarComponent, this, {width: 1000, height: 900})
         verify(sidebar)
-        sidebar.height = 900
         sidebar.active = true
-
-        const clip = findChild(sidebar, "sidebarClipContainer")
-        verify(clip)
-        sidebar.panelHeight = 760
-        wait(650)
-        compare(clip.height, 760)
+        const drawer = findChild(sidebar, "sidebarClipContainer")
+        const title = findChild(sidebar, "sidebarPageTitle")
+        const footer = findChild(sidebar, "sidebarFooter")
+        verify(drawer && title && footer)
+        tryCompare(sidebar, "slide", 0)
+        compare(drawer.width, 500)
+        compare(drawer.height, 880)
+        compare(drawer.x + drawer.width, 990)
+        const titleY = title.y
+        const footerY = footer.y
+        for (const page of ["calendar", "sidebar-test", "notifications", "quick-settings"]) {
+            sidebar.selectTab(page)
+            compare(sidebar.page.id, page)
+            if (page === "sidebar-test") {
+                tryVerify(() => findChild(sidebar, "sidebarExtensionFixture") !== null)
+                const extension = findChild(sidebar, "sidebarExtensionFixture")
+                verify(extension.width <= 404)
+                compare(extension.height, 1500)
+            }
+            compare(drawer.width, 500)
+            compare(drawer.height, 880)
+            compare(title.y, titleY)
+            compare(footer.y, footerY)
+        }
+        sidebar.active = false
+        tryVerify(() => sidebar.slide > 0)
+        sidebar.active = true
+        tryCompare(sidebar, "slide", 0)
+        sidebar.width = 280
+        compare(drawer.width, 260)
+        compare(drawer.x, 10)
+        compare(footer.y, footerY)
     }
 
     function test_status_popup_placeholder_variant() {

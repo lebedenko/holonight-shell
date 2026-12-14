@@ -206,7 +206,7 @@ void CalendarSyncManager::onSyncFinished(const QString& provider_type, const QSt
   cache_.storeSyncState(provider_type, account, now, {}, now.addMSecs(interval_ms));
 
   refreshModel();
-  emit eventsUpdated();
+  Q_EMIT eventsUpdated();
 }
 
 void CalendarSyncManager::removeAccount(const QString& provider_type, const QString& account_name) {
@@ -215,15 +215,12 @@ void CalendarSyncManager::removeAccount(const QString& provider_type, const QStr
   in_progress_.remove(key);
   backoff_.remove(key);
   refreshModel();
+  Q_EMIT cachedEventsChanged();
 }
 
 void CalendarSyncManager::refreshModel() {
   const QDateTime now = QDateTime::currentDateTimeUtc();
-  QList<CalendarEvent> events = cache_.queryRange(now, now.addDays(7));
-  if (events.size() > kModelEventLimit) {
-    events = events.first(kModelEventLimit);
-  }
-  model_.setEvents(events);
+  model_.setEvents(cache_.queryRange(now, now.addDays(7)));
 }
 
 void CalendarSyncManager::onCalDavTimer() {

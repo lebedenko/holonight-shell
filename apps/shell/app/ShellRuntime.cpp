@@ -6,8 +6,74 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
+
+namespace {
+QString preferencesPath() {
+  return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
+         QStringLiteral("/holonight/shell-preferences.ini");
+}
+}  // namespace
+
+QVariantList ShellRuntime::sidebarExtensions() const {
+  QSettings preferences(preferencesPath(), QSettings::IniFormat);
+  const auto unpinned = preferences.value(QStringLiteral("sidebar/unpinned")).toStringList();
+  auto order = preferences.value(QStringLiteral("sidebar/order")).toStringList();
+  for (const auto& value : sidebarTabs()) {
+    const auto tab = value.toMap();
+    const auto id = tab.value("id").toString();
+    if (tab.value("extension").toBool() && !order.contains(id)) {
+      order.append(id);
+    }
+  }
+  order.removeDuplicates();
+  QVariantList extensions;
+  for (const auto& id : order) {
+    auto tab = sidebar_tabs_.value(id).toMap();
+    if (tab.value("extension").toBool()) {
+      tab.insert("pinned", !unpinned.contains(id));
+      extensions.append(tab);
+    }
+  }
+  return extensions;
+}
+
+void ShellRuntime::setSidebarExtensionPinned(const QString& id, bool pinned) {
+  if (!sidebar_tabs_.value(id).toMap().value("extension").toBool()) {
+    return;
+  }
+  QSettings preferences(preferencesPath(), QSettings::IniFormat);
+  auto unpinned = preferences.value(QStringLiteral("sidebar/unpinned")).toStringList();
+  unpinned.removeAll(id);
+  if (!pinned) {
+    unpinned.append(id);
+  }
+  preferences.setValue(QStringLiteral("sidebar/unpinned"), unpinned);
+  preferences.sync();
+  Q_EMIT sidebarExtensionsChanged();
+}
+
+void ShellRuntime::moveSidebarExtension(const QString& id, int direction) {
+  QStringList order;
+  for (const auto& value : sidebarExtensions()) {
+    order.append(value.toMap().value("id").toString());
+  }
+  const auto index = order.indexOf(id);
+  if (index < 0 || (direction != -1 && direction != 1) || index + direction < 0 || index + direction >= order.size()) {
+    return;
+  }
+  order.move(index, index + direction);
+  QSettings preferences(preferencesPath(), QSettings::IniFormat);
+  auto saved = preferences.value(QStringLiteral("sidebar/order")).toStringList();
+  for (const auto& enabled : order) {
+    saved.removeAll(enabled);
+  }
+  preferences.setValue(QStringLiteral("sidebar/order"), order + saved);
+  preferences.sync();
+  Q_EMIT sidebarExtensionsChanged();
+}
 
 QVariantList ShellRuntime::sidebarTabs() const {
   QVariantList ordered(sidebar_tabs_.size());
@@ -29,22 +95,21 @@ int ShellRuntime::sidebarTabIndexOrOverview(const QString& id) const {
 QVariantMap ShellRuntime::loadSidebarTabs() {
   QVariantMap tabs;
   const auto add = [&tabs](const QString& id, const QString& label, const QString& icon, const QUrl& component,
-                           int width, const QUrl& icon_source = {}) {
+                           bool extension = false, const QUrl& icon_source = {}) {
     tabs.insert(id, QVariantMap{{"id", id},
                                 {"label", label},
                                 {"iconName", icon},
                                 {"iconSource", icon_source},
                                 {"source", component},
-                                {"width", width},
+                                {"extension", extension},
                                 {"index", tabs.size()}});
   };
   const QString base = QStringLiteral("qrc:/HolonightShell/RightSidebar/Tabs/");
-  add("overview", "Overview", "overview", QUrl(base + "Overview/SidebarOverview.qml"), 360);
-  add("calendar", "Calendar", "calendar", QUrl(base + "Calendar/SidebarCalendar.qml"), 400);
-  add("notifications", "Notifications", "notifications", QUrl(base + "Notifications/SidebarNotifications.qml"), 380);
-  add("system", "System", "system", QUrl(base + "System/SidebarSystem.qml"), 340);
-  add("quick-settings", "Applications", "applications", QUrl(base + "QuickSettings/SidebarQuickSettings.qml"), 320);
-  add("media", "Settings", "settings", QUrl(base + "Media/SidebarMedia.qml"), 300);
+  add("overview", tr("Overview"), "overview", QUrl(base + "Overview/SidebarOverview.qml"));
+  add("calendar", tr("Calendar"), "calendar", QUrl(base + "Calendar/SidebarCalendar.qml"));
+  add("notifications", tr("Notifications"), "notifications", QUrl(base + "Notifications/SidebarNotifications.qml"));
+  add("system", tr("System"), "system", QUrl(base + "System/SidebarSystem.qml"));
+  add("quick-settings", tr("Quick Settings"), "settings", QUrl(base + "QuickSettings/SidebarQuickSettings.qml"));
 
   const QDir directory(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/holonight");
   QFile manifest(directory.filePath("sidebar-extensions.json"));
@@ -66,9 +131,8 @@ QVariantMap ShellRuntime::loadSidebarTabs() {
     const auto icon = entry.value("icon").toString().trimmed();
     const auto source = entry.value("component").toString();
     const QFileInfo file(directory.absoluteFilePath(source));
-    const auto width = entry.contains("preferredWidth") ? entry.value("preferredWidth").toInt(-1) : 360;
-    if (id.isEmpty() || tabs.contains(id) || label.isEmpty() || icon.isEmpty() || source.isEmpty() ||
-        file.suffix() != "qml" || !file.isFile() || !file.isReadable() || width <= 0) {
+    if (id.isEmpty() || id == QStringLiteral("media") || tabs.contains(id) || label.isEmpty() || icon.isEmpty() ||
+        source.isEmpty() || file.suffix() != "qml" || !file.isFile() || !file.isReadable()) {
       qWarning() << "Invalid sidebar extension registration:" << id;
       continue;
     }
@@ -78,7 +142,7 @@ QVariantMap ShellRuntime::loadSidebarTabs() {
     if (icon_file.suffix().compare("svg", Qt::CaseInsensitive) == 0 && icon_file.isFile() && icon_file.isReadable()) {
       icon_source = QUrl::fromLocalFile(icon_file.absoluteFilePath());
     }
-    add(id, label, icon, QUrl::fromLocalFile(file.absoluteFilePath()), width, icon_source);
+    add(id, label, icon, QUrl::fromLocalFile(file.absoluteFilePath()), true, icon_source);
   }
   return tabs;
 }

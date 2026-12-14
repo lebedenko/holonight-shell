@@ -272,6 +272,15 @@ QList<NotificationHistoryItem> NotificationStore::load() {
   return result;
 }
 
+NotificationStore::~NotificationStore() {
+  if (watcher_ != nullptr) {
+    watcher_->waitForFinished();
+  }
+  if (write_dirty_) {
+    writeHistoryToDisk(file_path_, pending_snapshot_, config_.persist_body);
+  }
+}
+
 void NotificationStore::persist(QList<NotificationHistoryItem> snapshot) {
   if (write_in_flight_) {
     write_dirty_ = true;
@@ -305,10 +314,10 @@ void NotificationStore::launchWrite(QList<NotificationHistoryItem> snapshot) {
 
 void NotificationStore::onWriteFinished() {
   write_in_flight_ = false;
-  emit writeCompleted();
-  if (write_dirty_ && !write_in_flight_) {
+  if (write_dirty_) {
     launchWrite(std::move(pending_snapshot_));
   }
+  emit writeCompleted();
 }
 
 void NotificationStore::ensureDirectoryExists() {

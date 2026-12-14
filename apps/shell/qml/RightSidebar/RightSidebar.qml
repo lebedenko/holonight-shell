@@ -2,8 +2,6 @@ import QtQuick
 import QtQuick.Shapes
 import Holonight.Core
 import HolonightShell
-import "../Controls"
-
 import "../Utility" as Utility
 
 Item {
@@ -11,27 +9,21 @@ Item {
 
     required property string barMonitorName
     required property bool active
+    property int currentTab: 0
+
+    readonly property int inset: 10
+    readonly property int panelWidth: Math.max(0, Math.min(500, width - 2 * inset))
+    readonly property var page: ShellRuntime.sidebarTabs[currentTab] ?? ShellRuntime.sidebarTabs[0]
+    property real slide: 1
+
+    function selectTab(tabId) {
+        root.currentTab = Math.max(0, ShellRuntime.sidebarTabIndex(tabId))
+    }
 
     Utility.AppearanceReloadBridge {}
 
-    property bool ready: false
-    property bool openDeferredUntilSized: false
-    property int currentTab: 0
-    property int panelHeight: 600
-
-    readonly property int topMargin: 8
-    readonly property int rightMargin: 24
-    readonly property int bottomMargin: 24
-    readonly property int panelWidth: tabBar.width + contentArea.width
-    readonly property int boundedPanelHeight: Math.max(0, Math.min(root.panelHeight, root.height - root.topMargin - root.bottomMargin))
-
-    function selectTab(tabId) {
-        const index = ShellRuntime.sidebarTabIndex(tabId)
-        if (index >= 0)
-            root.currentTab = index
-    }
-
     focus: true
+    clip: true
     Keys.onEscapePressed: SidebarManager.close(root.barMonitorName)
 
     MouseArea {
@@ -41,227 +33,137 @@ Item {
         onClicked: SidebarManager.close(root.barMonitorName)
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: "transparent"
-        border.color: "red"
-        border.width: 1
-        visible: AppearanceService.debugOverlays
-        z: 99999
-    }
-
-    Component.onCompleted: root.ready = true
-
+    onCurrentTabChanged: SidebarManager.onCurrentTabChanged(barMonitorName, currentTab)
     onActiveChanged: {
-        if (!root.ready) {
-            return
-        }
-        if (root.active) {
+        if (active) {
             closeAnimation.stop()
-            tabSwitchAnimation.stop()
-            if (root.boundedPanelHeight > 0) {
-                root.openDeferredUntilSized = false
-                openAnimation.start()
-            } else {
-                root.openDeferredUntilSized = true
-                clipContainer.height = 0
-                contentArea.width = 0
-                contentArea.contentOpacity = 0.0
-            }
+            openAnimation.restart()
         } else {
-            root.openDeferredUntilSized = false
             openAnimation.stop()
-            tabSwitchAnimation.stop()
-            closeAnimation.start()
+            closeAnimation.restart()
         }
     }
-
-    onHeightChanged: {
-        if (root.active) {
-            clipContainer.height = root.boundedPanelHeight
-        }
-    }
-
-    onBoundedPanelHeightChanged: {
-        if (root.active && root.openDeferredUntilSized && root.boundedPanelHeight > 0) {
-            root.openDeferredUntilSized = false
+    Component.onCompleted: {
+        if (active)
             openAnimation.start()
-        } else if (root.active) {
-            clipContainer.height = root.boundedPanelHeight
-        }
     }
 
-    onCurrentTabChanged: {
-        SidebarManager.onCurrentTabChanged(root.barMonitorName, root.currentTab)
-        if (!root.active) {
-            return
-        }
-        tabSwitchAnimation.to = contentArea.preferredWidthForTab(root.currentTab)
-        tabSwitchAnimation.start()
+    NumberAnimation {
+        id: openAnimation
+        target: root
+        property: "slide"
+        to: 0
+        duration: 200
+        easing.type: Easing.OutCubic
     }
 
-    // Clip container — grows from 0 to full height during phase 1, then widens during phase 2.
-    // Anchored to the right: as width grows it expands leftward (tab bar + content slide in together).
+    NumberAnimation {
+        id: closeAnimation
+        target: root
+        property: "slide"
+        to: 1
+        duration: 160
+        easing.type: Easing.InCubic
+        onFinished: SidebarManager.onClosingAnimationFinished(root.barMonitorName)
+    }
+
     Item {
-        id: clipContainer
-
+        id: drawer
         objectName: "sidebarClipContainer"
-        anchors.top: parent.top
-        anchors.topMargin: root.topMargin
-        anchors.right: parent.right
-        anchors.rightMargin: root.rightMargin
+        x: root.width - width - root.inset + root.slide * (width + root.inset)
+        y: root.inset
         width: root.panelWidth
-        height: 0
+        height: Math.max(0, root.height - 2 * root.inset)
         clip: true
+        enabled: root.active
 
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
         }
 
-        // Panel background and border — must be first so it renders below content.
-        HudFrame {
-            id: panelFrame
-
+        Shape {
+            id: frame
             anchors.fill: parent
-            variant: HudFrame.Sidebar
-        }
+            preferredRendererType: Shape.CurveRenderer
+            readonly property real cut: Math.min(14, width / 3, height / 3)
+            readonly property real corner: Math.min(4, cut)
 
-        // Subtle overlay on tab bar column to distinguish it from the content area.
-        Item {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            width: tabBar.width
-            clip: true
+            ShapePath {
+                fillColor: HoloniightPalette.surfaceRaised
+                strokeColor: Qt.tint(HoloniightPalette.borderPassive,
+                                     Qt.alpha(HoloniightPalette.accentViolet, 0.30))
+                strokeWidth: 1
+                startX: frame.cut
+                startY: 0.5
+                PathLine { x: frame.width - frame.corner; y: 0.5 }
+                PathLine { x: frame.width - 0.5; y: frame.corner }
+                PathLine { x: frame.width - 0.5; y: frame.height - frame.corner }
+                PathLine { x: frame.width - frame.corner; y: frame.height - 0.5 }
+                PathLine { x: frame.cut; y: frame.height - 0.5 }
+                PathLine { x: 0.5; y: frame.height - frame.cut }
+                PathLine { x: 0.5; y: frame.cut }
+                PathLine { x: frame.cut; y: 0.5 }
+            }
 
-            Shape {
-                x: panelFrame.frameInset
-                y: panelFrame.frameInset
-                width: clipContainer.width - 2 * panelFrame.frameInset
-                height: clipContainer.height - 2 * panelFrame.frameInset
-                preferredRendererType: Shape.CurveRenderer
-                Accessible.ignored: true
-
-                ShapePath {
-                    fillColor: Qt.rgba(HoloniightPalette.surface.r, HoloniightPalette.surface.g,
-                                       HoloniightPalette.surface.b, 0.3)
-                    strokeColor: "transparent"
-
-                    PathSvg {
-                        path: panelFrame.pathData
-                    }
-                }
+            ShapePath {
+                fillColor: HoloniightPalette.surface
+                strokeWidth: -1
+                startX: frame.cut + 0.5
+                startY: 1
+                PathLine { x: rail.width; y: 1 }
+                PathLine { x: rail.width; y: footer.y }
+                PathLine { x: 1; y: footer.y }
+                PathLine { x: 1; y: frame.cut + 0.5 }
+                PathLine { x: frame.cut + 0.5; y: 1 }
             }
         }
 
         SidebarTabBar {
-            id: tabBar
-
+            id: rail
             anchors.top: parent.top
+            anchors.bottom: footer.top
             anchors.left: parent.left
-            anchors.bottom: parent.bottom
+            width: Math.min(56, drawer.width)
+            menuWidth: Math.max(0, Math.min(310, drawer.width - width - 12))
             currentTab: root.currentTab
-            active: root.active
             onTabSelected: tabId => root.selectTab(tabId)
         }
 
-        SidebarContent {
-            id: contentArea
-
+        HnLabel {
+            id: pageTitle
+            objectName: "sidebarPageTitle"
+            anchors.left: rail.right
+            anchors.leftMargin: 20
+            anchors.right: parent.right
+            anchors.rightMargin: 20
             anchors.top: parent.top
+            height: 64
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            rawText: root.page.label
+            role: HnTypographyRole.Heading
+        }
+
+        SidebarContent {
+            anchors.top: pageTitle.bottom
+            anchors.bottom: footer.top
+            anchors.bottomMargin: 8
+            anchors.left: pageTitle.left
+            anchors.right: pageTitle.right
+            page: root.page
+            active: root.active || closeAnimation.running
+            onSwitchTab: tabId => root.selectTab(tabId)
+        }
+
+        SidebarFooter {
+            id: footer
+            objectName: "sidebarFooter"
+            anchors.left: parent.left
+            anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.left: tabBar.right
-            width: 0
-            currentTab: root.currentTab
-            active: root.active
+            height: Math.min(60, drawer.height)
+            monitorName: root.barMonitorName
         }
-    }
-
-    Connections {
-        target: contentArea
-        function onPreferredHeightChanged() {
-            if (contentArea.preferredHeight > 0) {
-                SidebarManager.onContentHeightChanged(root.barMonitorName, contentArea.preferredHeight)
-            }
-        }
-        function onSwitchTab(tabId) { root.selectTab(tabId) }
-    }
-
-    // Phase 1 grow-down → phase 2 slide-in → phase 3 fade-in.
-    SequentialAnimation {
-        id: openAnimation
-
-        onFinished: clipContainer.height = root.boundedPanelHeight
-
-        NumberAnimation {
-            target: clipContainer
-            property: "height"
-            from: 0
-            to: root.boundedPanelHeight
-            duration: 160
-            easing.type: Easing.OutCubic
-        }
-        NumberAnimation {
-            target: contentArea
-            property: "width"
-            from: 0
-            to: contentArea.preferredWidthForTab(root.currentTab)
-            duration: 200
-            easing.type: Easing.OutCubic
-        }
-        NumberAnimation {
-            target: contentArea
-            property: "contentOpacity"
-            from: 0.0
-            to: 1.0
-            duration: 120
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    // Reverse: fade-out → slide-left → shrink-up → hide via C++ callback.
-    SequentialAnimation {
-        id: closeAnimation
-
-        NumberAnimation {
-            target: contentArea
-            property: "contentOpacity"
-            from: 1.0
-            to: 0.0
-            duration: 100
-            easing.type: Easing.InCubic
-        }
-        NumberAnimation {
-            target: contentArea
-            property: "width"
-            to: 0
-            duration: 160
-            easing.type: Easing.InCubic
-        }
-        NumberAnimation {
-            target: clipContainer
-            property: "height"
-            to: 0
-            duration: 140
-            easing.type: Easing.InCubic
-        }
-        ScriptAction {
-            script: SidebarManager.onClosingAnimationFinished(root.barMonitorName)
-        }
-    }
-
-    // Tab switch: width-only, no grow or fade.
-    NumberAnimation {
-        id: tabSwitchAnimation
-
-        target: contentArea
-        property: "width"
-        duration: 180
-        easing.type: Easing.OutCubic
-    }
-
-    function preferredWidthForTab(idx) {
-        return contentArea.preferredWidthForTab(idx)
     }
 }

@@ -1,28 +1,16 @@
 #include "SidebarSurfacePolicy.h"
 
 #include "IconImageProvider.h"
-#include "ShellConstants.h"
 
 #include <QQmlEngine>
 #include <QScreen>
-
-#include <algorithm>
 
 using Holonight::Wayland::Anchor;
 using Holonight::Wayland::KeyboardInteractivity;
 using Holonight::Wayland::Layer;
 using Holonight::Wayland::LayerSurfaceSpec;
 
-int sidebarDefaultHeight() { return kSidebarDefaultHeight; }
-
-int boundedSidebarHeight(int requested_height, int screen_height) {
-  const int max_height = screen_height <= 0
-                             ? kSidebarDefaultHeight
-                             : std::max(kSidebarMinHeight, screen_height - kSidebarTopMargin - kSidebarBottomMargin);
-  return std::clamp(requested_height, kSidebarMinHeight, max_height);
-}
-
-LayerSurfaceSpec sidebarSurfaceSpec(QScreen* screen, const QString& monitor_name, int panel_height, int current_tab,
+LayerSurfaceSpec sidebarSurfaceSpec(QScreen* screen, const QString& monitor_name, int current_tab,
                                     KeyboardInteractivity keyboard_interactivity) {
   return {
       .output = screen,
@@ -39,7 +27,6 @@ LayerSurfaceSpec sidebarSurfaceSpec(QScreen* screen, const QString& monitor_name
               {QStringLiteral("barMonitorName"), monitor_name},
               {QStringLiteral("active"), false},
               {QStringLiteral("currentTab"), current_tab},
-              {QStringLiteral("panelHeight"), panel_height},
           },
       .window_flags = Qt::FramelessWindowHint | Qt::BypassWindowManagerHint,
       .color = Qt::transparent,

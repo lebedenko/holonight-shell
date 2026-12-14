@@ -10,6 +10,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QTimeZone>
 #include <QUuid>
 #include <QVariant>
 
@@ -283,18 +284,39 @@ void CalendarCache::close() {
 }
 
 QList<CalendarEvent> CalendarCache::queryRange(const QDateTime& from, const QDateTime& until) const {
+  return readEvents(from, until);
+}
+
+QList<CalendarEvent> CalendarCache::queryDates(const QDate& first, const QDate& end) const {
+  if (!first.isValid() || !end.isValid() || first.daysTo(end) < 1 || first.daysTo(end) > 42) {
+    return {};
+  }
+  return readEvents(first.startOfDay(), end.startOfDay(), first, end);
+}
+
+QList<CalendarEvent> CalendarCache::readEvents(const QDateTime& from, const QDateTime& until, const QDate& first,
+                                               const QDate& end) const {
   if (!open_) {
     return {};
   }
   QSqlDatabase database = QSqlDatabase::database(connection_name_, false);
   QSqlQuery query(database);
-  query.prepare(QStringLiteral(
+  const QString fields = QStringLiteral(
       "SELECT uid, provider_type, account_name, title, dtstart, dtend, is_all_day, description, location, dtstamp, "
       "rrule, duration, access_class, created, last_modified, organizer, attendees, categories, status, "
       "transparency, url, geo, sequence, recurrence_id, exdates, rdates, attachments, comments, contacts, "
       "related_to, resources, alarms"
-      " FROM events WHERE dtstart >= :from AND dtstart < :until"
-      " ORDER BY dtstart ASC"));
+      " FROM events WHERE ");
+  const QString where = first.isValid()
+                            ? QStringLiteral(
+                                  "(is_all_day = 0 AND dtstart < :until AND (dtstart >= :from OR dtend > :from)) "
+                                  "OR (is_all_day = 1 AND dtstart < :end AND (dtstart >= :first OR dtend > :first))")
+                            : QStringLiteral("dtstart >= :from AND dtstart < :until");
+  query.prepare(fields + where + QStringLiteral(" ORDER BY dtstart ASC"));
+  if (first.isValid()) {
+    query.bindValue(QStringLiteral(":first"), first.startOfDay(QTimeZone::utc()).toString(Qt::ISODate));
+    query.bindValue(QStringLiteral(":end"), end.startOfDay(QTimeZone::utc()).toString(Qt::ISODate));
+  }
   query.bindValue(QStringLiteral(":from"), from.toUTC().toString(Qt::ISODate));
   query.bindValue(QStringLiteral(":until"), until.toUTC().toString(Qt::ISODate));
   if (!query.exec()) {

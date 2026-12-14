@@ -41,7 +41,8 @@ class SidebarManager : public QObject {
   Q_INVOKABLE void close(const QString& monitor_name);
   Q_INVOKABLE void closeAll();
   Q_INVOKABLE void onClosingAnimationFinished(const QString& monitor_name);
-  Q_INVOKABLE void onContentHeightChanged(const QString& monitor_name, int height);
+  Q_INVOKABLE bool screenshotAvailable() const;
+  Q_INVOKABLE void captureArea(const QString& monitor_name);
   Q_INVOKABLE void onCurrentTabChanged(const QString& monitor_name, int tab_index);
   [[nodiscard]] Q_INVOKABLE int currentTabForMonitor(const QString& monitor_name) const;
 
@@ -56,6 +57,8 @@ class SidebarManager : public QObject {
   virtual bool openHost(Holonight::Wayland::LayerSurfaceHost& host, const Holonight::Wayland::LayerSurfaceSpec& spec);
   [[nodiscard]] virtual bool providerAvailable() const;
   [[nodiscard]] virtual QScreen* screenForName(const QString& monitor_name) const;
+  [[nodiscard]] virtual QString screenshotExecutable() const;
+  virtual void launchScreenshot(const QString& executable);
   void handleProviderAvailabilityChanged();
   void handleOutputRemoved(const QString& monitor_name);
 
@@ -64,6 +67,7 @@ class SidebarManager : public QObject {
     std::shared_ptr<Holonight::Wayland::LayerSurfaceHost> host;
     quint64 generation{0};
     bool closing{false};
+    QString screenshot{};
   };
 
   void openOnMonitor(const QString& monitor_name);
@@ -71,7 +75,6 @@ class SidebarManager : public QObject {
   void destroySurface(const QString& monitor_name, quint64 generation);
   void handleHostTerminated(const QString& monitor_name, quint64 generation,
                             Holonight::Wayland::LayerSurfaceHost* expected_host);
-  [[nodiscard]] int boundedHeight(const QString& monitor_name, int requested_height) const;
   [[nodiscard]] QObject* rootObject(const QString& monitor_name) const;
 
   HostFactory host_factory_;
@@ -80,7 +83,6 @@ class SidebarManager : public QObject {
   bool started_{false};
   quint64 next_generation_{0};
   QHash<QString, bool> open_state_;
-  QHash<QString, int> stored_heights_;
   QHash<QString, int> current_tabs_;
   QHash<QString, SidebarSurface> surfaces_;
 };

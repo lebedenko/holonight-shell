@@ -22,6 +22,8 @@ class SidebarManagerHarness final : public SidebarManager {
 
   QList<LayerSurfaceHost*> hosts;
   QList<LayerSurfaceSpec> specs;
+  QString launched;
+  QString executable = QStringLiteral("/test/holonight-screenshot");
   bool available = true;
   bool open_succeeds = true;
   QScreen* screen = QGuiApplication::primaryScreen();
@@ -30,6 +32,8 @@ class SidebarManagerHarness final : public SidebarManager {
   void outputRemoved(const QString& name) { handleOutputRemoved(name); }
 
  protected:
+  QString screenshotExecutable() const override { return executable; }
+  void launchScreenshot(const QString& path) override { launched = path; }
   bool openHost(LayerSurfaceHost& /*host*/, const LayerSurfaceSpec& spec) override {
     specs.append(spec);
     return open_succeeds;
@@ -47,17 +51,15 @@ TEST(SidebarManagerMonitorValidation, RejectsUnknownAndEmptyMonitorNames) {
   EXPECT_FALSE(SidebarManager::isKnownMonitor(QString{}));
 }
 
-TEST(SidebarManagerLifecycle, OpensWithCachedHeightAndTabAndEmitsOnce) {
+TEST(SidebarManagerLifecycle, OpensWithSelectedTabAndEmitsOnce) {
   SidebarManagerHarness manager;
   QSignalSpy opened(&manager, &SidebarManager::sidebarOpened);
-  manager.onContentHeightChanged(QStringLiteral("DP-3"), 700);
   manager.onCurrentTabChanged(QStringLiteral("DP-3"), 4);
   manager.toggle(QStringLiteral("DP-3"));
 
   ASSERT_TRUE(manager.isOpen(QStringLiteral("DP-3")));
   ASSERT_EQ(opened.count(), 1);
   ASSERT_EQ(manager.specs.size(), 1);
-  EXPECT_EQ(manager.specs[0].initial_properties.value(QStringLiteral("panelHeight")).toInt(), 700);
   EXPECT_EQ(manager.specs[0].initial_properties.value(QStringLiteral("currentTab")).toInt(), 4);
 }
 
@@ -189,4 +191,33 @@ TEST(SidebarManagerCurrentTab, EmitsRepeatedReportsAndKeepsPerMonitorState) {
   EXPECT_EQ(manager.currentTabForMonitor(QStringLiteral("DP-3")), 4);
   EXPECT_EQ(manager.currentTabForMonitor(QStringLiteral("HDMI-A-1")), 2);
   EXPECT_EQ(spy.count(), 3);
+}
+
+TEST(SidebarManagerLifecycle, ScreenshotLaunchWaitsForCloseAndSurfaceHandoff) {
+  SidebarManagerHarness manager;
+  const QString monitor = QStringLiteral("DP-3");
+  bool finished = false;
+  manager.request.finished = [&] {
+    EXPECT_TRUE(manager.launched.isEmpty());
+    finished = true;
+  };
+  manager.toggle(monitor);
+  manager.captureArea(monitor);
+  EXPECT_FALSE(manager.isOpen(monitor));
+  EXPECT_FALSE(finished);
+  EXPECT_TRUE(manager.launched.isEmpty());
+
+  manager.onClosingAnimationFinished(monitor);
+  EXPECT_TRUE(finished);
+  EXPECT_EQ(manager.launched, manager.executable);
+}
+
+TEST(SidebarManagerLifecycle, MissingScreenshotExecutableKeepsSidebarOpen) {
+  SidebarManagerHarness manager;
+  const QString monitor = QStringLiteral("DP-3");
+  manager.executable.clear();
+  manager.toggle(monitor);
+  EXPECT_FALSE(manager.screenshotAvailable());
+  manager.captureArea(monitor);
+  EXPECT_TRUE(manager.isOpen(monitor));
 }

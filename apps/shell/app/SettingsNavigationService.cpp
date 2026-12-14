@@ -21,6 +21,13 @@ constexpr int kCallTimeoutMs = 5000;
 
 SettingsNavigationService::SettingsNavigationService(QObject* parent) : QObject(parent) {}
 
+void SettingsNavigationService::activate() {
+  auto message = QDBusMessage::createMethodCall(QLatin1String(kSettingsService), QLatin1String(kSettingsPath),
+                                                QLatin1String(kApplicationInterface), QStringLiteral("Activate"));
+  message << QVariantMap{};
+  QDBusConnection::sessionBus().call(message, QDBus::NoBlock);
+}
+
 void SettingsNavigationService::openPage(const QString& page_key) {
   auto* watcher = new QDBusPendingCallWatcher(requestOpenPage(page_key), this);
   connect(watcher, &QDBusPendingCallWatcher::finished, this, [watcher](QDBusPendingCallWatcher* completed) {

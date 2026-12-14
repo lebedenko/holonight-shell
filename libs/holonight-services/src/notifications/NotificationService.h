@@ -110,6 +110,9 @@ class NotificationService : public QAbstractListModel {
   // Groups are ordered by latestTimestampMs descending (most recent first).
   [[nodiscard]] Q_INVOKABLE QVariantList recentHistoryGrouped(int maxGroups) const;
 
+  [[nodiscard]] Q_INVOKABLE QVariantList historyByDay() const;
+  Q_INVOKABLE void clearHistory();
+
   [[nodiscard]] int unreadCount() const { return unread_count_; }
   [[nodiscard]] QString unreadAppNames() const;
 
@@ -128,6 +131,7 @@ class NotificationService : public QAbstractListModel {
   void actionInvoked(uint notif_id, const QString& action_key);
   void queueChanged(const QString& monitor_name);
   void unreadCountChanged();
+  void historyChanged();
 
  public Q_SLOTS:
   void onSidebarOpened(const QString& monitor_name);
@@ -160,6 +164,7 @@ class NotificationService : public QAbstractListModel {
   [[nodiscard]] int rowForId(uint32_t notif_id) const;
   [[nodiscard]] QString resolveMonitorName() const;
 
+  [[nodiscard]] QVariantList groupedHistory(int max_groups, bool split_by_day) const;
   bool runEviction();
   void recomputeUnreadCount();
   void ensureHistoryStore();

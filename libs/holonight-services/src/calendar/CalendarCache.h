@@ -28,6 +28,8 @@ class CalendarCache {
   // Returns events with start_time >= from and start_time < until, ordered by start_time.
   [[nodiscard]] QList<CalendarEvent> queryRange(const QDateTime& from, const QDateTime& until) const;
 
+  [[nodiscard]] QList<CalendarEvent> queryDates(const QDate& first, const QDate& end) const;
+
   // Inserts or replaces events. Primary key is (uid, provider_type, account_name).
   bool upsertEvents(const QList<CalendarEvent>& events);
 
@@ -71,6 +73,9 @@ class CalendarCache {
   static constexpr int kRetainFutureDays{180};
 
  private:
+  [[nodiscard]] QList<CalendarEvent> readEvents(const QDateTime& from, const QDateTime& until, const QDate& first = {},
+                                                const QDate& end = {}) const;
+
   QString connection_name_;
   bool open_{false};
 

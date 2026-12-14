@@ -8,8 +8,7 @@ import HolonightShell
 Item {
     id: root
 
-    property int preferredWidth: 320
-    property int preferredHeight: contentColumn.implicitHeight + 32
+    implicitHeight: contentColumn.implicitHeight + 32
 
     ColumnLayout {
         id: contentColumn
