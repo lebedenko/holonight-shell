@@ -22,7 +22,8 @@ int boundedSidebarHeight(int requested_height, int screen_height) {
   return std::clamp(requested_height, kSidebarMinHeight, max_height);
 }
 
-LayerSurfaceSpec sidebarSurfaceSpec(QScreen* screen, const QString& monitor_name, int panel_height, int current_tab) {
+LayerSurfaceSpec sidebarSurfaceSpec(QScreen* screen, const QString& monitor_name, int panel_height, int current_tab,
+                                    KeyboardInteractivity keyboard_interactivity) {
   return {
       .output = screen,
       .name_space = QStringLiteral("sidebar"),
@@ -31,7 +32,7 @@ LayerSurfaceSpec sidebarSurfaceSpec(QScreen* screen, const QString& monitor_name
       .width = 0,
       .height = 0,
       .exclusive_zone = 0,
-      .keyboard_interactivity = KeyboardInteractivity::Exclusive,
+      .keyboard_interactivity = keyboard_interactivity,
       .qml_url = QUrl(QStringLiteral("qrc:/HolonightShell/RightSidebar/RightSidebar.qml")),
       .initial_properties =
           {

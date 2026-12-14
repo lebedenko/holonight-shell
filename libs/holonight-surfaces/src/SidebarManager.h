@@ -32,7 +32,7 @@ class SidebarManager : public QObject {
   SidebarManager(SidebarManager&&) = delete;
   SidebarManager& operator=(SidebarManager&&) = delete;
 
-  void start();
+  void start(Holonight::Wayland::KeyboardInteractivity keyboard_interactivity);
   void retire();
   [[nodiscard]] Q_INVOKABLE bool isOpen(const QString& monitor_name) const;
   [[nodiscard]] Q_INVOKABLE static bool isKnownMonitor(const QString& monitor_name);
@@ -75,6 +75,8 @@ class SidebarManager : public QObject {
   [[nodiscard]] QObject* rootObject(const QString& monitor_name) const;
 
   HostFactory host_factory_;
+  Holonight::Wayland::KeyboardInteractivity keyboard_interactivity_{
+      Holonight::Wayland::KeyboardInteractivity::Exclusive};
   bool started_{false};
   quint64 next_generation_{0};
   QHash<QString, bool> open_state_;

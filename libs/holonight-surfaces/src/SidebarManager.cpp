@@ -32,10 +32,11 @@ SidebarManager::~SidebarManager() {
   }
 }
 
-void SidebarManager::start() {
+void SidebarManager::start(Holonight::Wayland::KeyboardInteractivity keyboard_interactivity) {
   if (started_) {
     return;
   }
+  keyboard_interactivity_ = keyboard_interactivity;
   started_ = true;
   connect(LayerShellContext::instance(), &LayerShellContext::availabilityChanged, this,
           &SidebarManager::handleProviderAvailabilityChanged);
@@ -183,7 +184,7 @@ void SidebarManager::openOnMonitor(const QString& monitor_name) {
   }
   const int stored_height = stored_heights_.value(monitor_name, sidebarDefaultHeight());
   const LayerSurfaceSpec spec = sidebarSurfaceSpec(screen, monitor_name, boundedHeight(monitor_name, stored_height),
-                                                   currentTabForMonitor(monitor_name));
+                                                   currentTabForMonitor(monitor_name), keyboard_interactivity_);
   std::unique_ptr<LayerSurfaceHost> host = host_factory_();
   if (host == nullptr) {
     return;

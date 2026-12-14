@@ -146,7 +146,13 @@ Sidebar:
   1. Click the clock widget and the notification bell.
   2. The sidebar opens on the matching monitor, then closes on outside click or Esc.
   3. Opening the sidebar on another monitor closes the previous sidebar.
-  4. Optional socket probe for the first monitor:
+  4. Open the sidebar from the clock and leave the pointer over the topbar. Use a
+     workspace keyboard shortcut to switch to an occupied workspace. Verify the
+     sidebar animates closed, the destination stays active, and its window gets
+     keyboard focus. Repeat with an empty destination.
+  5. Reopen the sidebar from the clock and use the same topbar toggle to close it.
+  6. Open the sidebar from the control socket and check Escape and outside click
+     after separate opens:
      printf 'sidebar:toggle:${monitor_name:-<monitor-name>}' | socat - UNIX-CONNECT:${control_socket}
 
 Workspace overview:

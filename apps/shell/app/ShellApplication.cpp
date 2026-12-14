@@ -665,7 +665,12 @@ void ShellApplication::startLayerSurfaces() {
   }
   layer_shell_manager_->start();
   background_manager_->start();
-  sidebar_manager_->start();
+  using Holonight::Wayland::KeyboardInteractivity;
+  constexpr quint32 kOnDemandKeyboardVersion = 4;
+  // Exclusive focus can make Hyprland restore the source workspace when the sidebar closes.
+  const bool use_on_demand = integration_ && integration_->backendName() == QStringLiteral("hyprland") &&
+                             Holonight::Wayland::LayerShellContext::instance()->version() >= kOnDemandKeyboardVersion;
+  sidebar_manager_->start(use_on_demand ? KeyboardInteractivity::OnDemand : KeyboardInteractivity::Exclusive);
   notification_manager_->start();
 
   // REQ-C-008. Wired after start() on purpose: SidebarManager installs its own screenRemoved

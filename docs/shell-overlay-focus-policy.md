@@ -21,6 +21,11 @@ Escape closes the active surface when it has keyboard focus. A visible-workspace
 change also dismisses the active surface. Moving between monitors without changing
 the visible workspaces leaves the surface open.
 
+On Hyprland with layer-shell v4 or later, the sidebar uses on-demand keyboard
+focus so Hyprland can focus the destination workspace during a keyboard switch.
+The sidebar uses exclusive keyboard focus on other backends and older
+layer-shell versions.
+
 A tray menu owns the active request while the shell waits for its D-Bus reply.
 Replacement, dismissal, failure, or removal of the requesting output invalidates
 that request. When the shell dispatches an app-owned menu fallback, the app

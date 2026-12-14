@@ -29,7 +29,7 @@ TEST(SidebarSurfacePolicy, BoundsHeightToDefaultWhenScreenIsMissing) {
 TEST(SidebarSurfacePolicy, ProducesCompleteFullscreenInteractiveSpec) {
   QScreen* screen = QGuiApplication::primaryScreen();
   ASSERT_NE(screen, nullptr);
-  const auto spec = sidebarSurfaceSpec(screen, QStringLiteral("DP-3"), 720, 4);
+  const auto spec = sidebarSurfaceSpec(screen, QStringLiteral("DP-3"), 720, 4, KeyboardInteractivity::Exclusive);
 
   EXPECT_EQ(spec.output, screen);
   EXPECT_EQ(spec.name_space, QStringLiteral("sidebar"));
@@ -53,10 +53,15 @@ TEST(SidebarSurfacePolicy, ProducesCompleteFullscreenInteractiveSpec) {
   EXPECT_EQ(spec.initial_properties.value(QStringLiteral("currentTab")).toInt(), 4);
 }
 
+TEST(SidebarSurfacePolicy, PreservesOnDemandKeyboardInteractivity) {
+  const auto spec = sidebarSurfaceSpec(nullptr, QStringLiteral("DP-3"), 600, 0, KeyboardInteractivity::OnDemand);
+  EXPECT_EQ(spec.keyboard_interactivity, KeyboardInteractivity::OnDemand);
+}
+
 TEST(SidebarSurfacePolicy, InstallsIconImageProviderBeforeLoad) {
   QScreen* screen = QGuiApplication::primaryScreen();
   ASSERT_NE(screen, nullptr);
-  const auto spec = sidebarSurfaceSpec(screen, QStringLiteral("DP-3"), 600, 0);
+  const auto spec = sidebarSurfaceSpec(screen, QStringLiteral("DP-3"), 600, 0, KeyboardInteractivity::Exclusive);
   ASSERT_TRUE(static_cast<bool>(spec.before_load));
   QQmlEngine engine;
   spec.before_load(&engine);
