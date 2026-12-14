@@ -35,7 +35,7 @@ class ClipboardHistory : public QObject {
 
   static Payload normalize(const QByteArray& mime, const QByteArray& bytes);
   static ClipboardFormats formats(const Payload& payload);
-  void capture(const QByteArray& mime, const QByteArray& bytes, quint64 sequence);
+  void capture(const QByteArray& mime, const QByteArray& bytes, quint64 sequence, qint64 accepted_at_ms);
 
  Q_SIGNALS:
   void availableChanged();
@@ -53,6 +53,7 @@ class ClipboardHistory : public QObject {
     QString title;
     QString subtitle;
     quint64 sequence = 0;
+    qint64 last_used_at_ms = 0;
   };
 
   void promote(Entry entry);

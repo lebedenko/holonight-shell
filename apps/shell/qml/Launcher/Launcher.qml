@@ -19,6 +19,7 @@ Item {
     readonly property int panelWidth: Math.min(1100, root.width - 32)
     readonly property int panelHeight: Math.min(560, root.height - 96)
     property bool ready: false
+    property double clipboardNowMs: Date.now()
     readonly property bool clipboardMode: LauncherSurface.clipboardMode
     readonly property bool isSearchMode: LauncherService.query.length > 0
 
@@ -66,6 +67,26 @@ Item {
         if (closeAnimation.running)
             root.forceReopen()
         root.resetAndFocus()
+    }
+
+    function clipboardAge(lastUsedAtMs: double): string {
+        const minutes = Math.floor((root.clipboardNowMs - lastUsedAtMs) / 60000)
+        if (minutes < 1)
+            return qsTr("Just now")
+        if (minutes < 60)
+            return qsTr("%1 min ago").arg(minutes)
+        if (minutes < 1440)
+            return qsTr("%1 hr ago").arg(Math.floor(minutes / 60))
+        const days = Math.floor(minutes / 1440)
+        return days === 1 ? qsTr("1 day ago") : qsTr("%1 days ago").arg(days)
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.visible && root.clipboardMode
+        triggeredOnStart: true
+        onTriggered: root.clipboardNowMs = Date.now()
     }
 
     function restoreClipboard(row) {
@@ -259,6 +280,7 @@ Item {
                     isBestMatch: false
                     appName: modelData.title
                     appSubtitle: modelData.subtitle
+                    metadata: root.clipboardAge(modelData.lastUsedAtMs)
                     appDesktopFile: ""
                     appIconName: modelData.files ? "folder" : "edit-paste"
                     previewSource: modelData.image ? "image://clipboard/" + entryId : ""

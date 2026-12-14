@@ -189,8 +189,8 @@ TestCase {
         const search = findChild(launcher, "launcherSearchField")
         const modeMenu = findChild(launcher, "launcherModeMenu")
         ClipboardHistory.seed([
-            {entryId: "first", title: "Alpha", subtitle: "Text", image: false, files: false},
-            {entryId: "second", title: "Beta", subtitle: "Text", image: false, files: false}
+            {entryId: "first", title: "Alpha", subtitle: "Text", image: false, files: false, lastUsedAtMs: Date.now()},
+            {entryId: "second", title: "Beta", subtitle: "Text", image: false, files: false, lastUsedAtMs: Date.now()}
         ])
         LauncherService.setQuery("a")
         keyClick(Qt.Key_Down, Qt.AltModifier)
@@ -212,6 +212,34 @@ TestCase {
         compare(LauncherService.lastLaunchedIndex, 0)
     }
 
+    function test_clipboard_row_labels_and_keyboard_recall() {
+        const launcher = createLauncher()
+        const list = findChild(launcher, "launcherClipboardList")
+        const now = Date.now()
+        ClipboardHistory.seed([
+            {entryId: "text", title: "Note", subtitle: "Text", image: false, files: false, lastUsedAtMs: now},
+            {entryId: "image", title: "Image", subtitle: "990 × 339 · PNG", image: true, files: false, lastUsedAtMs: now - 150000},
+            {entryId: "files", title: "Notes.txt", subtitle: "Files", image: false, files: true, lastUsedAtMs: now - 7200000},
+            {entryId: "older", title: "Older note", subtitle: "Text", image: false, files: false, lastUsedAtMs: now - 172800000}
+        ])
+        LauncherSurface.clipboardMode = true
+        tryCompare(list, "count", 4)
+        tryVerify(() => list.itemAtIndex(3) !== null)
+        tryCompare(list.itemAtIndex(0), "metadata", "Just now")
+        compare(list.itemAtIndex(1).title, "Image")
+        compare(list.itemAtIndex(1).subtitle, "990 × 339 · PNG")
+        compare(list.itemAtIndex(1).metadata, "2 min ago")
+        compare(list.itemAtIndex(2).metadata, "2 hr ago")
+        compare(list.itemAtIndex(3).metadata, "2 days ago")
+
+        keyClick(Qt.Key_Down)
+        tryCompare(list, "currentIndex", 1)
+        tryVerify(() => list.currentItem.trailingItem !== null)
+        compare(list.currentItem.metadata, "2 min ago")
+        keyClick(Qt.Key_Return)
+        compare(ClipboardHistory.recalled, "image")
+    }
+
     function test_clipboard_status_distinguishes_unavailable_empty_and_no_matches() {
         const launcher = createLauncher()
         const state = findChild(launcher, "launcherClipboardEmptyState")
@@ -221,7 +249,7 @@ TestCase {
         ClipboardHistory.available = false
         tryCompare(state, "titleText", "Clipboard history is unavailable")
         ClipboardHistory.available = true
-        ClipboardHistory.seed([{entryId: "first", title: "Alpha", subtitle: "Text", image: false, files: false}])
+        ClipboardHistory.seed([{entryId: "first", title: "Alpha", subtitle: "Text", image: false, files: false, lastUsedAtMs: Date.now()}])
         tryCompare(state, "visible", false)
         keyClick(Qt.Key_Z)
         tryCompare(search, "text", "z")

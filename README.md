@@ -133,7 +133,10 @@ Either command switches modes if the launcher is already open in the other
 mode. Repeating the command in its own mode closes the launcher.
 
 History uses the regular Wayland clipboard and supports UTF-8 text, PNG,
-JPEG, WebP, and local file references. Cut files are restored as copies.
+JPEG, WebP, and local file references. Image rows show the original pixel
+dimensions when available and the clipboard format. Each row shows how long
+ago the item was copied or restored, starting with “Just now” for the first
+minute. Cut files are restored as copies.
 The shell keeps up to 100 entries and 128 MiB of payload in memory, with a
 32 MiB limit per entry. History ends when the shell exits. Offers marked
 with `x-kde-passwordManagerHint` are skipped. Passwords copied without this

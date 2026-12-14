@@ -3,6 +3,7 @@
 #include "ext-data-control-v1-client.h"
 #include "wlr-data-control-unstable-v1-client.h"
 
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QHash>
 #include <QSocketNotifier>
@@ -339,14 +340,15 @@ class ClipboardTransport::Connection : public QObject {
       close(pipe_fds[1]);
       return;
     }
+    const quint64 sequence = owner_.nextSequence();
+    const qint64 accepted_at_ms = QDateTime::currentMSecsSinceEpoch();
     receive(pipe_fds[1]);
     close(pipe_fds[1]);
     ++reads_;
-    const quint64 sequence = owner_.nextSequence();
-    const auto on_read = [this, mime, sequence](const QByteArray& bytes) {
+    const auto on_read = [this, mime, sequence, accepted_at_ms](const QByteArray& bytes) {
       --reads_;
       if (!bytes.isEmpty()) {
-        Q_EMIT owner_.received(mime, bytes, sequence);
+        Q_EMIT owner_.received(mime, bytes, sequence, accepted_at_ms);
       }
     };
     new Transfer(pipe_fds[0], QSocketNotifier::Read, {}, on_read, this);

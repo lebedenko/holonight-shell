@@ -1,6 +1,7 @@
 #include "ClipboardHistory.h"
 
 #include <QBuffer>
+#include <QDateTime>
 #include <QImageReader>
 #include <QMutex>
 #include <QQuickImageProvider>
@@ -174,7 +175,8 @@ ClipboardFormats ClipboardHistory::formats(const Payload& payload) {
   return {{payload.mime, payload.bytes}};
 }
 
-void ClipboardHistory::capture(const QByteArray& mime, const QByteArray& bytes, quint64 sequence) {
+void ClipboardHistory::capture(const QByteArray& mime, const QByteArray& bytes, quint64 sequence,
+                               qint64 accepted_at_ms) {
   auto payload = normalize(mime, bytes);
   if (payload.bytes.isEmpty()) {
     return;
@@ -184,15 +186,25 @@ void ClipboardHistory::capture(const QByteArray& mime, const QByteArray& bytes, 
     if (sequence > duplicate->sequence) {
       Entry entry = *duplicate;
       entry.sequence = sequence;
+      entry.last_used_at_ms = accepted_at_ms;
       promote(std::move(entry));
     }
     return;
   }
 
-  Entry entry{.id = QUuid::createUuid().toString(QUuid::Id128), .payload = std::move(payload), .sequence = sequence};
+  Entry entry{.id = QUuid::createUuid().toString(QUuid::Id128),
+              .payload = std::move(payload),
+              .sequence = sequence,
+              .last_used_at_ms = accepted_at_ms};
   if (isImage(entry.payload.mime)) {
     entry.title = tr("Image");
-    entry.subtitle = QString::fromLatin1(entry.payload.mime.mid(6)).toUpper();
+    const QByteArray format = entry.payload.mime.mid(6);
+    const QString format_name = format == "webp" ? QStringLiteral("WebP") : QString::fromLatin1(format.toUpper());
+    QBuffer buffer(&entry.payload.bytes);
+    buffer.open(QIODevice::ReadOnly);
+    const QSize size = QImageReader(&buffer, format).size();
+    entry.subtitle =
+        size.isEmpty() ? format_name : tr("%1 × %2 · %3").arg(size.width()).arg(size.height()).arg(format_name);
   } else if (entry.payload.mime == kUriList) {
     entry.title = filePreview(entry.payload.bytes);
     entry.subtitle = tr("Files");
@@ -216,6 +228,7 @@ bool ClipboardHistory::recall(const QString& entry_id) {
   }
   Entry entry = *found;
   entry.sequence = transport_.nextSequence();
+  entry.last_used_at_ms = QDateTime::currentMSecsSinceEpoch();
   promote(std::move(entry));
   return true;
 }
@@ -262,6 +275,7 @@ void ClipboardHistory::rebuildResults() {
       results_.append(QVariantMap{{QStringLiteral("entryId"), entry.id},
                                   {QStringLiteral("title"), entry.title},
                                   {QStringLiteral("subtitle"), entry.subtitle},
+                                  {QStringLiteral("lastUsedAtMs"), entry.last_used_at_ms},
                                   {QStringLiteral("image"), isImage(mime)},
                                   {QStringLiteral("files"), mime == kUriList}});
     }

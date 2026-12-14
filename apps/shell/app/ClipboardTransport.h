@@ -25,7 +25,7 @@ class ClipboardTransport : public QObject {
 
  Q_SIGNALS:
   void availableChanged();
-  void received(const QByteArray& mime, const QByteArray& bytes, quint64 sequence);
+  void received(const QByteArray& mime, const QByteArray& bytes, quint64 sequence, qint64 accepted_at_ms);
 
  private:
   Q_DISABLE_COPY_MOVE(ClipboardTransport)
