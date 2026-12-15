@@ -10,6 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from holonight_session_state import manager_environment, managed_environment
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
+
+PORTAL = 'org.freedesktop.portal.Desktop'
+PORTAL_PATH = '/org/freedesktop/portal/desktop'
+GLOBAL_SHORTCUTS = 'org.freedesktop.portal.GlobalShortcuts'
+GLOBAL_SHORTCUTS_PREFERENCE = 'org.freedesktop.impl.portal.GlobalShortcuts'
 
 KEYS = ('PATH', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_DESKTOP', 'XDG_SESSION_TYPE',
         'XDG_DATA_DIRS', 'XDG_CONFIG_DIRS', 'QT_QPA_PLATFORMTHEME',
@@ -52,6 +58,34 @@ def portal_config(environment):
             if path.is_file():
                 return path
     return None
+
+
+def check_global_shortcuts(preferred, warn):
+    source = GLOBAL_SHORTCUTS_PREFERENCE if GLOBAL_SHORTCUTS_PREFERENCE in preferred else 'default'
+    preference = preferred.get(source)
+    routing = 'unavailable' if preference is None else f'{preference} (from {source})'
+    print(f'[INFO] GlobalShortcuts configured routing preference: {routing}')
+
+    bus = ('busctl', '--user', '--no-pager', '--auto-start=no')
+    try:
+        owner = command(*bus, 'call', 'org.freedesktop.DBus', '/org/freedesktop/DBus',
+                        'org.freedesktop.DBus', 'NameHasOwner', 's', PORTAL).strip()
+        if owner == 'b false':
+            warn('GlobalShortcuts broker inactive')
+            return
+        if owner != 'b true':
+            raise OSError(f'unexpected NameHasOwner response: {owner!r}')
+        xml = command(*bus, '--xml-interface', 'introspect', PORTAL, PORTAL_PATH)
+        node = ET.fromstring(xml)
+        if node.tag != 'node':
+            raise OSError('unexpected introspection document')
+    except (OSError, ET.ParseError) as error:
+        warn(f'GlobalShortcuts probe failed: {error}')
+        return
+    present = node.find(f"interface[@name='{GLOBAL_SHORTCUTS}']") is not None
+    print(f'[INFO] GlobalShortcuts broker interface: {"present" if present else "absent"}')
+    if present and preference == 'none':
+        warn('GlobalShortcuts is advertised by the broker despite the configured none preference')
 
 
 def resolve(name, path):
@@ -141,15 +175,19 @@ def main():
     print(f'[INFO] effective portal configuration: {path or "not found"}')
     if 'portal broker' not in environments:
         warn('portal configuration is inferred; broker environment unavailable')
+    preferred = {}
     if path:
         config = configparser.ConfigParser(interpolation=None)
         try:
-            config.read(path)
+            config.optionxform = str
+            with path.open() as stream:
+                config.read_file(stream)
+            preferred = config['preferred']
             data_roots = [portal_environment.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))]
             data_roots += portal_environment.get('XDG_DATA_DIRS', '/usr/local/share:/usr/share').split(':')
             checked = set()
-            for interface, providers in config['preferred'].items():
-                print(f'[INFO] configured {interface}: {providers}')
+            for interface, providers in preferred.items():
+                print(f'[INFO] configured routing preference for {interface}: {providers}')
                 for provider in filter(None, providers.split(';')):
                     if provider in ('*', 'none') or provider in checked:
                         continue
@@ -161,6 +199,7 @@ def main():
             warn(f'cannot read portal preferences: {error}')
     else:
         warn('portal configuration unavailable')
+    check_global_shortcuts(preferred, warn)
     try:
         # ListNames is observational; unlike backend method calls it cannot activate a provider.
         names = command('busctl', '--user', '--no-pager', '--no-legend', 'list')

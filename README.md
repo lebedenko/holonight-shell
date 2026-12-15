@@ -302,21 +302,49 @@ Lua's module search path (`?.lua` and `?/init.lua`); the entrypoint and required
 modules are tracked for automatic reload. Errors appear in Hyprland's diagnostics
 without replacing the personal configuration with defaults. When the entrypoint
 is absent, Hyprland uses the shipped monitor and keybinding defaults.
-Sway and labwc continue to use shipped defaults.
+For personal Labwc bindings, use `$XDG_CONFIG_HOME/labwc/rc.xml`. Managed startup
+selects that file as the base when present. Labwc's bundled configuration keeps
+its native keyboard and mouse defaults and the HoloNight theme.
 
 The managed Hyprland default `misc.disable_xdg_env_checks = true` acknowledges
 HoloNight's desktop identity before user settings load. Overrides follow the base
 configuration, then HoloNight installs its readiness callback. Shipped
-defaults provide native input/output behavior, basic focus/close/workspace bindings,
-and Super+E to launch HoloNight Files through `uwsm app`. labwc retains native
-keyboard/mouse defaults. Configure your preferred terminal and styling explicitly.
-
-Super+Shift+Tab opens the [workspace overview](docs/sdd/workspace-overview.md).
+Hyprland and Sway configurations provide basic focus, close, and workspace bindings.
+Both bind Super+E to launch HoloNight Files through `uwsm app` and Super+Shift+Tab
+to open the [workspace overview](docs/sdd/workspace-overview.md).
 Use the arrow keys or H/J/K/L to navigate, Tab to switch between workspaces and
 windows, and Enter to activate. Escape or a click outside closes the overview.
 The command-line equivalent is `holonight-shell --toggle-workspace-overview`.
 On Hyprland and Sway, workspace cards show live window previews when the
 compositor provides capture. Icons and titles remain available as a fallback.
+
+#### Optional Shell shortcuts
+
+The compositor can run these commands against the active Shell instance even
+when the session has no GlobalShortcuts portal. Pick chords that fit your own
+configuration. The chords below are optional examples.
+
+In Hyprland Lua, add to `$XDG_CONFIG_HOME/hypr/hyprland.lua`:
+
+```lua
+hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("holonight-shell --toggle-launcher"))
+hl.bind("SUPER + V", hl.dsp.exec_cmd("holonight-shell --toggle-clipboard"))
+hl.bind("SUPER + SHIFT + TAB", hl.dsp.exec_cmd("holonight-shell --toggle-workspace-overview"))
+hl.bind("SUPER + SHIFT + W", hl.dsp.exec_cmd("holonight-shell --toggle-window-overview"))
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("holonight-shell --open-sidebar"))
+```
+
+In Labwc, add these entries inside the existing `<keyboard>` element of your
+personal `rc.xml`. Keep its `<default/>` entry to load Labwc's native bindings.
+
+```xml
+<keybind key="W-space"><action name="Execute" command="holonight-shell --toggle-launcher"/></keybind>
+<keybind key="W-v"><action name="Execute" command="holonight-shell --toggle-clipboard"/></keybind>
+<keybind key="W-S-Tab"><action name="Execute" command="holonight-shell --toggle-workspace-overview"/></keybind>
+<keybind key="W-S-w"><action name="Execute" command="holonight-shell --toggle-window-overview"/></keybind>
+<keybind key="W-S-s"><action name="Execute" command="holonight-shell --open-sidebar"/></keybind>
+```
+
 
 Use `holonight-shell --toggle-window-overview` to open or close the searchable
 window switcher. Type to filter windows and press Enter to activate the selection.
@@ -399,6 +427,27 @@ plugin isolation, and shell restart using temporary headless labwc configuration
 and a private D-Bus. It disables labwc activation-environment updates and hides
 the active desktop's runtime directory from the test.
 
+The opt-in Hyprland GlobalShortcuts smoke uses the Hyprland Lua dispatcher,
+a private D-Bus session, and disposable XDG directories. It requires a parent Wayland
+session, a Hyprland build whose Lua `global` dispatcher accepts an explicit
+boolean press/release argument, Python with PyGObject, and the installed
+`xdg-desktop-portal` and `xdg-desktop-portal-hyprland` executables. Pass the
+managed Hyprland preference file from a staged Shell installation and the
+absolute parent Wayland socket path.
+
+```bash
+python3 scripts/run-isolated-test.py /usr/bin/python3 scripts/hyprland-global-shortcuts-smoke.py \
+  /path/to/stage/usr/share/xdg-desktop-portal/holonight-hyprland-portals.conf \
+  "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+```
+
+Use `--portal-libexec` if the portal executables live outside `/usr/lib`.
+The smoke registers a temporary test app, checks shortcut registration and listing,
+verifies press and release delivery, and checks removal when the portal session
+closes. The removal check fails with backends that retain the shortcut after
+`Close`, including
+[xdg-desktop-portal-hyprland 1.5.0](https://github.com/hyprwm/xdg-desktop-portal-hyprland/blob/v1.5.0/src/portals/GlobalShortcuts.cpp).
+
 After relogin, check automatic shell startup, terminal and launcher access,
 popups, named workspace switching, locking, logout, and shell restart. To return
 to Sway, log out and select **HoloNight (Sway)** at the display manager. Installation
@@ -412,10 +461,14 @@ task compositor-smoke-check
 ```
 
 The doctor compares selected caller, manager, shell, compositor, and portal broker
-environments, executable resolution, readiness, effective portal preferences, and
-running providers. It never imports variables, restarts services, or activates
-providers. Exit codes are 0 for healthy checks, 1 for problems or incomplete checks,
-and 2 for invalid arguments. Restricted process access is reported explicitly.
+environments, executable resolution, readiness, configured portal routing
+preferences, and running providers. It also checks whether the running broker advertises
+GlobalShortcuts. The interface-specific preference takes precedence over
+`default`. Backend processes can serve several interfaces, so the running
+provider list alone cannot establish how each interface was routed. It never
+imports variables, restarts services, or activates providers. Exit codes are
+0 for healthy checks, 1 for problems or incomplete checks, and 2 for invalid
+arguments. Restricted process access is reported explicitly.
 The source-tree `scripts/check-desktop-integration.sh` includes these checks alongside
 its broader MIME, menu and cache audit.
 

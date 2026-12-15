@@ -90,10 +90,12 @@ class Sessions(unittest.TestCase):
                       '"$HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR" >> "$TEST_LOG"; fi')
         packaged = SOURCE / 'data/session/labwc'
         personal = Path(self.env['XDG_CONFIG_HOME']) / 'labwc'
+        custom = ('<labwc_config><keyboard><keybind key="W-space"><action name="Execute" '
+                  'command="holonight-shell --toggle-launcher"/></keybind></keyboard></labwc_config>')
         for selected in (packaged, personal):
             if selected == personal:
                 personal.mkdir(parents=True)
-                (personal / 'rc.xml').write_text('<labwc_config/>')
+                (personal / 'rc.xml').write_text(custom)
             result = self.run_script('holonight-session', 'labwc')
             self.assertEqual(result.returncode, 0, result.stderr)
             paths = self.log.read_text().splitlines()[-2:]
@@ -102,6 +104,7 @@ class Sessions(unittest.TestCase):
                 _, selected_dir, packaged_dir = line.split('|')
                 self.assertEqual(Path(selected_dir).resolve(), selected)
                 self.assertEqual(Path(packaged_dir).resolve(), packaged)
+        self.assertEqual((personal / 'rc.xml').read_text(), custom)
 
     def test_auto_without_uwsm_fails_without_starting_compositor(self):
         (self.bin / 'uwsm').unlink()
@@ -507,6 +510,10 @@ hl.monitor({ output = "DP-3", mode = "preferred", position = "auto", scale = 1.5
                 return 'wayland-wm@sway.service loaded active running\n'
             if 'show' in arguments:
                 return '2\n' if arguments[-1] == 'wayland-wm@sway.service' else '1\n'
+            if 'NameHasOwner' in arguments:
+                return 'b true\n'
+            if 'introspect' in arguments:
+                return '<node/>'
             return ''
 
         for stale_client in (False, True):
@@ -521,6 +528,37 @@ hl.monitor({ output = "DP-3", mode = "preferred", position = "auto", scale = 1.5
             self.assertNotIn('compositor: differs', output.getvalue())
             if stale_client:
                 self.assertIn('shell: differs from manager (WAYLAND_DISPLAY)', output.getvalue())
+
+    def test_doctor_global_shortcuts(self):
+        interface = DOCTOR.GLOBAL_SHORTCUTS
+        preference = DOCTOR.GLOBAL_SHORTCUTS_PREFERENCE
+        present = f'<node><interface name="{interface}"/></node>'
+        cases = (
+            ({'default': 'hyprland;gtk'}, ['b true', present], 'from default', 'present', None),
+            ({'default': 'hyprland', preference: 'none'}, ['b true', '<node/>'],
+             f'from {preference}', 'absent', None),
+            ({'default': 'none'}, ['b false'], 'from default', None, 'broker inactive'),
+            ({}, [OSError('cannot connect')], 'unavailable', None, 'probe failed: cannot connect'),
+            ({}, ['b true', '<invalid'], 'unavailable', None, 'probe failed'),
+            ({'default': 'none'}, ['b true', present], 'from default', 'present', 'despite'),
+        )
+        for preferred, replies, routing, status, warning in cases:
+            with self.subTest(preferred=preferred, replies=replies), \
+                    patch.object(DOCTOR, 'command', side_effect=replies) as command, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                warnings = []
+                DOCTOR.check_global_shortcuts(preferred, warnings.append)
+                self.assertIn(routing, output.getvalue())
+                if status:
+                    self.assertIn(f'broker interface: {status}', output.getvalue())
+                if warning:
+                    self.assertEqual(len(warnings), 1)
+                    self.assertIn(warning, warnings[0])
+                else:
+                    self.assertEqual(warnings, [])
+                self.assertEqual(command.call_count, len(replies))
+                for call in command.call_args_list:
+                    self.assertIn('--auto-start=no', call.args)
 
     def test_diagnostics_resolution_and_inaccessible_processes(self):
         self.fake('local-program', 'exit 99')
