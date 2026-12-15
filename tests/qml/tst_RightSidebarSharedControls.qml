@@ -106,10 +106,12 @@ TestCase {
     }
 
     function test_clear_updates_history_and_overview() {
+        failOnWarning(/.*Binding loop detected.*/)
         const sidebar = createTemporaryObject(sidebarComponent, this)
         verify(sidebar)
         NotificationService.setHistoryGroups([{
             appName: "Test Mail", latestSummary: "Message received",
+            appIcon: "nonexistent-holonight-sidebar-icon",
             latestTimestampMs: Date.now(), today: true, totalCount: 1
         }])
         const overview = findChild(sidebar, "sidebarRecentNotifications")

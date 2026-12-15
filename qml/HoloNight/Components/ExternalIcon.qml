@@ -16,7 +16,8 @@ Item {
                                                 ? root.fallbackIconName : root.iconName
     readonly property bool hasNamedIcon: root.effectiveIconName.length > 0
     readonly property bool hasPixmap: root.pixmapUrl.length > 0
-    readonly property bool usesSemanticTint: root.preferSemanticTint
+    readonly property bool usesSemanticTint: !root._useFallbackAfterError
+                                         && root.preferSemanticTint
                                          && root.hasNamedIcon
                                          && !root._isExactFileSource(root.effectiveIconName)
     readonly property url resolvedExactSource: {
@@ -49,9 +50,31 @@ Item {
         return "image://icon/" + source
     }
 
-    onIconNameChanged: root._useFallbackAfterError = false
-    onPixmapUrlChanged: root._useFallbackAfterError = false
-    onFallbackIconNameChanged: root._useFallbackAfterError = false
+    property int _inputRevision: 0
+
+    function _resetFallback() {
+        ++root._inputRevision
+        root._useFallbackAfterError = false
+    }
+
+    function _queueFallback(renderer, source) {
+        if (root._useFallbackAfterError || root.fallbackIconName.length === 0)
+            return
+
+        const revision = root._inputRevision
+        Qt.callLater(function () {
+            if (revision === root._inputRevision && !root._useFallbackAfterError
+                    && (renderer === semanticIcon
+                        ? root.usesSemanticTint && renderer.hasError && renderer.name === source
+                        : !root.usesSemanticTint && renderer.status === Image.Error
+                          && String(renderer.source) === source))
+                root._useFallbackAfterError = true
+        })
+    }
+
+    onIconNameChanged: root._resetFallback()
+    onPixmapUrlChanged: root._resetFallback()
+    onFallbackIconNameChanged: root._resetFallback()
 
     HnIcon {
         id: semanticIcon
@@ -62,8 +85,8 @@ Item {
         rendering: HnIcon.Semantic
         normalColor: root.tintColor
         onHasErrorChanged: {
-            if (hasError && !root._useFallbackAfterError && root.fallbackIconName.length > 0)
-                root._useFallbackAfterError = true
+            if (hasError && name.length > 0)
+                root._queueFallback(semanticIcon, name)
         }
     }
 
@@ -76,6 +99,7 @@ Item {
     }
 
     Image {
+        id: exactIcon
         anchors.fill: parent
         visible: !root.usesSemanticTint && String(root.resolvedExactSource).length > 0
         sourceSize.width: root.iconSize
@@ -85,10 +109,8 @@ Item {
         asynchronous: root.asynchronous
         source: root.asynchronous && !visible ? "" : root.resolvedExactSource
         onStatusChanged: {
-            if (status === Image.Error && !root._useFallbackAfterError
-                    && root.iconName.length > 0 && root.fallbackIconName.length > 0) {
-                root._useFallbackAfterError = true
-            }
+            if (status === Image.Error && root.iconName.length > 0)
+                root._queueFallback(exactIcon, String(source))
         }
     }
 }

@@ -14,6 +14,10 @@ TestCase {
         ExternalIcon {}
     }
 
+    function init() {
+        failOnWarning(/.*Binding loop detected.*/)
+    }
+
     function test_defaults() {
         const icon = createTemporaryObject(iconComponent, null)
         verify(icon)
@@ -100,6 +104,48 @@ TestCase {
         verify(icon)
         compare(icon.usesSemanticTint, false)
         compare(String(icon.resolvedExactSource), "image://icon/dialog-information")
+    }
+
+    function test_missing_icon_data() {
+        return [
+            { tag: "exact-sync", name: "/nonexistent-holonight-primary.svg", asynchronous: false },
+            { tag: "exact-async", name: "/nonexistent-holonight-primary.svg", asynchronous: true },
+            { tag: "semantic-sync", name: "nonexistent-holonight-primary", asynchronous: false },
+            { tag: "semantic-async", name: "nonexistent-holonight-primary", asynchronous: true }
+        ]
+    }
+
+    function test_missing_icon(data) {
+        const icon = createTemporaryObject(iconComponent, null, {
+            iconName: data.name,
+            fallbackIconName: "application-x-executable",
+            asynchronous: data.asynchronous
+        })
+        tryCompare(icon, "effectiveIconName", "application-x-executable")
+        compare(icon.usesSemanticTint, false)
+        compare(String(icon.resolvedExactSource), "image://icon/application-x-executable")
+    }
+
+    function test_changed_input_discards_pending_failure() {
+        const icon = createTemporaryObject(iconComponent, null, {
+            iconName: "/nonexistent-holonight-primary.svg",
+            fallbackIconName: "application-x-executable"
+        })
+        compare(icon.effectiveIconName, "/nonexistent-holonight-primary.svg")
+        icon.iconName = "folder-symbolic"
+        wait(0)
+        compare(icon.effectiveIconName, "folder-symbolic")
+        compare(icon.usesSemanticTint, true)
+    }
+
+    function test_missing_fallback_stays_on_exact_renderer() {
+        const icon = createTemporaryObject(iconComponent, null, {
+            iconName: "/nonexistent-holonight-primary.svg",
+            fallbackIconName: "/nonexistent-holonight-fallback.svg"
+        })
+        tryCompare(icon, "effectiveIconName", "/nonexistent-holonight-fallback.svg")
+        compare(icon.usesSemanticTint, false)
+        compare(String(icon.resolvedExactSource), "file:///nonexistent-holonight-fallback.svg")
     }
 
     function test_pixmap_url_used_without_named_icon() {

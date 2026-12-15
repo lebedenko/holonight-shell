@@ -53,6 +53,7 @@ TestCase {
     }
 
     function test_stack_hides_when_empty_and_reappears_for_the_next_toast() {
+        failOnWarning(/.*Binding loop detected.*/)
         NotificationService.setToastGroup([])
         const stack = createTemporaryObject(stackComponent, this)
         verify(stack)
@@ -65,7 +66,9 @@ TestCase {
         NotificationService.setToastGroup([])
         compare(stack.hasToasts, false)
         compare(stack.visible, false)
-        NotificationService.setToastGroup([notification(58, "Next toast")])
+        const next = notification(58, "Next toast")
+        next.appIcon = "nonexistent-holonight-toast-icon"
+        NotificationService.setToastGroup([next])
         compare(stack.hasToasts, true)
         compare(stack.visible, true)
     }

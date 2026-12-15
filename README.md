@@ -273,6 +273,8 @@ One graphical session per user manager is supported.
 
 Managed identities are `HoloNight-Hyprland:HoloNight:Hyprland`,
 `HoloNight-Sway:HoloNight:sway`, and `HoloNight-Labwc:HoloNight:labwc`.
+Labwc sessions use compositor keybindings for global shortcuts and disable
+the app-facing GlobalShortcuts portal by default.
 The installed `share/uwsm/env-holonight` hook prepares Qt, cursor, askpass and
 installation paths. It prepends `~/.local/bin` if absent, even before that directory
 exists; existing PATH entries retain their order. Interactive shell configuration
