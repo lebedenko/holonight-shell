@@ -28,6 +28,7 @@ Item {
 
     // Feature content is measured after loading; unknown IDs use the title fallback.
     readonly property var popupSources: ({
+        "headset": "qrc:/HolonightShell/Popups/Headset/HeadsetPopupContent.qml",
         "bluetooth": "qrc:/HolonightShell/Popups/Bluetooth/BluetoothPopupContent.qml",
         "storage": "qrc:/HolonightShell/Popups/Storage/StoragePopupContent.qml",
         "weather": "qrc:/HolonightShell/Popups/Weather/WeatherPopupContent.qml",
@@ -47,6 +48,9 @@ Item {
     readonly property int pointerInset: Math.min(Math.floor(frameWidth / 2), glowPadding + notchHalfWidth)
     readonly property int pointerX: Math.max(pointerInset, Math.min(anchorCenter - frameX, frameWidth - pointerInset))
     readonly property rect panelBounds: Qt.rect(frameX, 0, frameWidth, frameHeight)
+    // A Controls.Popup lives on the window overlay, outside the panel's clipped body.
+    readonly property HeadsetPopupContent headsetContent: loadedContent as HeadsetPopupContent
+    readonly property rect dropdownBounds: headsetContent ? headsetContent.dropdownBounds : Qt.rect(0, 0, 0, 0)
     property bool geometryReady: false
     readonly property int contentPadding: PopupMetrics.contentInset
     readonly property Item loadedContent: contentLoader.status === Loader.Ready ? contentLoader.item as Item : null

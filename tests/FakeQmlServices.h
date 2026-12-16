@@ -599,6 +599,47 @@ class FakePopupSurface : public QObject {
   void popupVisibleChanged();
 };
 
+class FakeHeadsetService : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(QVariantList devices MEMBER devices NOTIFY devicesChanged)
+  Q_PROPERTY(QVariantMap selected READ selected NOTIFY devicesChanged)
+  Q_PROPERTY(bool writing MEMBER writing NOTIFY writingChanged)
+  Q_PROPERTY(bool busy MEMBER busy NOTIFY busyChanged)
+  Q_PROPERTY(QString error READ error NOTIFY devicesChanged)
+  Q_PROPERTY(int writes MEMBER writes NOTIFY writesChanged)
+  Q_PROPERTY(int queries MEMBER queries NOTIFY queriesChanged)
+
+ public:
+  QVariantList devices;
+  int writes = 0;
+  int queries = 0;
+  QVariantMap selected() const { return devices.value(0).toMap(); }
+  bool busy = false;
+  bool writing = false;
+  QString error() const { return {}; }
+  Q_INVOKABLE void refresh() {
+    ++queries;
+    emit queriesChanged();
+  }
+  Q_INVOKABLE void setSidetone(int) { recordWrite(); }
+  Q_INVOKABLE void setPreset(int) { recordWrite(); }
+  Q_INVOKABLE void setAutoOff(int) { recordWrite(); }
+  Q_INVOKABLE void setEqualizer(const QVariantList&) { recordWrite(); }
+
+ Q_SIGNALS:
+  void devicesChanged();
+  void busyChanged();
+  void writingChanged();
+  void writesChanged();
+  void queriesChanged();
+
+ private:
+  void recordWrite() {
+    ++writes;
+    emit writesChanged();
+  }
+};
+
 class FakeStatusPopupSurface : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool popupVisible READ popupVisible NOTIFY popupVisibleChanged)
@@ -2073,6 +2114,7 @@ class FakeQmlServices {
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "WorkspacePresentation", &presentation_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "IntegrationLoader", &integration_loader_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "NumberedTestProvider", &numbered_) >= 0 &&
+           qmlRegisterSingletonInstance("HolonightShell", 1, 0, "HeadsetService", &headset_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "BatteryService", &battery_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "AudioService", &audio_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "StorageService", &storage_) >= 0 &&
@@ -2156,6 +2198,7 @@ class FakeQmlServices {
   WorkspacePresentation presentation_{&compositor_, &numbered_};
   IntegrationLoader integration_loader_{QStringList{}, QProcessEnvironment{}};
   BatteryService battery_;
+  FakeHeadsetService headset_;
   SuspendInhibitorService suspend_inhibitor_service_{SuspendInhibitorService::SkipInit};
   AudioService audio_;
   TestBluetoothBackend bluetooth_backend_;

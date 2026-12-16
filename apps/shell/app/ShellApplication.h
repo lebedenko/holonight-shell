@@ -33,6 +33,7 @@ class StorageService;
 class PackageUpdatesService;
 class BluetoothService;
 class BatteryService;
+class HeadsetService;
 class KeyboardLayoutService;
 class LayerShellManager;
 class PerMonitorLayerManager;
@@ -158,6 +159,7 @@ class ShellApplication : public QObject {
   AiChatService* ai_chat_service_ = nullptr;
   SettingsNavigationService* settings_navigation_service_ = nullptr;
   BatteryService* battery_ = nullptr;
+  HeadsetService* headset_ = nullptr;
   AudioService* audio_ = nullptr;
   StorageService* storage_ = nullptr;
   PackageUpdatesService* package_updates_ = nullptr;

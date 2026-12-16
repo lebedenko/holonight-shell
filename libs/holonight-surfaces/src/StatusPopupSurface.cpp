@@ -248,7 +248,7 @@ PairedLayerSurfaceSpec StatusPopupSurface::surfaceSpec(QScreen* screen, const QS
 }
 
 void StatusPopupSurface::onPairOpened() {
-  applied_input_rect_.reset();
+  applied_input_region_.reset();
   if (popupTraceEnabled()) {
     auto* view = contentView();
     tracePopup("open", view);
@@ -289,6 +289,7 @@ void StatusPopupSurface::onPairOpened() {
   // The panel moves inside the fixed surface, so only the input region needs C++ follow-up. It has
   // to track the binding: panel changes land during polish, with no later frame guaranteed.
   if (root != nullptr) {
+    QQmlProperty(root, QStringLiteral("dropdownBounds")).connectNotifySignal(this, SLOT(updateInputRegion()));
     QQmlProperty(root, QStringLiteral("panelBounds")).connectNotifySignal(this, SLOT(updateInputRegion()));
   }
   updateInputRegion();
@@ -313,11 +314,10 @@ void StatusPopupSurface::updateInputRegion() {
   }
   const QRectF bounds = root->property("panelBounds").toRectF();
   const QRect frame = bounds.toAlignedRect();
-  const QRect input_rect = statusPopupInputRect(frame.size()).translated(frame.topLeft());
-  if (applied_input_rect_ != input_rect &&
-      contentHost()->setInputRegion(input_rect.isEmpty() ? InputRegionPolicy::Empty : InputRegionPolicy::Region,
-                                    QRegion(input_rect))) {
-    applied_input_rect_ = input_rect;
+  const auto region = statusPopupInputRegion(frame, root->property("dropdownBounds").toRectF());
+  if (applied_input_region_ != region &&
+      contentHost()->setInputRegion(region.isEmpty() ? InputRegionPolicy::Empty : InputRegionPolicy::Region, region)) {
+    applied_input_region_ = region;
   }
 }
 

@@ -29,3 +29,9 @@ QRect statusPopupInputRect(const QSize& surface_size) {
   return {kGlowPadding, kPanelTop, std::max(0, surface_size.width() - (2 * kGlowPadding)),
           std::max(0, surface_size.height() - kPanelTop - kGlowPadding)};
 }
+
+QRegion statusPopupInputRegion(const QRect& frame, const QRectF& dropdown) {
+  QRegion region(statusPopupInputRect(frame.size()).translated(frame.topLeft()));
+  if (!dropdown.isEmpty()) region += dropdown.toAlignedRect();
+  return region;
+}

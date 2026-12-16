@@ -15,6 +15,7 @@
 #include "CompositorService.h"
 #include "ConfigService.h"
 #include "ControlServer.h"
+#include "HeadsetService.h"
 #include "IdleService.h"
 #include "IntegrationLoader.h"
 #include "KeyboardLayoutChannelSource.h"
@@ -215,6 +216,7 @@ ShellApplication::ShellApplication(QObject* parent)
       ai_chat_service_(new AiChatService(this)),
       settings_navigation_service_(new SettingsNavigationService(this)),
       battery_(new BatteryService(this)),
+      headset_(new HeadsetService(this)),
       audio_(new AudioService(this)),
       storage_(new StorageService(this)),
       package_updates_(new PackageUpdatesService(this)),
@@ -386,6 +388,7 @@ void ShellApplication::registerQmlTypes() {
   reg(integration_, "IntegrationLoader");
   reg(keyboard_layout_, "KeyboardLayoutService");
   reg(battery_, "BatteryService");
+  reg(headset_, "HeadsetService");
   reg(audio_, "AudioService");
   reg(storage_, "StorageService");
   reg(package_updates_, "PackageUpdatesService");

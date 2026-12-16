@@ -5,6 +5,7 @@
 #include "SurfaceRequest.h"
 
 #include <QQmlEngine>
+#include <QRegion>
 #include <QString>
 
 #include <optional>
@@ -61,7 +62,7 @@ class StatusPopupSurface : public PairedTransientSurfaceHost {
   int anchor_local_x_ = 0;
   int anchor_width_ = 0;
   StatusPopupSurfacePlacement applied_placement_;
-  std::optional<QRect> applied_input_rect_;
+  std::optional<QRegion> applied_input_region_;
   QMetaObject::Connection screen_connection_;
   QMetaObject::Connection available_connection_;
   QString active_popup_id_;

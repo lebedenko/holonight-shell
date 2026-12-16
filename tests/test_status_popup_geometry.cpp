@@ -83,3 +83,13 @@ TEST(StatusPopupGeometry, MaximumSizePreservesScreenAndBarAllowances) {
             QSize(800 - (2 * kScreenEdgeMargin), 600 - kBarHeight - kStatusPopupTopGap - kScreenEdgeMargin));
   EXPECT_EQ(statusPopupMaximumSize(QRect(0, 0, 1, 1), QRect()), QSize(1, 1));
 }
+
+TEST(StatusPopupGeometry, OnlyOpenDropdownExtendsPointerInputBelowThePanel) {
+  const QRect frame(100, 0, 400, 400);
+  const QRectF menu(300.5, 350, 150, 180.5);
+  const auto region = statusPopupInputRegion(frame, menu);
+  EXPECT_TRUE(region.contains(QPoint(150, 200)));
+  EXPECT_TRUE(region.contains(QPoint(450, 530)));
+  EXPECT_FALSE(region.contains(QPoint(150, 500)));
+  EXPECT_FALSE(statusPopupInputRegion(frame, {}).contains(QPoint(450, 530)));
+}

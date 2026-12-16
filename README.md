@@ -17,6 +17,7 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Active window | Per-monitor tracking via Hyprland IPC; category icon from XDG desktop files; gradient fade on truncated titles |
 | Media (MPRIS) | Now-playing pill for any `org.mpris.MediaPlayer2.*` player — app icon, artist—title (gradient fade on truncation), and play/pause/next/previous controls gated by the active player's reported capabilities. Auto-selects the most recently active Playing player, falling back to Paused; collapses to zero width when no player is present. Commands are fire-and-forget over D-Bus — controls reflect the real player state only after it reports back, never optimistically |
 | Network | WiFi strength + SSID via NetworkManager D-Bus |
+| Headset | Battery and device controls for powered or charging [HeadsetControl devices](#headset-control) |
 | Audio | Volume level + muted state via PipeWire/PulseAudio-compatible control (libpulse) |
 | Battery | Charge percent and charging state via UPower D-Bus. The bar icon pulses once when charging or discharging begins or when the low or critical warning changes, then holds its status glow. |
 | Keyboard layout | Live layout code (e.g. `EN`, `UA`) via Hyprland IPC |
@@ -30,6 +31,14 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 
 Tray menus fit their visible rows and scroll when the available display space is too short. Submenus fade in
 beside the parent menu when the display has room.
+
+### Headset control
+
+Install [HeadsetControl](https://github.com/Sapd/HeadsetControl) 4.3.0 or a compatible version on the shell's PATH and restart the shell. This dependency is optional. Install the package's udev rules and reconnect the receiver if your desktop user lacks HID access. Run `headsetcontrol --timeout 1500 -o json` as that user to check access.
+
+The headset icon appears before Audio when a device reports an available or charging battery. The shell checks every 15 seconds. Hover for battery life or click to select a headset, see charging estimates and adjust supported settings. Sidetone applies on release. Auto-off accepts 1–90 minutes or Never. Choose a named preset or expand the custom equalizer and click Apply. Reset draft discards pending band edits.
+
+Devices without read-back, including the Logitech G PRO X 2 LIGHTSPEED, show Unknown until a command succeeds. Last sent values are forgotten on disconnect or restart and are never reapplied. Custom EQ requires known band limits. Devices sharing a USB vendor and product ID appear as one target.
 
 ### Wallpaper
 

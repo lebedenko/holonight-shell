@@ -59,6 +59,11 @@ BarSection {
             Layout.alignment: Qt.AlignVCenter
         }
 
+        HeadsetWidget {
+            barMonitorName: root.barMonitorName
+            Layout.alignment: Qt.AlignVCenter
+        }
+
         AudioWidget {
             barMonitorName: root.barMonitorName
             Layout.alignment: Qt.AlignVCenter

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QRect>
+#include <QRegion>
 #include <QSize>
 
 // Fixed layer-surface allocation for one popup session. Resizing a layer surface is not atomic:
@@ -20,3 +21,5 @@ struct StatusPopupSurfacePlacement {
                                                                       int anchor_width);
 
 [[nodiscard]] QRect statusPopupInputRect(const QSize& surface_size);
+
+[[nodiscard]] QRegion statusPopupInputRegion(const QRect& frame, const QRectF& dropdown);
