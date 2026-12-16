@@ -197,6 +197,8 @@ FocusScope {
                         id: avatar
                         Layout.preferredWidth: 48
                         Layout.preferredHeight: 48
+                        // Leave room for the ring's antialiasing at the scroll viewport edge.
+                        Layout.topMargin: 1
                         source: SystemInfoService.avatarSource
                         fallbackSource: "qrc:/HolonightShell/qml/Authentication/user-avatar.svg"
                         Connections {
