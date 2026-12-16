@@ -535,3 +535,4 @@ set_tests_properties(bluetooth_presentation PROPERTIES ENVIRONMENT "QT_QPA_PLATF
 
 holonight_weather_resources(test_holonight_qml)
 holonight_weather_resources(test_holonight_qml_harness)
+holonight_session_resources(test_holonight_qml_harness)

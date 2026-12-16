@@ -75,7 +75,7 @@ workspace into the panel or restore it. See
 
 Click the clock or notification bell to open the right drawer on that output. It slides in at 500 logical pixels wide, shrinks on narrow outputs, and fills the usable height below the bar with 10-pixel insets. The title, icon rail, and footer stay fixed while the page scrolls. Click outside or press Escape to close it.
 
-The footer shows the live account avatar and offers Screenshot, Settings, Lock, and Power. Screenshot closes the drawer before launching area capture and is disabled when `holonight-screenshot` is unavailable. Settings opens HoloNight Settings over D-Bus. Power offers Suspend, Log out, Restart, and Shut down.
+The footer shows the live account avatar and offers Screenshot, Settings, and Session. Screenshot closes the drawer before launching area capture and is disabled when `holonight-screenshot` is unavailable. Settings opens HoloNight Settings over D-Bus. Session opens a centered overlay on the same output with Lock, Log out, Suspend, Restart, and Shut down. Log out, Restart, and Shut down require confirmation.
 
 Open **System** and **Quick Settings** from **More**. Applications are available through the launcher. Enabled [sidebar extensions](docs/sdd/sidebar-extension-registration/README.md) start pinned in manifest order. Use **More** to pin, unpin, or reorder them.
 

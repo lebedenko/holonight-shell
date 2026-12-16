@@ -50,6 +50,7 @@ using namespace HoloNight::ShellConfig;
 #include "RecentAppsTracker.h"
 #include "ScreenSaverAdaptor.h"
 #include "SessionIntegrationService.h"
+#include "SessionOverlaySurface.h"
 #include "SessionService.h"
 #include "SettingsNavigationService.h"
 #include "ShellRuntime.h"
@@ -655,6 +656,37 @@ void ShellApplication::startLayerSurfaces() {
   qmlRegisterSingletonType<SidebarManager>(
       "HolonightShell", 1, 0, "SidebarManager",
       [this](QQmlEngine*, QJSEngine*) -> QObject* { return sidebar_manager_.get(); });
+
+  auto* session_overlay = new SessionOverlaySurface(this);
+  coordinateSurface(
+      session_overlay->request, [session_overlay] { session_overlay->dismiss(); },
+      [session_overlay] { session_overlay->retire(); });
+  session_overlay->setSessionLocked(idle_service_->sessionLocked());
+  connect(idle_service_, &IdleService::sessionLockedChanged, session_overlay,
+          [this, session_overlay] { session_overlay->setSessionLocked(idle_service_->sessionLocked()); });
+  connect(session_overlay, &SessionOverlaySurface::actionCommitted, this, [this](int action) {
+    switch (action) {
+      case 0:
+        session_->lockScreen();
+        break;
+      case 1:
+        session_->logout();
+        break;
+      case 2:
+        session_->sleep();
+        break;
+      case 3:
+        session_->reboot();
+        break;
+      case 4:
+        session_->shutdown();
+        break;
+    }
+  });
+  QQmlEngine::setObjectOwnership(session_overlay, QQmlEngine::CppOwnership);
+  qmlRegisterSingletonType<SessionOverlaySurface>(
+      "HolonightShell", 1, 0, "SessionOverlaySurface",
+      [session_overlay](QQmlEngine*, QJSEngine*) -> QObject* { return session_overlay; });
 
   connect(sidebar_manager_.get(), &SidebarManager::sidebarOpened, notification_service_,
           &NotificationService::onSidebarOpened);

@@ -29,6 +29,8 @@ add_library(holonight_surfaces STATIC
     src/StatusPopupGeometry.cpp
     src/StatusPopupSurface.h
     src/StatusPopupSurface.cpp
+    src/SessionOverlaySurface.h
+    src/SessionOverlaySurface.cpp
     src/SidebarManager.h
     src/SidebarManager.cpp
     src/SidebarSurfacePolicy.h

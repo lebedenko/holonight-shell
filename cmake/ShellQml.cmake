@@ -1,3 +1,8 @@
+function(holonight_session_resources target)
+  qt6_add_resources(${target} "session_avatar" PREFIX "/HolonightShell"
+      BASE "${PROJECT_SOURCE_DIR}" FILES "${PROJECT_SOURCE_DIR}/qml/Authentication/user-avatar.svg")
+endfunction()
+
 function(holonight_weather_resources target)
   file(GLOB weather_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/weather/*.png")
   qt6_add_resources(${target} "weather_icons" PREFIX "/HolonightShell"
@@ -76,6 +81,7 @@ function(holonight_shell_qml target)
   )
 
   holonight_weather_resources(${target})
+  holonight_session_resources(${target})
   file(GLOB weather_bar_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/weather/*.svg")
   qt6_add_resources(${target} "weather_bar_icons" PREFIX "/HolonightShell"
       BASE "${PROJECT_SOURCE_DIR}/assets" FILES ${weather_bar_files})

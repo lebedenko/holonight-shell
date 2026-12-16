@@ -11,11 +11,6 @@ Item {
     required property string monitorName
     readonly property bool canCapture: SidebarManager.screenshotAvailable()
 
-    onEnabledChanged: {
-        if (!enabled)
-            sessionMenu.close()
-    }
-
     Rectangle {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -174,43 +169,10 @@ Item {
         }
         Item { Layout.fillWidth: true }
         FooterButton {
-            label: qsTr("Lock")
-            iconName: "system-lock-screen-symbolic"
-            onClicked: {
-                SidebarManager.close(root.monitorName)
-                SessionService.lockScreen()
-            }
-        }
-        FooterButton {
-            id: power
-            label: qsTr("Power")
+            objectName: "sidebarSessionButton"
+            label: qsTr("Session")
             iconName: "system-shutdown-symbolic"
-            onClicked: sessionMenu.open()
-
-            Controls.Menu {
-                id: sessionMenu
-                y: -height
-                onClosed: {
-                    if (power.enabled)
-                        power.forceActiveFocus(Qt.PopupFocusReason)
-                }
-                Controls.MenuItem {
-                    text: qsTr("Suspend")
-                    onTriggered: { SidebarManager.close(root.monitorName); SessionService.sleep() }
-                }
-                Controls.MenuItem {
-                    text: qsTr("Log out")
-                    onTriggered: { SidebarManager.close(root.monitorName); SessionService.logout() }
-                }
-                Controls.MenuItem {
-                    text: qsTr("Restart")
-                    onTriggered: { SidebarManager.close(root.monitorName); SessionService.reboot() }
-                }
-                Controls.MenuItem {
-                    text: qsTr("Shut down")
-                    onTriggered: { SidebarManager.close(root.monitorName); SessionService.shutdown() }
-                }
-            }
+            onClicked: SessionOverlaySurface.open(root.monitorName)
         }
     }
 }

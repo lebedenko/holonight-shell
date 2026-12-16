@@ -1,3 +1,4 @@
+#include "SessionOverlaySurface.h"
 #include "SidebarManager.h"
 
 #include <QCoreApplication>
@@ -220,4 +221,16 @@ TEST(SidebarManagerLifecycle, MissingScreenshotExecutableKeepsSidebarOpen) {
   EXPECT_FALSE(manager.screenshotAvailable());
   manager.captureArea(monitor);
   EXPECT_TRUE(manager.isOpen(monitor));
+}
+
+TEST(SessionOverlaySurfacePolicy, CoversOnlyTheRequestedOutputWithExclusiveKeyboardAndPointerInput) {
+  const auto spec = sessionOverlaySpec(QGuiApplication::primaryScreen());
+  using namespace Holonight::Wayland;
+  EXPECT_EQ(spec.output, QGuiApplication::primaryScreen());
+  EXPECT_EQ(spec.name_space, QStringLiteral("session-overlay"));
+  EXPECT_EQ(spec.layer, Layer::Overlay);
+  EXPECT_EQ(spec.anchors, Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
+  EXPECT_EQ(spec.exclusive_zone, -1);
+  EXPECT_EQ(spec.keyboard_interactivity, KeyboardInteractivity::Exclusive);
+  EXPECT_EQ(spec.input_region_policy, InputRegionPolicy::Default);
 }

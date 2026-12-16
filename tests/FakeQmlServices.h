@@ -468,6 +468,30 @@ class FakeSessionService : public QObject {
   void capabilitiesChanged();
 };
 
+class FakeSessionOverlaySurface : public QObject {
+  Q_OBJECT
+
+ public:
+  explicit FakeSessionOverlaySurface(FakeSessionService& session) : session_(session) {}
+
+  Q_INVOKABLE void open(const QString& monitor) { emit opened(monitor); }
+  Q_INVOKABLE void dismiss() { emit dismissed(); }
+  Q_INVOKABLE void commit(int action) {
+    using Command = void (FakeSessionService::*)();
+    static constexpr Command commands[] = {&FakeSessionService::lockScreen, &FakeSessionService::logout,
+                                           &FakeSessionService::sleep, &FakeSessionService::reboot,
+                                           &FakeSessionService::shutdown};
+    (session_.*commands[action])();
+  }
+
+ Q_SIGNALS:
+  void opened(const QString& monitor);
+  void dismissed();
+
+ private:
+  FakeSessionService& session_;
+};
+
 class FakeSystemInfoService : public QObject {
   Q_OBJECT
   Q_PROPERTY(QString name READ name CONSTANT)
@@ -2062,6 +2086,7 @@ class FakeQmlServices {
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "WeatherService", &weather_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "BrightnessService", &brightness_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "TopbarTestSeed", &topbar_test_seed_) >= 0 &&
+           qmlRegisterSingletonInstance("HolonightShell", 1, 0, "SessionOverlaySurface", &session_overlay_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "SessionService", &session_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "SystemInfoService", &system_info_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "AppearanceService", &appearance_) >= 0 &&
@@ -2135,6 +2160,7 @@ class FakeQmlServices {
   FakeBrightnessService brightness_;
   FakeTopbarTestSeed topbar_test_seed_;
   FakeSessionService session_;
+  FakeSessionOverlaySurface session_overlay_{session_};
   FakeSystemInfoService system_info_;
   FakeAppearanceService appearance_;
   FakeNotificationService notifications_;
