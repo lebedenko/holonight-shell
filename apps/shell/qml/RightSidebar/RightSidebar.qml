@@ -14,7 +14,10 @@ Item {
     readonly property int inset: 10
     readonly property int panelWidth: Math.max(0, Math.min(500, width - 2 * inset))
     readonly property var page: ShellRuntime.sidebarTabs[currentTab] ?? ShellRuntime.sidebarTabs[0]
+    readonly property bool resourceDemand: active && page.id === "resources"
     property real slide: 1
+
+    onResourceDemandChanged: ResourceMonitorService.setConsumerActive(root, resourceDemand)
 
     function selectTab(tabId) {
         root.currentTab = Math.max(0, ShellRuntime.sidebarTabIndex(tabId))
@@ -44,6 +47,7 @@ Item {
         }
     }
     Component.onCompleted: {
+        ResourceMonitorService.setConsumerActive(root, resourceDemand)
         if (active)
             openAnimation.start()
     }
@@ -121,6 +125,7 @@ Item {
 
         SidebarTabBar {
             id: rail
+            objectName: "sidebarRail"
             anchors.top: parent.top
             anchors.bottom: footer.top
             anchors.left: parent.left
@@ -153,6 +158,7 @@ Item {
             anchors.right: pageTitle.right
             page: root.page
             active: root.active || closeAnimation.running
+            resetResources: !root.active
             onSwitchTab: tabId => root.selectTab(tabId)
         }
 

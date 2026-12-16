@@ -12,6 +12,8 @@ add_library(holonight_app STATIC
     app/ControlServer.cpp
     app/ShellRuntime.h
     app/ShellRuntime.cpp
+    app/ResourceMonitorService.h
+    app/ResourceMonitorService.cpp
     app/ShellApplication.h
     app/ShellApplication.cpp
     app/SettingsNavigationService.h
@@ -55,6 +57,7 @@ target_link_libraries(holonight_app PUBLIC
     Qt6::Core
     Qt6::Gui
     Qt6::Network
+    Qt6::Concurrent
     Qt6::DBus
     Qt6::Qml
 )

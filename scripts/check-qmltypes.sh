@@ -26,6 +26,7 @@ required_types=(
   "WindowSurface"
   "WorkspacePresentation"
   "OverviewThumbnails"
+  "ResourceMonitorService"
   "ClipboardHistory"
   "IntegrationLoader"
 )

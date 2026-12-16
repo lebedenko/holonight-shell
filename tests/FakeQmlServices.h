@@ -15,6 +15,7 @@
 #include "OverviewThumbnails.h"
 #include "PackageUpdatesService.h"
 #include "PowerProfilesService.h"
+#include "ResourceMonitorService.h"
 #include "ShellRuntime.h"
 #include "StorageService.h"
 #include "SuspendInhibitorService.h"
@@ -2111,6 +2112,18 @@ class FakeQmlServices {
            qmlRegisterSingletonType<WeatherIconBridge>(
                "HolonightShell", 1, 0, "WeatherIconBridge",
                [](QQmlEngine* engine, QJSEngine*) -> QObject* { return new WeatherIconBridge(engine); }) >= 0 &&
+           qmlRegisterSingletonType<ResourceMonitorService>(
+               "HolonightShell", 1, 0, "ResourceMonitorService",
+               [](QQmlEngine* engine, QJSEngine*) -> QObject* {
+                 return new ResourceMonitorService(
+                     [](const QString& path) -> QByteArray {
+                       if (path == "/proc/stat") {
+                         return "cpu 10 0 0 90\ncpu2 5 0 0 45\ncpu10 5 0 0 45\n";
+                       }
+                       return "MemTotal: 4096 kB\nMemAvailable: 3072 kB\nSwapTotal: 0 kB\n";
+                     },
+                     [] { return QVariantList{QVariantMap{{"label", "System"}, {"path", "/"}}}; }, engine);
+               }) >= 0 &&
            qmlRegisterSingletonType<ShellRuntime>(
                "HolonightShell", 1, 0, "ShellRuntime",
                [](QQmlEngine* engine, QJSEngine*) -> QObject* { return new ShellRuntime(engine); }) >= 0;

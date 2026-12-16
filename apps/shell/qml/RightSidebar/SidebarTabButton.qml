@@ -86,7 +86,16 @@ Controls.ToolButton {
     }
 
     function drawIcon(ctx, name) {
-        if (name === "overview") {
+        if (name === "pulse") {
+            ctx.beginPath()
+            ctx.moveTo(4, 24)
+            ctx.lineTo(14, 24)
+            ctx.lineTo(20, 9)
+            ctx.lineTo(27, 39)
+            ctx.lineTo(33, 24)
+            ctx.lineTo(44, 24)
+            ctx.stroke()
+        } else if (name === "overview") {
             // Grid of 4 squares
             ctx.beginPath()
             ctx.rect(6, 6, 14, 14)

@@ -57,6 +57,7 @@ TEST(ShellRuntime, ResolvesOpenSidebarTabFromLoadedRegistry) {
   const QByteArray registrations = R"([
     {"id":"outage-watch.schedule","label":"Schedule","icon":"system","component":"Schedule.qml","enabled":true},
     {"id":"second.page","label":"Second","icon":"system","component":"Schedule.qml","preferredWidth":-1,"enabled":true},
+    {"id":"resources","label":"Override","icon":"system","component":"Schedule.qml","enabled":true},
     {"id":"disabled.schedule","label":"Disabled","icon":"system","component":"Schedule.qml","enabled":false}
   ])";
   ASSERT_EQ(manifest.write(registrations), registrations.size());
@@ -72,6 +73,12 @@ TEST(ShellRuntime, ResolvesOpenSidebarTabFromLoadedRegistry) {
   EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QStringLiteral("disabled.schedule")), overview);
   EXPECT_EQ(runtime.sidebarTabIndexOrOverview(QStringLiteral("media")), overview);
 
+  EXPECT_EQ(runtime.sidebarTabIndexOrOverview("resources"), 5);
+  EXPECT_EQ(runtime.resourcesTab().value("iconName").toString(), QStringLiteral("pulse"));
+  EXPECT_FALSE(runtime.resourcesTab().value("extension").toBool());
+  EXPECT_FALSE(runtime.resourcesTab().value("pinned").toBool());
+  runtime.setResourcesPinned(true);
+
   const auto initial = runtime.sidebarExtensions();
   ASSERT_EQ(initial.size(), 2);
   EXPECT_EQ(initial.front().toMap().value("id").toString(), QStringLiteral("outage-watch.schedule"));
@@ -81,6 +88,7 @@ TEST(ShellRuntime, ResolvesOpenSidebarTabFromLoadedRegistry) {
   runtime.setSidebarExtensionPinned(QStringLiteral("second.page"), false);
 
   const ShellRuntime reopened;
+  EXPECT_TRUE(reopened.resourcesTab().value("pinned").toBool());
   const auto updated = reopened.sidebarExtensions();
   ASSERT_EQ(updated.size(), 2);
   EXPECT_EQ(updated.front().toMap().value("id").toString(), QStringLiteral("second.page"));

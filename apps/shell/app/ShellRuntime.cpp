@@ -17,6 +17,20 @@ QString preferencesPath() {
 }
 }  // namespace
 
+QVariantMap ShellRuntime::resourcesTab() const {
+  QSettings preferences(preferencesPath(), QSettings::IniFormat);
+  auto tab = sidebar_tabs_.value("resources").toMap();
+  tab.insert("pinned", preferences.value("sidebar/resourcesPinned", false).toBool());
+  return tab;
+}
+
+void ShellRuntime::setResourcesPinned(bool pinned) {
+  QSettings preferences(preferencesPath(), QSettings::IniFormat);
+  preferences.setValue("sidebar/resourcesPinned", pinned);
+  preferences.sync();
+  Q_EMIT resourcesPinnedChanged();
+}
+
 QVariantList ShellRuntime::sidebarExtensions() const {
   QSettings preferences(preferencesPath(), QSettings::IniFormat);
   const auto unpinned = preferences.value(QStringLiteral("sidebar/unpinned")).toStringList();
@@ -110,6 +124,8 @@ QVariantMap ShellRuntime::loadSidebarTabs() {
   add("notifications", tr("Notifications"), "notifications", QUrl(base + "Notifications/SidebarNotifications.qml"));
   add("system", tr("System"), "system", QUrl(base + "System/SidebarSystem.qml"));
   add("quick-settings", tr("Quick Settings"), "settings", QUrl(base + "QuickSettings/SidebarQuickSettings.qml"));
+
+  add("resources", tr("Resources"), "pulse", QUrl(base + "Resources/SidebarResources.qml"));
 
   const QDir directory(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/holonight");
   QFile manifest(directory.filePath("sidebar-extensions.json"));

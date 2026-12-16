@@ -7,6 +7,14 @@ Item {
 
     required property var page
     property bool active: false
+    property bool resetResources: false
+
+    onResetResourcesChanged: {
+        if (resetResources && page.id === "resources" && loader.status === Loader.Ready)
+            // qmllint disable missing-property
+            loader.item.coresExpanded = false
+            // qmllint enable missing-property
+    }
     signal switchTab(string tabId)
 
     Connections {
@@ -23,6 +31,11 @@ Item {
         contentWidth: availableWidth
         contentHeight: loader.height
         Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+
+        Binding on rightPadding {
+            when: root.page.id === "resources"
+            value: 12
+        }
 
         Loader {
             id: loader

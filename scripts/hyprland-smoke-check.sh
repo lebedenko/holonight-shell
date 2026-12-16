@@ -154,6 +154,12 @@ Sidebar:
   6. Open the sidebar from the control socket and check Escape and outside click
      after separate opens:
      printf 'sidebar:toggle:${monitor_name:-<monitor-name>}' | socat - UNIX-CONNECT:${control_socket}
+  7. Run holonight-shell --open-sidebar resources from a closed drawer and from Overview.
+     Check the CPU and memory charts, expand Per-core usage, and scroll to Storage.
+     Pin Resources from More, check its first position below the rail divider, and
+     verify More still opens Resources on a drawer too short for the pinned entry.
+     Close and reopen Resources. Check that the disclosure resets and the charts
+     leave a gap across the closed interval.
 
 Workspace overview:
   1. Focus a second output and press Super+Shift+Tab. Check that one overlay opens on the focused output and shows workspaces from both outputs.

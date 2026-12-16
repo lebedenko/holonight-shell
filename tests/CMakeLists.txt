@@ -233,6 +233,7 @@ holonight_add_test_exe(test_holonight_app
   main.cpp
   test_clipboard_history.cpp
   test_control_server.cpp
+  test_resource_monitor_service.cpp
   test_shell_application.cpp
   test_settings_navigation_service.cpp
 )

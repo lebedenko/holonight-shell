@@ -13,7 +13,9 @@ Item {
 
     readonly property var tabs: ShellRuntime.sidebarTabs
     readonly property var extensions: ShellRuntime.sidebarExtensions
-    readonly property var pinned: extensions.filter(tab => tab.pinned).slice(0, capacity)
+    readonly property var resourcesTab: ShellRuntime.resourcesTab
+    readonly property var secondaryPages: [resourcesTab].concat(extensions)
+    readonly property var pinned: secondaryPages.filter(tab => tab.pinned).slice(0, capacity)
     readonly property int capacity: Math.max(0, Math.floor((height - 220) / 46))
     readonly property bool activeInMore: currentTab >= 3 && !pinned.some(tab => tab.index === currentTab)
 
@@ -79,6 +81,7 @@ Item {
             }
             Repeater {
                 id: pinnedPages
+                objectName: "sidebarPinnedPages"
                 model: root.pinned
                 PageButton {
                     required property var modelData
@@ -90,6 +93,7 @@ Item {
 
     SidebarTabButton {
         id: more
+        objectName: "sidebarMore"
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
@@ -138,17 +142,19 @@ Item {
                     }
 
                     Repeater {
-                        model: root.extensions
+                        model: root.secondaryPages
                         RowLayout {
                             id: extensionRow
                             required property var modelData
                             required property int index
+                            readonly property bool isResources: modelData.id === "resources"
                             width: list.width
                             spacing: 0
 
                             Controls.ItemDelegate {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
+                                objectName: "sidebarMorePage-" + extensionRow.modelData.id
                                 text: extensionRow.modelData.label
                                 highlighted: root.currentTab === extensionRow.modelData.index
                                 visible: !root.pinned.some(tab => tab.id === extensionRow.modelData.id)
@@ -165,17 +171,24 @@ Item {
                                 visible: root.pinned.some(tab => tab.id === extensionRow.modelData.id)
                             }
                             Controls.ToolButton {
+                                objectName: "sidebarPin-" + extensionRow.modelData.id
                                 text: extensionRow.modelData.pinned ? "★" : "☆"
                                 Accessible.name: extensionRow.modelData.pinned ? qsTr("Unpin %1").arg(extensionRow.modelData.label)
                                                                               : qsTr("Pin %1").arg(extensionRow.modelData.label)
                                 Controls.ToolTip.text: Accessible.name
                                 Controls.ToolTip.visible: hovered
-                                onClicked: ShellRuntime.setSidebarExtensionPinned(extensionRow.modelData.id,
-                                                                                  !extensionRow.modelData.pinned)
+                                onClicked: {
+                                    if (extensionRow.isResources)
+                                        ShellRuntime.setResourcesPinned(!extensionRow.modelData.pinned)
+                                    else
+                                        ShellRuntime.setSidebarExtensionPinned(extensionRow.modelData.id,
+                                                                              !extensionRow.modelData.pinned)
+                                }
                             }
                             Controls.ToolButton {
                                 text: "↑"
-                                enabled: extensionRow.index > 0
+                                visible: !extensionRow.isResources
+                                enabled: extensionRow.index > 1
                                 Accessible.name: qsTr("Move %1 up").arg(extensionRow.modelData.label)
                                 Controls.ToolTip.text: Accessible.name
                                 Controls.ToolTip.visible: hovered
@@ -183,7 +196,8 @@ Item {
                             }
                             Controls.ToolButton {
                                 text: "↓"
-                                enabled: extensionRow.index + 1 < root.extensions.length
+                                visible: !extensionRow.isResources
+                                enabled: extensionRow.index + 1 < root.secondaryPages.length
                                 Accessible.name: qsTr("Move %1 down").arg(extensionRow.modelData.label)
                                 Controls.ToolTip.text: Accessible.name
                                 Controls.ToolTip.visible: hovered

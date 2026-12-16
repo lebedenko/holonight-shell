@@ -168,6 +168,72 @@ TestCase {
         compare(combo.currentIconSource, "")
     }
 
+    function test_resources_navigation_layout_and_demand() {
+        failOnWarning(/.*Binding loop detected.*/)
+        ShellRuntime.setResourcesPinned(false)
+        const sidebar = createTemporaryObject(sidebarComponent, this)
+        verify(sidebar)
+        sidebar.width = 460
+        const rail = findChild(sidebar, "sidebarRail")
+        const more = findChild(rail, "sidebarMore")
+        const samples = signalSpy.createObject(sidebar, {target: ResourceMonitorService, signalName: "sampled"})
+
+        more.clicked()
+        const menuEntry = findChild(sidebar.Window.window.contentItem, "sidebarMorePage-resources")
+        verify(menuEntry)
+        menuEntry.clicked()
+        const page = findChild(sidebar, "sidebarResources")
+        verify(page)
+        compare(samples.count, 1)
+        compare(page.metrics.memoryUsed, 1048576)
+        compare(page.metrics.cpu, -1)
+        compare(page.percentage(page.metrics.cpu), page.unavailable)
+        const charts = findChild(page, "resourceCharts")
+        compare(charts.columns, 2)
+        sidebar.width = 370
+        compare(charts.columns, 1)
+
+        tryCompare(sidebar, "slide", 0)
+        const disclosure = findChild(page, "resourceCoreDisclosure")
+        verify(!page.coresExpanded)
+        disclosure.forceActiveFocus()
+        keyClick(Qt.Key_Space)
+        verify(page.coresExpanded)
+
+        sidebar.selectTab("overview")
+        const switched = samples.count
+        wait(1100)
+        compare(samples.count, switched)
+        more.clicked()
+        const pin = findChild(sidebar.Window.window.contentItem, "sidebarPin-resources")
+        verify(pin)
+        pin.clicked()
+        compare(rail.pinned[0].id, "resources")
+        findChild(rail, "sidebarPinnedPages").itemAt(0).clicked()
+        compare(sidebar.page.id, "resources")
+        sidebar.selectTab("overview")
+        sidebar.height = 280
+        compare(rail.pinned.length, 0)
+        more.clicked()
+        const overflow = findChild(sidebar.Window.window.contentItem, "sidebarMorePage-resources")
+        verify(overflow.visible)
+        overflow.clicked()
+        compare(sidebar.page.id, "resources")
+        sidebar.height = 640
+        compare(rail.pinned[0].id, "resources")
+        ShellRuntime.setResourcesPinned(false)
+
+        sidebar.selectTab("resources")
+        verify(!findChild(sidebar, "sidebarResources").coresExpanded)
+        sidebar.active = false
+        const closed = samples.count
+        wait(1100)
+        compare(samples.count, closed)
+        sidebar.active = true
+        compare(samples.count, closed + 1)
+        verify(ResourceMonitorService.history[ResourceMonitorService.history.length - 1].gap)
+    }
+
     Component {
         id: signalSpy
 

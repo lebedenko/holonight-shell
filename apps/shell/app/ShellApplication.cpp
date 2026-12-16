@@ -48,6 +48,7 @@
 using namespace HoloNight::ShellConfig;
 #include "PowerProfilesService.h"
 #include "RecentAppsTracker.h"
+#include "ResourceMonitorService.h"
 #include "ScreenSaverAdaptor.h"
 #include "SessionIntegrationService.h"
 #include "SessionOverlaySurface.h"
@@ -392,6 +393,7 @@ void ShellApplication::registerQmlTypes() {
   reg(settings_navigation_service_, "SettingsNavigationService");
   shell_runtime_ = new ShellRuntime(this);
   reg(shell_runtime_, "ShellRuntime");
+  reg(new ResourceMonitorService(this), "ResourceMonitorService");
   reg(network_, "NetworkService");
   reg(power_profiles_, "PowerProfilesService");
   reg(session_, "SessionService");

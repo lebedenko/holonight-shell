@@ -79,6 +79,22 @@ The footer shows the live account avatar and offers Screenshot, Settings, and Se
 
 Open **System** and **Quick Settings** from **More**. Applications are available through the launcher. Enabled [sidebar extensions](docs/sdd/sidebar-extension-registration/README.md) start pinned in manifest order. Use **More** to pin, unpin, or reorder them.
 
+Open **Resources** from **More**, or run `holonight-shell --open-sidebar resources`.
+Use the star in **More** to pin it to the rail. Resources shows two minutes
+of CPU and memory history, expandable per-core usage, swap when configured,
+and available space for System and a separate local Home filesystem.
+
+To include extra local mount points, edit
+`${XDG_CONFIG_HOME:-~/.config}/holonight/shell-preferences.ini` and restart the shell.
+
+```ini
+[resources]
+mounts=/mnt/archive, ~/Media
+```
+
+Each entry must be an absolute path or start with `~/` and match a currently
+mounted local filesystem. Rows follow the configured order.
+
 **System tab** (implemented): default application role pickers and KDE environment diagnostics.
 - *Default Applications* — six inline `ComboBox` rows (Browser, Terminal, File Manager, Image Viewer, Text Editor, Video Player). Each picker lists only installed apps that declare the relevant MIME type in their `.desktop` file; reads and writes via `xdg-mime` (async, non-blocking). Both the candidate list and the selected default update live (within ~500ms) when apps are installed/removed or when `mimeapps.list` / `mimeinfo.cache` changes — no shell restart required.
 - *KDE cache diagnostics* — detects `kbuildsycoca6` present in PATH but `XDG_MENU_PREFIX` unset (the root cause of Dolphin not opening files on Arch). Shows a warning row with a "Rebuild caches" button that runs `update-desktop-database` then `kbuildsycoca6 --noincremental`; hidden entirely on non-KDE systems.
