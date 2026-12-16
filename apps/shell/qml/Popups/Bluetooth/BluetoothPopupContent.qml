@@ -285,7 +285,21 @@ PopupContentLayout {
             spacing: 12
 
             HnSeparator {
+                id: footerDivider
                 Layout.fillWidth: true
+
+                HnIcon {
+                    objectName: "bluetoothScrollCue"
+                    anchors.horizontalCenter: footerDivider.horizontalCenter
+                    anchors.verticalCenter: footerDivider.top
+                    anchors.verticalCenterOffset: -root.contentSpacing / 2
+                    name: "pan-down-symbolic"
+                    size: 16
+                    normalColor: HoloniightPalette.textSecondary
+                    visible: deviceList.width > 0 && deviceList.height > 0 && !deviceList.atYEnd
+                        && deviceList.originY + deviceList.contentHeight - deviceList.contentY - deviceList.height > deviceList.spacing
+                    Accessible.ignored: true
+                }
             }
 
             RowLayout {

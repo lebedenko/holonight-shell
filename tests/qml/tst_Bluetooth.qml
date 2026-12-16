@@ -160,8 +160,15 @@ TestCase {
         waitForRendering(popup);
         compare(BluetoothService.devices.length, 6);
         compare(findChild(popup, "bluetoothSummary").count, 2);
+        popup.height = popup.implicitHeight;
         waitForRendering(popup);
         grabImage(popup).save(controlsEvidence.capturePath("bluetooth-popup-preview.png"));
+        const viewport = findChild(popup, "bluetoothDevices");
+        viewport.contentY = viewport.originY + viewport.contentHeight - viewport.height;
+        tryCompare(viewport, "atYEnd", true);
+        waitForRendering(popup);
+        grabImage(popup).save(controlsEvidence.capturePath("bluetooth-popup-bottom-preview.png"));
+        viewport.positionViewAtBeginning();
         popup.expandedId = "headphones";
         waitForRendering(popup);
         grabImage(popup).save(controlsEvidence.capturePath("bluetooth-popup-expanded-preview.png"));
@@ -182,11 +189,27 @@ TestCase {
         });
         waitForRendering(popup);
         const viewport = findChild(popup, "bluetoothDevices");
+        const cue = findChild(popup, "bluetoothScrollCue");
+        verify(cue);
         verify(viewport.contentHeight > viewport.height);
         verify(viewport.height <= 5 * 68);
         verify(!popup.viewportItem.interactive);
-        viewport.contentY = viewport.contentHeight - viewport.height;
-        verify(viewport.contentY > 0);
+        tryCompare(viewport, "atYBeginning", true);
+        tryCompare(cue, "visible", true);
+        viewport.positionViewAtEnd();
+        tryCompare(viewport, "atYEnd", true);
+        tryCompare(cue, "visible", false);
+        // Keep the cue hidden within the final few pixels of scrolling.
+        viewport.contentY -= 2;
+        compare(viewport.atYEnd, false);
+        compare(cue.visible, false);
+        viewport.positionViewAtBeginning();
+        tryCompare(viewport, "atYBeginning", true);
+        tryCompare(cue, "visible", true);
+
+        BluetoothTestSeed.seed();
+        tryVerify(() => viewport.contentHeight > 0 && viewport.contentHeight <= viewport.height);
+        tryCompare(cue, "visible", false);
     }
     function test_wholeRowHover() {
         const row = createTemporaryObject(rowComponent, testCase, {
