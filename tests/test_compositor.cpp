@@ -287,3 +287,43 @@ TEST(CompositorService, TitleUpdatesPreserveModelsAndCommitBeforeRowNotification
   EXPECT_EQ(group_resets.count(), 4);
   EXPECT_EQ(workspace_resets.count(), 2);
 }
+
+TEST(CompositorService, BindsSharedTerminalUntilRemovalAndRejectsAmbiguity) {
+  CompositorService service;
+  CompositorSnapshot snapshot{
+      .connected = true,
+      .capabilities = {.window_listing = true, .active_window = true},
+      .windows =
+          {
+              {.id = "one", .title = "project", .app_id = "ghostty", .outputs = {"DP-1"}, .pid = 42},
+              {.id = "two", .title = "project", .app_id = "ghostty", .outputs = {"DP-2"}, .pid = 42},
+          },
+      .active_windows =
+          {
+              {"DP-1", {.app_id = "ghostty", .title = "project"}},
+              {"DP-2", {.app_id = "ghostty", .title = "project"}},
+          },
+  };
+  service.publishSnapshotForTest(snapshot);
+  EXPECT_FALSE(service.bindAgent("a", "codex", "icon", {{77, 42}, "project"}));
+  snapshot.windows[1].title = "project [a]";
+  service.publishSnapshotForTest(snapshot);
+  ASSERT_TRUE(service.bindAgent("a", "codex", "icon", {{77, 42}, "project [a]"}));
+  snapshot.windows[1].title = "project";
+  service.publishSnapshotForTest(snapshot);
+  EXPECT_TRUE(service.activeAgent("DP-1").isEmpty());
+  EXPECT_EQ(service.activeAgent("DP-2").value("icon").toString(), "icon");
+  snapshot.windows[1].title = "next";
+  snapshot.active_windows["DP-2"].title = "next";
+  service.publishSnapshotForTest(snapshot);
+  ASSERT_TRUE(service.bindAgent("b", "claude", "other", {{42}, "next"}));
+  EXPECT_TRUE(service.activeAgent("DP-2").isEmpty());
+  service.removeAgent("b");
+  EXPECT_EQ(service.activeAgent("DP-2").value("provider").toString(), "codex");
+  service.clearAgents();
+  EXPECT_TRUE(service.activeAgent("DP-2").isEmpty());
+  ASSERT_TRUE(service.bindAgent("b", "claude", "other", {{42}, "next"}));
+  snapshot.windows.removeLast();
+  service.publishSnapshotForTest(snapshot);
+  EXPECT_TRUE(service.activeAgent("DP-2").isEmpty());
+}

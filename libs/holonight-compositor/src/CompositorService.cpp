@@ -60,6 +60,13 @@ WindowActivationResult CompositorService::requestWindowActivation(const WindowAc
   if (!snapshot_.capabilities.window_activation || backend_ == nullptr) {
     return WindowActivationResult::Unsupported;
   }
+  for (const auto& binding : agents_) {
+    if (binding.request == request) {
+      const auto result = commandWindow(binding.window_id, static_cast<int>(WindowCommand::Activate));
+      return result == static_cast<int>(WindowCommandResult::Accepted) ? WindowActivationResult::Accepted
+                                                                       : WindowActivationResult::Failed;
+    }
+  }
   return backend_->requestWindowActivation(request);
 }
 int CompositorService::commandWindow(const QString& identifier, int command) {
@@ -98,9 +105,84 @@ void CompositorService::publishSnapshot(CompositorSnapshot snapshot) {
   QList<CompositorWorkspace> rows = snapshot.workspaces;
   workspace_model_.replaceTransactional(std::move(rows), [this, snapshot = std::move(snapshot)] mutable {
     snapshot_ = std::move(snapshot);
+    agents_.removeIf([this](QHash<QString, AgentBinding>::iterator entry) {
+      return std::ranges::none_of(snapshot_.windows, [&](const auto& window) {
+        return window.id == entry->window_id && entry->request.process_lineage.contains(window.pid);
+      });
+    });
     window_catalog_.replace(snapshot_.windows);
     toplevel_model_.replace(snapshot_.windows);
   });
   ++revision_;
   emit revisionChanged();
+}
+
+bool CompositorService::bindAgent(const QString& session_id, const QString& provider, const QString& icon,
+                                  const WindowActivationRequest& request) {
+  QList<WindowActivationCandidate> candidates;
+  for (const auto& window : snapshot_.windows) {
+    candidates.append({.pid = window.pid, .title = window.title});
+  }
+  const auto match = resolveWindowActivation(request, candidates);
+  if (!match.candidate_index || session_id.isEmpty() || icon.isEmpty()) {
+    return false;
+  }
+  const auto& window = snapshot_.windows.at(*match.candidate_index);
+  if (window.id.isEmpty()) {
+    return false;
+  }
+  agents_.insert(session_id, {.window_id = window.id, .provider = provider, .icon = icon, .request = request});
+  ++revision_;
+  emit revisionChanged();
+  return true;
+}
+
+void CompositorService::removeAgent(const QString& session_id) {
+  if (agents_.remove(session_id)) {
+    ++revision_;
+    emit revisionChanged();
+  }
+}
+
+void CompositorService::clearAgents() {
+  if (!agents_.isEmpty()) {
+    agents_.clear();
+    ++revision_;
+    emit revisionChanged();
+  }
+}
+
+QVariantMap CompositorService::activeAgent(const QString& output) const {
+  if (agents_.isEmpty() || !snapshot_.active_windows.contains(output)) {
+    return {};
+  }
+  const auto active = snapshot_.active_windows.value(output);
+  QString window_id;
+  int matches = 0;
+  for (const auto& window : snapshot_.windows) {
+    if (!window.outputs.contains(output) || window.app_id != active.app_id || window.title != active.title) {
+      continue;
+    }
+    if (window.activated) {
+      matches = 1;
+      window_id = window.id;
+      break;
+    }
+    ++matches;
+    window_id = window.id;
+  }
+  if (matches != 1) {
+    return {};
+  }
+  QVariantMap result;
+  for (const auto& binding : agents_) {
+    if (binding.window_id != window_id) {
+      continue;
+    }
+    if (!result.isEmpty()) {
+      return {};
+    }
+    result = {{QStringLiteral("provider"), binding.provider}, {QStringLiteral("icon"), binding.icon}};
+  }
+  return result;
 }

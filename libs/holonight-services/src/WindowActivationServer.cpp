@@ -4,7 +4,12 @@
 
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QLoggingCategory>
+#include <QTimer>
 
 namespace {
 
@@ -32,14 +37,59 @@ QStringView resultCategory(WindowActivationResult result) {
   return u"failed";
 }
 
+const QString kAgentService = QStringLiteral("org.holonight.AgentActivity1");
+
 class WindowActivationAdaptor final : public QDBusAbstractAdaptor {
   Q_OBJECT
   Q_CLASSINFO("D-Bus Interface", "org.holonight.Shell.WindowActivation1")
 
  public:
-  explicit WindowActivationAdaptor(WindowActivationServer* server) : QDBusAbstractAdaptor(server), server_(server) {}
+  explicit WindowActivationAdaptor(WindowActivationServer* server) : QDBusAbstractAdaptor(server), server_(server) {
+    auto bus = QDBusConnection::sessionBus();
+    if (server_->compositor() != nullptr && bus.isConnected()) {
+      watch(bus);
+      bus.connect(kAgentService, QStringLiteral("/org/holonight/AgentActivity1"), kAgentService,
+                  QStringLiteral("SessionRemoved"), this, SLOT(removed(QString, QString)));
+    }
+  }
 
  public Q_SLOTS:
+  // NOLINTNEXTLINE(readability-identifier-naming)
+  bool BindAgentSession(const QString& session_id, const QString& provider, const QString& icon,
+                        const QList<quint32>& lineage, const QString& title, const QDBusMessage& call) {
+    auto bus = QDBusConnection::sessionBus();
+    if ((server_->compositor() == nullptr) || bus.interface()->serviceOwner(kAgentService).value() != call.service()) {
+      return false;
+    }
+    const WindowActivationRequest request{.process_lineage = lineage, .title_hint = title};
+    pending_.remove(session_id);
+    if (server_->compositor()->bindAgent(session_id, provider, icon, request)) {
+      return true;
+    }
+    // Keep the Qt event loop free while the terminal title propagates.
+    call.setDelayedReply(true);
+    auto* timer = new QTimer(this);
+    pending_.insert(session_id, timer);
+    connect(timer, &QTimer::timeout, this,
+            [this, timer, session_id, provider, icon, request, call, bus, tries = 0] mutable {
+              const bool current = pending_.value(session_id) == timer;
+              const bool bound = current && server_->compositor()->bindAgent(session_id, provider, icon, request);
+              if (!bound && current && ++tries < 14) {
+                return;
+              }
+              if (current) {
+                pending_.remove(session_id);
+              }
+              timer->stop();
+              timer->deleteLater();
+              if (call.isReplyRequired()) {
+                bus.send(call.createReply(QVariant(bound)));
+              }
+            });
+    timer->start(25);
+    return false;
+  }
+
   // Protocol spelling is fixed by the public D-Bus contract.
   // NOLINTNEXTLINE(readability-identifier-naming)
   bool RequestWindowActivation(const QList<quint32>& processLineage, const QString& titleHint) {
@@ -47,7 +97,22 @@ class WindowActivationAdaptor final : public QDBusAbstractAdaptor {
   }
 
  private:
+  QHash<QString, QTimer*> pending_;
   WindowActivationServer* server_;
+
+ public:
+  void watch(const QDBusConnection& bus) {
+    auto* watcher = new QDBusServiceWatcher(kAgentService, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this] {
+      pending_.clear();
+      server_->compositor()->clearAgents();
+    });
+  }
+ private Q_SLOTS:
+  void removed(const QString& session_id, const QString& /*result*/) {
+    pending_.remove(session_id);
+    server_->compositor()->removeAgent(session_id);
+  }
 };
 
 }  // namespace

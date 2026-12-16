@@ -49,6 +49,12 @@ TestCase {
         LauncherService.setAppIcon("example", "")
         LauncherService.setAppIcon("other", "")
     }
+    function test_codex_spinner_only() {
+        compare(section.agentTitle("⠋ Investigate | holonight", "codex"), "Investigate | holonight")
+        compare(section.agentTitle("⠋ Investigate", "claude"), "⠋ Investigate")
+        compare(section.agentTitle("Waiting | holonight", "codex"), "Waiting | holonight")
+        compare(section.agentTitle("⠋Custom", "codex"), "⠋Custom")
+    }
     function test_title_and_app_fallback() {
         CompositorTestSeed.setWindow(true, "DP-1", "Title", "example")
         compare(section.displayTitle, "Title")

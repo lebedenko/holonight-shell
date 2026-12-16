@@ -67,6 +67,11 @@ class CompositorService final : public QObject {
   QAbstractItemModel* toplevels() { return &toplevel_model_; }
   [[nodiscard]] bool canListWindows() const { return snapshot_.capabilities.window_listing; }
   Q_INVOKABLE int commandWindow(const QString& identifier, int command);
+  bool bindAgent(const QString& session_id, const QString& provider, const QString& icon,
+                 const WindowActivationRequest& request);
+  void removeAgent(const QString& session_id);
+  void clearAgents();
+  Q_INVOKABLE [[nodiscard]] QVariantMap activeAgent(const QString& output) const;
   void start();
 #ifdef HOLONIGHT_TESTS
   void publishSnapshotForTest(CompositorSnapshot snapshot) { publishSnapshot(std::move(snapshot)); }
@@ -78,6 +83,13 @@ class CompositorService final : public QObject {
 
  private:
   void publishSnapshot(CompositorSnapshot snapshot);
+  struct AgentBinding {
+    QString window_id;
+    QString provider;
+    QString icon;
+    WindowActivationRequest request;
+  };
+  QHash<QString, AgentBinding> agents_;
   int revision_{0};
   CompositorSnapshot snapshot_;
   CompositorWorkspaceModel workspace_model_;

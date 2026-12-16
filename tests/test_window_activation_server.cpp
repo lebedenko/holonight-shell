@@ -6,7 +6,10 @@
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
 #include <QDBusReply>
+#include <QEventLoop>
+#include <QTimer>
 
 #include <gtest/gtest.h>
 #include <memory>
@@ -15,6 +18,12 @@ namespace {
 
 class FakeActivationBackend final : public CompositorBackend {
  public:
+  QString activated;
+  WindowCommandResult requestWindowCommand(const QString& identifier, WindowCommand command) override {
+    EXPECT_EQ(command, WindowCommand::Activate);
+    activated = identifier;
+    return WindowCommandResult::Accepted;
+  }
   void start() override {}
   void activateWorkspace(const QString& /*workspace_id*/) override {}
   WindowActivationResult requestWindowActivation(const WindowActivationRequest& request) override {
@@ -84,6 +93,7 @@ TEST(WindowActivationServerTest, DBusExportsExactContractAndPreservesPayload) {
   ASSERT_TRUE(xml.isValid()) << qPrintable(xml.error().message());
   EXPECT_TRUE(xml.value().contains(QStringLiteral("org.holonight.Shell.WindowActivation1")));
   EXPECT_TRUE(xml.value().contains(QStringLiteral("name=\"RequestWindowActivation\"")));
+  EXPECT_TRUE(xml.value().contains(QStringLiteral("name=\"BindAgentSession\"")));
   EXPECT_TRUE(xml.value().contains(QStringLiteral("type=\"au\" direction=\"in\"")));
   EXPECT_TRUE(xml.value().contains(QStringLiteral("type=\"s\" direction=\"in\"")));
   EXPECT_TRUE(xml.value().contains(QStringLiteral("type=\"b\" direction=\"out\"")));
@@ -134,4 +144,54 @@ TEST(WindowActivationServerTest, ObjectConflictRollsBackClaimedService) {
   bus.unregisterObject(QLatin1String(WindowActivationServer::kObjectPath));
   WindowActivationServer replacement(fixture.compositor.get());
   EXPECT_TRUE(replacement.start());
+}
+
+TEST(WindowActivationServerTest, WaitsForTitleAndFocusesBoundWindowUntilOwnerDisconnects) {
+  ServerFixture fixture;
+  WindowActivationServer server(fixture.compositor.get());
+  ASSERT_TRUE(server.start());
+  auto agent = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("test-agent"));
+  const auto name = QStringLiteral("org.holonight.AgentActivity1");
+  ASSERT_TRUE(agent.registerService(name));
+  CompositorSnapshot snapshot{
+      .connected = true,
+      .capabilities = {.window_listing = true, .window_activation = true, .active_window = true},
+  };
+  for (const auto& identifier : {QStringLiteral("one"), QStringLiteral("two")}) {
+    snapshot.windows.append(CompositorWindow{
+        .id = identifier,
+        .title = "initial",
+        .app_id = "ghostty",
+        .outputs = {"DP-1"},
+        .operations = {WindowCommand::Activate},
+        .pid = 42,
+    });
+  }
+  fixture.compositor->publishSnapshotForTest(snapshot);
+  auto call = QDBusMessage::createMethodCall(
+      QLatin1String(WindowActivationServer::kServiceName), QLatin1String(WindowActivationServer::kObjectPath),
+      QLatin1String(WindowActivationServer::kInterfaceName), QStringLiteral("BindAgentSession"));
+  call << QStringLiteral("session") << QStringLiteral("codex") << QStringLiteral("icon")
+       << QVariant::fromValue(QList<quint32>{42}) << QStringLiteral("hint");
+  QDBusPendingCallWatcher watcher(agent.asyncCall(call, 1500));
+  QEventLoop loop;
+  QObject::connect(&watcher, &QDBusPendingCallWatcher::finished, &loop, &QEventLoop::quit);
+  QTimer::singleShot(60, &loop, [&] {
+    snapshot.windows[1].title = "hint";
+    fixture.compositor->publishSnapshotForTest(snapshot);
+  });
+  loop.exec();
+  ASSERT_TRUE(watcher.isValid()) << qPrintable(watcher.error().message());
+  ASSERT_TRUE(watcher.reply().arguments().first().toBool());
+  snapshot.windows[1].title = "live";
+  snapshot.active_windows.insert("DP-1", {.app_id = "ghostty", .title = "live"});
+  fixture.compositor->publishSnapshotForTest(snapshot);
+  EXPECT_TRUE(server.requestWindowActivation({42}, "hint"));
+  EXPECT_EQ(fixture.fake->activated, "two");
+  EXPECT_FALSE(fixture.compositor->activeAgent("DP-1").isEmpty());
+  ASSERT_TRUE(agent.unregisterService(name));
+  QTimer::singleShot(100, &loop, &QEventLoop::quit);
+  loop.exec();
+  EXPECT_TRUE(fixture.compositor->activeAgent("DP-1").isEmpty());
+  QDBusConnection::disconnectFromBus(QStringLiteral("test-agent"));
 }

@@ -22,11 +22,15 @@ BarSection {
     readonly property string displayTitle: root.localTitle.length > 0 ? root.localTitle : (root.localAppClass.length > 0 ? root.localAppClass : "Desktop")
 
     property string localIcon: ""
+    function agentTitle(title, provider) {
+        return provider === "codex" ? title.replace(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] (?=\S)/, "") : title
+    }
     function refresh() {
-        root.localTitle = CompositorService.activeWindowTitle(root.barMonitorName)
+        const agent = CompositorService.activeAgent(root.barMonitorName)
+        root.localTitle = agentTitle(CompositorService.activeWindowTitle(root.barMonitorName), agent.provider)
         root.localCategory = CompositorService.activeWindowCategory(root.barMonitorName)
         root.localAppClass = CompositorService.activeWindowAppId(root.barMonitorName)
-        root.localIcon = LauncherService.iconForAppId(root.localAppClass)
+        root.localIcon = agent.icon || LauncherService.iconForAppId(root.localAppClass)
     }
     Connections {
         target: CompositorService
