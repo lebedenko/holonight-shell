@@ -649,6 +649,9 @@ class FakeStatusPopupSurface : public QObject {
  public:
   [[nodiscard]] bool popupVisible() const { return !active_popup_id_.isEmpty(); }
   [[nodiscard]] QString activePopupId() const { return active_popup_id_; }
+  Q_INVOKABLE void toggle(const QString& id, const QString&, int, int) {
+    setActivePopupId(id == active_popup_id_ ? QString{} : id);
+  }
   Q_INVOKABLE void setActivePopupId(const QString& popup_id) {
     active_popup_id_ = popup_id;
     Q_EMIT popupVisibleChanged();
@@ -1526,6 +1529,10 @@ class FakeTopbarTestSeed : public QObject {
 
   Q_INVOKABLE void setWeatherHasData(bool value) { weather_.setHasData(value); }
   Q_INVOKABLE void setWeatherTemperature(double value) { weather_.setCurrentTemperature(value); }
+  Q_INVOKABLE void setAudioState(int volume, bool muted) {
+    audio_.applyVolume(volume);
+    audio_.applyMuted(muted);
+  }
   Q_INVOKABLE void setAudioAvailable(bool value) { audio_.setAvailable(value); }
   Q_INVOKABLE void setBatteryPresent(bool value) {
     BatteryStateUpdate update;
@@ -1696,24 +1703,35 @@ class PopupTestSeed : public QObject {
  public:
   PopupTestSeed(NullStorageBackend& storage, AudioService& audio, BatteryService& battery)
       : storage_(storage), audio_(audio), battery_(battery) {}
-  Q_INVOKABLE void setStorageVolumeCount(int count) {
+  Q_INVOKABLE void disconnectStorage() { emit storage_.snapshotChanged({}, {}, false); }
+  Q_INVOKABLE void setStorageVolumeCount(int count, bool mounted = false, bool separate = false) {
     HoloNight::System::StorageDrive drive;
     drive.id = "popup-drive";
     drive.model = "USB SSD";
     drive.connectionBus = "usb";
     drive.removable = true;
     drive.mediaPresent = true;
+    QList<HoloNight::System::StorageDrive> drives;
     QList<HoloNight::System::StorageVolume> volumes;
     for (int i = 0; i < count; ++i) {
       HoloNight::System::StorageVolume volume;
       volume.id = QStringLiteral("popup-volume-%1").arg(i);
+      if (separate) {
+        drive.id = QStringLiteral("popup-drive-%1").arg(i);
+      }
+      if (separate || i == 0) {
+        drives.append(drive);
+      }
+      if (mounted) {
+        volume.mountPoints = {QStringLiteral("/run/media/volume")};
+      }
       volume.driveId = drive.id;
       volume.label = QStringLiteral("Volume %1").arg(i);
       volume.usage = "filesystem";
       volume.canMount = true;
       volumes.append(volume);
     }
-    emit storage_.snapshotChanged(count > 0 ? QList{drive} : QList<HoloNight::System::StorageDrive>{}, volumes, true);
+    emit storage_.snapshotChanged(drives, volumes, true);
   }
   Q_INVOKABLE void clearPlaybackStreams() { audio_.playbackStreams()->clear(); }
   Q_INVOKABLE void addPlaybackStream(int streamId, const QString& application, int volume = 50) {

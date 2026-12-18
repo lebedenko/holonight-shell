@@ -11,6 +11,7 @@ class PackageUpdatesService : public QObject {
   QML_ELEMENT
   QML_SINGLETON
   Q_PROPERTY(bool available READ available NOTIFY changed)
+  Q_PROPERTY(bool hasResults READ hasResults NOTIFY changed)
   Q_PROPERTY(bool loading READ loading NOTIFY changed)
   Q_PROPERTY(bool checking READ checking NOTIFY changed)
   Q_PROPERTY(quint32 count READ count NOTIFY changed)
@@ -31,6 +32,7 @@ class PackageUpdatesService : public QObject {
   void setApplicationLaunchService(ApplicationLaunchService* service) { launcher_ = service; }
   Q_INVOKABLE void openPackages();
   [[nodiscard]] bool available() const { return available_; }
+  [[nodiscard]] bool hasResults() const { return has_results_; }
   [[nodiscard]] bool loading() const { return loading_; }
   [[nodiscard]] bool checking() const { return checking_; }
   [[nodiscard]] quint32 count() const { return count_; }

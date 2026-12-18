@@ -2,29 +2,31 @@ import QtQuick
 import HolonightShell
 import Holonight.Core
 import Holonight.Controls
-import Holonight.Components
 
 // REQ-F-003/004/005: hidden (deviceCount == 0) / subdued (devices present, none mounted) /
 // active+badge (at least one mounted) states.
-BarSection {
+StatusSlot {
     id: root
-    required property string barMonitorName
 
     readonly property int deviceCount: StorageService.deviceCount
     readonly property bool active: root.deviceCount > 0 && StorageService.hasMounted
 
-    implicitWidth: root.deviceCount > 0 ? 44 : 0
     visible: root.deviceCount > 0
-    enabled: root.visible
+    popupId: "storage"
+    iconName: "drive-removable-media"
+    trackedCount: StorageService.available ? StorageService.deviceCount : -1
+    onCountTransition: pulseAttention()
+    tooltipTitle: qsTr("Storage")
+    tooltipDescription: qsTr("Manage removable storage")
 
-    ExternalIcon {
+    HnIcon {
         id: storageIcon
         anchors.centerIn: parent
-        iconSize: 22
-        iconName: "drive-removable-media-symbolic"
-        tintColor: root.active ? HoloniightPalette.primary : HoloniightPalette.textMuted
+        size: 24
+        name: root.iconName
+        normalColor: root.active ? HoloniightPalette.primary : HoloniightPalette.textMuted
 
-        Behavior on tintColor {
+        Behavior on normalColor {
             ColorAnimation { duration: 200; easing.type: Easing.OutCubic }
         }
     }
@@ -50,15 +52,5 @@ BarSection {
             role: HnTypographyRole.Caption
             color: HoloniightPalette.onPrimary
         }
-    }
-
-    BarTooltipArea {
-        barMonitorName: root.barMonitorName
-        title: qsTr("Storage")
-        description: qsTr("Manage removable storage")
-    }
-    StatusPopupTriggerArea {
-        popupId: "storage"
-        barMonitorName: root.barMonitorName
     }
 }

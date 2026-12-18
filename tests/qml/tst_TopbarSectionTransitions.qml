@@ -111,6 +111,7 @@ TestCase {
     function test_network_stays_present_when_unavailable() {
         const network = createTemporaryObject(networkWidgetComponent, null)
         verify(network)
+        compare(network.iconName, "network-wireless-excellent")
         const width = network.implicitWidth
 
         TopbarTestSeed.setNetworkAvailable(false)
@@ -118,7 +119,7 @@ TestCase {
         compare(network.visible, true)
         compare(network.enabled, true)
         compare(network.implicitWidth, width)
-        compare(network.primaryIconName, "wifi_offline")
+        compare(network.iconName, "network-wireless-disconnected")
     }
 
     function test_network_hover_outline_remains_subordinate_to_tooltip() {

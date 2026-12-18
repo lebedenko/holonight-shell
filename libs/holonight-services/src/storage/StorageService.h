@@ -15,6 +15,7 @@ class StorageService : public QAbstractListModel {
   QML_ELEMENT
   QML_SINGLETON
   Q_PROPERTY(int count READ count NOTIFY changed)
+  Q_PROPERTY(bool available READ available NOTIFY changed)
   Q_PROPERTY(int deviceCount READ deviceCount NOTIFY changed)
   Q_PROPERTY(bool hasMounted READ hasMounted NOTIFY changed)
   Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY changed)
@@ -44,6 +45,7 @@ class StorageService : public QAbstractListModel {
   [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
   [[nodiscard]] int count() const { return static_cast<int>(rows_.size()); }
+  [[nodiscard]] bool available() const { return controller_->available(); }
   [[nodiscard]] int deviceCount() const;
   [[nodiscard]] bool hasMounted() const;
   [[nodiscard]] QString errorMessage() const { return error_message_; }

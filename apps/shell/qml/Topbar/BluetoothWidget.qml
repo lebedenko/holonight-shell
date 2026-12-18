@@ -1,15 +1,27 @@
 import QtQuick
 import HolonightShell
 import Holonight.Core
-import Holonight.Controls
-import Holonight.Components
 
-BarSection {
+StatusSlot {
     id: root
-    required property string barMonitorName
+    popupId: "bluetooth"
     visible: BluetoothService.adapters.length > 0
-    implicitWidth: visible ? 44 : 0
-    enabled: visible
+    trackedCount: BluetoothService.available ? BluetoothService.connectedCount : -1
+    onCountTransition: pulseAttention()
+    iconName: BluetoothService.connectedCount > 0 ? "bluetooth-connected"
+        : BluetoothService.selectedAdapter.powered ? "bluetooth-enabled" : "bluetooth-disabled"
+    tooltipTitle: qsTr("Bluetooth")
+    tooltipDescription: BluetoothService.tooltip
+
+    HnIcon {
+        id: icon
+        anchors.centerIn: parent
+        name: root.iconName
+        size: 24
+        normalColor: BluetoothService.connectedCount > 0 ? HoloniightPalette.primary
+            : BluetoothService.selectedAdapter.powered ? HoloniightPalette.textPrimary : HoloniightPalette.textMuted
+    }
+
     function registerAnchor() {
         const position = root.mapToGlobal(0, 0);
         BluetoothService.registerAnchor(root.barMonitorName, Math.round(position.x), Math.round(root.width));
@@ -22,37 +34,5 @@ BarSection {
         repeat: true
         running: root.visible
         onTriggered: root.registerAnchor()
-    }
-    ExternalIcon {
-        id: icon
-        anchors.centerIn: parent
-        iconSize: 22
-        iconName: "bluetooth-symbolic"
-        tintColor: BluetoothService.connectedCount > 0 ? HoloniightPalette.primary : BluetoothService.selectedAdapter.powered ? HoloniightPalette.textPrimary : HoloniightPalette.textMuted
-    }
-    Rectangle {
-        visible: BluetoothService.connectedCount > 0
-        anchors.right: icon.right
-        anchors.top: icon.top
-        width: BluetoothService.connectedCount > 1 ? 16 : 7
-        height: width
-        radius: width / 2
-        color: HoloniightPalette.primary
-        HnLabel {
-            anchors.centerIn: parent
-            visible: BluetoothService.connectedCount > 1
-            rawText: BluetoothService.connectedCount.toString()
-            role: HnTypographyRole.Caption
-            color: HoloniightPalette.onPrimary
-        }
-    }
-    BarTooltipArea {
-        barMonitorName: root.barMonitorName
-        title: qsTr("Bluetooth")
-        description: BluetoothService.tooltip
-    }
-    StatusPopupTriggerArea {
-        popupId: "bluetooth"
-        barMonitorName: root.barMonitorName
     }
 }

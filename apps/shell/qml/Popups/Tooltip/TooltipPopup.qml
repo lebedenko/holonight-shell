@@ -15,6 +15,7 @@ Item {
 
     Utility.AppearanceReloadBridge {}
 
+    readonly property bool hasStatusIcon: TooltipSurface.iconName.startsWith("status:")
     readonly property bool hasNamedIcon: TooltipSurface.iconName.length > 0
     readonly property bool hasAudioIcon: TooltipSurface.iconName.startsWith("audio-volume-")
     readonly property bool hasBatteryIcon: TooltipSurface.iconName.startsWith("battery_")
@@ -109,6 +110,14 @@ Item {
             height: 28
             anchors.verticalCenter: parent.verticalCenter
 
+            HnIcon {
+                objectName: "tooltipStatusIcon"
+                anchors.centerIn: parent
+                visible: root.hasStatusIcon
+                name: root.hasStatusIcon ? TooltipSurface.iconName.slice(7) : ""
+                size: 24
+            }
+
             BarIcon {
                 objectName: "tooltipShellIcon"
                 anchors.centerIn: parent
@@ -130,7 +139,7 @@ Item {
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectFit
                 smooth: true
-                source: root.hasNamedIcon && !root.hasShellIcon ? "image://icon/" + TooltipSurface.iconName : ""
+                source: root.hasNamedIcon && !root.hasStatusIcon && !root.hasShellIcon ? "image://icon/" + TooltipSurface.iconName : ""
                 visible: status === Image.Ready
             }
 
@@ -138,7 +147,7 @@ Item {
                 width: 24
                 height: 24
                 anchors.centerIn: parent
-                visible: !root.hasNamedIcon || (root.hasNamedIcon && !root.hasShellIcon
+                visible: !root.hasNamedIcon || (root.hasNamedIcon && !root.hasStatusIcon && !root.hasShellIcon
                          && trayIconImage.status === Image.Error)
             }
         }

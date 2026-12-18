@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Holonight.Core
 import HolonightShell
 
 TestCase {
@@ -69,7 +70,7 @@ TestCase {
         tryCompare(icon, "glowOpacity", 0.28)
         indicator.percent = 18
         indicator.percent = 17
-        tryCompare(icon, "batteryPercent", 17)
+        compare(icon.name, "battery-20")
         ensureSteadyBattery(icon, 0.28)
 
         indicator.percent = 9
@@ -110,33 +111,25 @@ TestCase {
     function test_notification_cues() {
         NotificationService.setUnreadState(1, "Test")
         const widget = createTemporaryObject(notificationsComponent, testCase)
-        const glow = findChild(widget, "notificationBadgeGlow")
-        verify(glow.visible)
-        compare(glow.shadowOpacity, 0.25)
-        const glowChanges = createTemporaryObject(spyComponent, testCase, {
-            target: glow, signalName: "shadowOpacityChanged"
-        })
-        wait(100)
-        compare(glowChanges.count, 0)
-
-        NotificationService.setUnreadState(2, "Test")
-        tryVerify(() => glow.shadowOpacity > 0.40)
-        NotificationService.setUnreadState(3, "Test")
-        compare(glow.shadowOpacity, 0.25)
-        tryVerify(() => glow.shadowOpacity > 0.40)
+        const bell = findChild(widget, "statusContent").children[0]
+        compare(bell.normalColor, HoloniightPalette.textPrimary)
+        compare(widget.iconName, "notifications-unread")
+        compare(widget.tooltipTitle, "1 unread")
+        compare(widget.tooltipDescription, "Test")
+        compare(widget.attention, 0)
+        NotificationService.setUnreadState(2, "")
+        verify(widget.tooltipDescription.length > 0)
+        tryVerify(() => widget.attention > 0.4)
+        tryCompare(widget, "attention", 0)
+        compare(widget.iconName, "notifications-unread")
         NotificationService.setUnreadState(1, "Test")
-        verify(glow.shadowOpacity > 0.40)
-        tryCompare(glow, "shadowOpacity", 0.25)
-        glowChanges.clear()
-        wait(100)
-        compare(glowChanges.count, 0)
-        verify(glow.visible)
-
-        NotificationService.setUnreadState(2, "Test")
-        tryVerify(() => glow.shadowOpacity > 0.40)
         NotificationService.setUnreadState(0, "")
-        verify(!glow.visible)
-        compare(glow.shadowOpacity, 0.25)
+        wait(100)
+        compare(widget.attention, 0)
+        compare(widget.iconName, "notifications-normal")
+        compare(bell.normalColor, HoloniightPalette.textPrimary)
+        compare(widget.tooltipTitle, "Notifications")
+        compare(widget.tooltipDescription, "No unread notifications")
     }
 
     function cleanup() {

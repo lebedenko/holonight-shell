@@ -91,6 +91,20 @@ TestCase {
             compare(actual.pixel(actual.width - 2, y), expected.pixel(expected.width - 2, y))
     }
 
+    function test_status_geometry() {
+        const row = statuses.children[1].children[1]
+        compare(row.children.length, 9)
+        let left = 0
+        for (const widget of row.children) {
+            if (!widget.visible)
+                continue
+            compare(widget.x, left)
+            compare(widget.width, 44)
+            compare(widget.height, 44)
+            left += widget.width + 2
+        }
+    }
+
     function test_active_feedback_returns_to_transparent_resting_fill() {
         const row = statuses.children[1].children[1]
         function feedbackStrip() {
@@ -101,7 +115,7 @@ TestCase {
             // lands on one exact pixel at every fractional DPR.
             for (let offset = -1; offset <= 5; ++offset) {
                 for (let height = 24; height <= 40; ++height) {
-                    const point = row.children[0].mapToItem(statuses, offset, height)
+                    const point = row.children[1].mapToItem(statuses, offset, height)
                     pixels.push(String(image.pixel(Math.floor(point.x * ratio), Math.floor(point.y * ratio))))
                 }
             }

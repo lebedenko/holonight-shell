@@ -1,8 +1,6 @@
 import QtQuick
+import QtQuick.Effects
 import Holonight.Core
-import HolonightShell
-
-import "../Controls"
 
 Item {
     id: root
@@ -32,7 +30,8 @@ Item {
             : HoloniightPalette.accentCyan
 
     visible: present
-    width: 40
+    readonly property string iconName: charging ? "battery-charging" : "battery-" + 10 * Math.round(percent / 10)
+    width: 24
     height: 24
 
     Component.onCompleted: completed = true
@@ -61,21 +60,24 @@ Item {
             resetCue()
     }
 
-    BarIcon {
+    HnIcon {
         id: batteryIcon
         objectName: "batteryIcon"
-        anchors.fill: parent
-        name: root.low ? "battery_low" : "battery"
-        batteryPercent: root.percent
-        charging: root.charging
-        glowEnabled: root.cueState !== "idle"
-        glowOpacity: root.restingGlow + glowPulse.intensity
-        glowColor: root.statusGlowColor
-        glowBlur: root.charging ? 0.92 : (root.critical ? 0.86 : 0.78)
-        glowScale: root.charging ? 1.32 : (root.critical ? 1.28 : 1.22)
-
-        Behavior on batteryPercent {
-            NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
+        anchors.centerIn: parent
+        name: root.iconName
+        size: 24
+        normalColor: root.low ? HoloniightPalette.error : HoloniightPalette.textPrimary
+        property real glyphScale: 1
+        readonly property bool glowEnabled: root.cueState !== "idle"
+        readonly property real glowOpacity: root.restingGlow + glowPulse.intensity
+        scale: glyphScale
+        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software && glowEnabled
+        layer.effect: MultiEffect {
+            shadowEnabled: true
+            shadowOpacity: batteryIcon.glowOpacity
+            shadowColor: root.statusGlowColor
+            shadowBlur: root.charging ? 0.92 : (root.critical ? 0.86 : 0.78)
+            shadowScale: root.charging ? 1.32 : (root.critical ? 1.28 : 1.22)
         }
     }
 

@@ -3,11 +3,9 @@ import QtQuick
 import HolonightShell
 import Holonight.Core
 import Holonight.Controls
-import Holonight.Components
 
-BarSection {
+StatusSlot {
     id: root
-    required property string barMonitorName
     property var service: PackageUpdatesService
     readonly property bool busy: root.service.loading || root.service.checking
     readonly property bool problem: root.service.errorMessage.length > 0
@@ -38,15 +36,19 @@ BarSection {
     }
     visible: root.service.launchError.length > 0
         || (root.service.available && (root.busy || root.problem || root.service.count > 0))
-    enabled: visible
-    implicitWidth: visible ? 44 : 0
+    iconName: "holonight-pkg-manager"
+    onActivated: root.service.openPackages()
+    trackedCount: root.service.available && root.service.hasResults ? root.service.count : -1
+    onCountTransition: pulseAttention()
+    tooltipTitle: qsTr("Packages")
+    tooltipDescription: root.tooltipText
 
-    ExternalIcon {
+    HnIcon {
         id: packageIcon
         anchors.centerIn: parent
-        iconSize: 22
-        iconName: "holonight-pkg-manager"
-        tintColor: root.busy ? HoloniightPalette.primary
+        size: 24
+        name: root.iconName
+        normalColor: root.busy ? HoloniightPalette.primary
             : root.problem ? HoloniightPalette.warning : HoloniightPalette.primary
         SequentialAnimation on opacity {
             running: root.busy && root.visible
@@ -73,19 +75,6 @@ BarSection {
             rawText: root.badgeText
             role: HnTypographyRole.Caption
             color: HoloniightPalette.onPrimary
-        }
-    }
-    BarTooltipArea {
-        id: tooltip
-        barMonitorName: root.barMonitorName
-        title: qsTr("Packages")
-        description: root.tooltipText
-    }
-    TapHandler {
-        acceptedButtons: Qt.LeftButton
-        onTapped: {
-            tooltip.dismissForClick()
-            root.service.openPackages()
         }
     }
 }

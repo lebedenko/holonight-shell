@@ -37,7 +37,7 @@ BarSection {
             rightMargin: root.contentRightMargin - root.inheritedSectionPadding
             verticalCenter: parent.verticalCenter
         }
-        spacing: 0
+        spacing: 2
 
         PackageUpdatesWidget {
             barMonitorName: root.barMonitorName

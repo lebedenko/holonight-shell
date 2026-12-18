@@ -59,6 +59,19 @@ TestCase {
         compare(frame.borderColor, tooltip.tooltipBorderColor, "Border color must use the subtle tooltip edge")
     }
 
+    function test_status_icon_uses_theme() {
+        const tooltip = createTemporaryObject(tooltipComponent, null)
+        for (const name of ["holonight-pkg-manager", "bluetooth-enabled", "drive-removable-media", "audio-headset"]) {
+            TooltipSurface.showFor(root, "", 0, 44, "Status", "", "status:" + name, 100, false, 100)
+            const icon = findChild(tooltip, "tooltipStatusIcon")
+            compare(icon.name, name)
+            compare(icon.rendering, HnIcon.Semantic)
+            verify(icon.visible)
+            verify(!findChild(tooltip, "tooltipShellIcon").visible)
+            TooltipSurface.hideFor(root)
+        }
+    }
+
     function test_battery_tooltip_preserves_state_and_aspect_ratio() {
         TooltipSurface.showFor(root, "", 0, 0, "Battery", "37% charged", "battery", 37, true, 100)
         const tooltip = createTemporaryObject(tooltipComponent, null)

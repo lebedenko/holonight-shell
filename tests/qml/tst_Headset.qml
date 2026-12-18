@@ -87,9 +87,11 @@ TestCase {
         HeadsetService.devices = [{id: "test", name: "Headset", level: 94}];
         const bar = createTemporaryObject(widget, root);
         mouseMove(bar, bar.width / 2, bar.height / 2);
-        tryCompare(bar, "scale", 1.04);
+        const visual = findChild(bar, "statusContent");
+        tryCompare(visual, "scale", 1.04);
+        compare(bar.scale, 1);
         mouseMove(root, 200, 200);
-        tryCompare(bar, "scale", 1);
+        tryCompare(visual, "scale", 1);
     }
 
     function cleanup() {

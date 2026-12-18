@@ -113,9 +113,8 @@ void expectBatteryIndicatorState(QQmlEngine* engine, const QString& source_root,
 
   auto* icon = object->findChild<QObject*>(QStringLiteral("batteryIcon"));
   ASSERT_NE(icon, nullptr);
-  EXPECT_EQ(icon->property("charging").toBool(), charging);
+  EXPECT_EQ(icon->property("name").toString() == QStringLiteral("battery-charging"), charging);
   EXPECT_EQ(icon->property("glowEnabled").toBool(), glow_enabled);
-  EXPECT_EQ(icon->property("glowColor").value<QColor>(), glow_color);
 }
 
 }  // namespace
@@ -496,11 +495,11 @@ TEST(QmlSmoke, LoadsTopbarTrayAndStatusComponentsWithFakeServices) {
           {QStringLiteral("height"), 30},
       });
   ASSERT_NE(notifications_widget, nullptr);
-  EXPECT_DOUBLE_EQ(notifications_widget->property("opacity").toDouble(), 0.55);
+  EXPECT_EQ(notifications_widget->property("iconName").toString(), QStringLiteral("notifications-normal"));
   services.notifications().setUnreadState(3, QStringLiteral("Mail, Chat"));
   QTest::qWait(250);
   QCoreApplication::processEvents();
-  EXPECT_NEAR(notifications_widget->property("opacity").toDouble(), 1.0, 0.001);
+  EXPECT_EQ(notifications_widget->property("iconName").toString(), QStringLiteral("notifications-unread"));
 
   const QVariantMap action_toast_model = {
       {QStringLiteral("notifId"), 42},

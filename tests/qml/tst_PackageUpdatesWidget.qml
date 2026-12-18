@@ -11,6 +11,7 @@ TestCase {
     QtObject {
         id: fakeProvider
         property bool available: false
+        property bool hasResults: false
         property bool loading: false
         property bool checking: false
         property int count: 0
@@ -52,6 +53,24 @@ TestCase {
         compare(widget.visible, true)
         fakeProvider.loading = false
         fakeProvider.count = 123
+        fakeProvider.hasResults = true
+        fakeProvider.snapshotFetchedAt = 123
+        wait(100)
+        compare(widget.attention, 0)
+        compare(widget.iconName, "holonight-pkg-manager")
+        fakeProvider.count++
+        tryVerify(() => widget.attention > 0)
+        tryCompare(widget, "attention", 0)
+        fakeProvider.count--
+        tryVerify(() => widget.attention > 0)
+        fakeProvider.available = false
+        fakeProvider.hasResults = false
+        fakeProvider.count = 0
+        fakeProvider.available = true
+        fakeProvider.count = 123
+        fakeProvider.hasResults = true
+        wait(100)
+        compare(widget.attention, 0)
         compare(widget.badgeText, "99+")
         verify(widget.tooltipText.includes("123 pending updates"))
         verify(widget.tooltipText.includes("2 ignored"))
