@@ -54,6 +54,27 @@ At startup, errors use defaults. Removing an assignment resets its override. Unk
 Changes are watched and reloaded after a 200 ms debounce. If the file contains invalid TOML or known invalid values, the previous valid
 configuration remains active.
 
+Use **Settings → Bar → Sections** to arrange the same bar on every output.
+Each section defaults to enabled. Use `[bar.<id>]` with `enabled = false` to hide
+one, except for Weather, which uses `weather.show_in_bar`, and Spacer, which
+cannot be disabled. The example shows the default order. Unknown and duplicate
+IDs are logged and skipped. Missing IDs follow in default order.
+
+Set `fill_width` to `active_window`, `taskbar` (labwc), or `spacer`. If the chosen
+section is hidden or unavailable, Spacer expands in its saved position. A
+non-filling window section uses up to 320 logical units. Disabling all sections
+keeps the bar's screen reservation.
+
+```toml
+[bar]
+order = ["logo", "workspaces", "taskbar", "active_window", "spacer",
+         "player", "weather", "statuses", "systemtray", "clock"]
+fill_width = "active_window"
+
+[bar.logo]
+enabled = true
+```
+
 ```toml
 [bar.workspaces]
 count = 5 # accepted: 3-10

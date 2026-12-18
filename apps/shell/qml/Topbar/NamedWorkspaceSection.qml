@@ -6,6 +6,7 @@ import "../Controls"
 
 BarSection {
     id: root
+    sectionGeometry: ({ left: 12, right: 12 })
 
     required property string barMonitorName
     readonly property int slantCut: 12
@@ -18,9 +19,8 @@ BarSection {
     implicitWidth: visible ? root.contentLeftMargin + pills.implicitWidth + root.contentRightMargin : 0
 
     BarFrame {
+        geometry: root.sectionGeometry
         anchors { fill: parent; leftMargin: -root.inheritedSectionPadding; rightMargin: -root.inheritedSectionPadding }
-        leftTopOffset: root.slantCut
-        rightBottomOffset: root.slantCut
     }
 
     Row {

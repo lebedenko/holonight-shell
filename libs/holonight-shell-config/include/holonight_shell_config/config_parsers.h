@@ -33,6 +33,7 @@ struct MissingDefaults {
 };
 
 struct ProductConfig {
+  BarLayoutConfig bar;
   TaskbarConfig taskbar;
   BarWorkspacesConfig bar_workspaces;
   BarSystemTrayConfig bar_system_tray;

@@ -196,20 +196,28 @@ TestCase {
     }
     Component { id: barComponent; TopBar { width: 1920; height: 64; barMonitorName: "TEST-1" } }
     function test_sectionOrderAndWidthOwnership() {
+        CompositorTestSeed.setToplevels(true, true, true, true)
         const bar = createTemporaryObject(barComponent, this)
         const taskbar = findChild(bar, "taskbarSection")
         const active = findChild(bar, "activeWindowSection")
         const spacer = findChild(bar, "activeWindowSpacer")
         verify(taskbar.visible)
-        verify(taskbar.Layout.fillWidth)
-        verify(!active.Layout.fillWidth)
-        compare(active.Layout.maximumWidth, 320)
+        compare(bar.fillWidth, "active_window")
+        verify(taskbar.width <= 320)
+        bar.fillWidth = "taskbar"
+        compare(bar.expanding, "taskbar")
+        verify(taskbar.width > 320)
         active.localTitle = "A very long window title ".repeat(30)
         compare(active.implicitWidth, 320)
         verify(!spacer.visible)
-        verify(taskbar.parent.children.indexOf(taskbar) < taskbar.parent.children.indexOf(active))
+        verify(taskbar.x < active.x)
+        bar.fillWidth = "spacer"
+        verify(spacer.visible && spacer.width > 0)
+        verify(taskbar.width <= 320 && active.width <= 320)
+        bar.fillWidth = "taskbar"
         CompositorTestSeed.reset()
-        tryVerify(function() { return !taskbar.visible && active.Layout.fillWidth })
+        tryVerify(function() { return !taskbar.visible && spacer.visible })
+        bar.fillWidth = "active_window"
         CompositorTestSeed.setWindow(false, "", "", "")
         tryVerify(function() { return spacer.visible })
     }

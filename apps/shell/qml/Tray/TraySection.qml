@@ -99,6 +99,7 @@ BarSection {
         ? root.contentLeftMargin + trayRow.implicitWidth + root.contentRightMargin
         : 0
 
+    visible: shown && hasItems
     opacity: root.hasItems ? 1.0 : 0.0
     Behavior on opacity {
         NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
@@ -111,6 +112,7 @@ BarSection {
     }
 
     BarFrame {
+        geometry: root.sectionGeometry
         anchors {
             fill: parent
             leftMargin: -root.inheritedSectionPadding

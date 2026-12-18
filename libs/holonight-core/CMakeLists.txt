@@ -1,4 +1,5 @@
 add_library(holonight_core STATIC
+    src/BarLayoutPresentation.h
     src/ConfigService.h
     src/ConfigService.cpp
     src/KeyboardLayoutService.h

@@ -4,5 +4,5 @@ import HolonightShell
 MprisWidget {
     id: root
 
-    visible: implicitWidth > 0
+    visible: shown && implicitWidth > 0
 }

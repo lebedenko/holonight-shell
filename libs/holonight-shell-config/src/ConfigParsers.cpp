@@ -839,6 +839,26 @@ ProductConfig parseConfigTable(const toml::table& table, MissingDefaults& missin
     throw std::invalid_argument(diagnostics.front().message);
   }
   ProductConfig parsed;
+  const auto bar = table["bar"];
+  if (const auto* items = bar["order"].as_array()) {
+    auto remaining = parsed.bar.order;
+    parsed.bar.order.clear();
+    for (const auto& item : *items) {
+      const auto id = QString::fromStdString(item.value_or(std::string{}));
+      if (remaining.removeOne(id))
+        parsed.bar.order.append(id);
+      else
+        qCWarning(lcConfigParsers) << "Ignoring unknown or duplicate bar.order entry" << id;
+    }
+    parsed.bar.order.append(remaining);
+  }
+  bool unused = false;
+  const auto target = readStr(bar["fill_width"], parsed.bar.fill_width, "bar.fill_width", unused);
+  if (BarLayoutConfig::fillTargets().contains(target)) parsed.bar.fill_width = target;
+  for (const auto& id : BarLayoutConfig::switches()) {
+    if (!readBool(bar[id.toStdString()]["enabled"], true, qPrintable("bar." + id + ".enabled"), unused))
+      parsed.bar.disabled.append(id);
+  }
   bool unused_taskbar_missing = false;
   parsed.taskbar.enabled = readBool(table["bar"]["taskbar"]["enabled"], parsed.taskbar.enabled, "bar.taskbar.enabled",
                                     unused_taskbar_missing);

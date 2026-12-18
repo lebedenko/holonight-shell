@@ -52,6 +52,10 @@ void ConfigService::parseFile() {
 }
 
 void ConfigService::applyParsedConfig(const HoloNight::ShellConfig::ProductConfig& parsed) {
+  if (parsed.bar != bar_) {
+    bar_ = parsed.bar;
+    emit barChanged();
+  }
   if (parsed.taskbar != taskbar_) {
     taskbar_ = parsed.taskbar;
     emit taskbarChanged();

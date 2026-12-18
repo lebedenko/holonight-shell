@@ -7,6 +7,7 @@ import "../Controls"
 
 BarSection {
     id: root
+    sectionGeometry: ({ left: -12, right: -12 })
 
     required property string barMonitorName
     readonly property int iconSize: iconRoles.topbar
@@ -38,14 +39,13 @@ BarSection {
     }
 
     BarFrame {
+        geometry: root.sectionGeometry
 
         anchors {
             fill: parent
             leftMargin: -root.inheritedSectionPadding
             rightMargin: -root.inheritedSectionPadding
         }
-        leftBottomOffset: root.slantCut
-        rightTopOffset: root.slantCut
         visible: root.ready
     }
 

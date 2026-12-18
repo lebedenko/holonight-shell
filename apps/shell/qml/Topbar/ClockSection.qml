@@ -8,6 +8,7 @@ import "../Controls"
 
 BarSection {
     id: root
+    sectionGeometry: ({ left: 0, right: null })
 
     required property string barMonitorName
     readonly property int cornerCut: 12
@@ -19,13 +20,13 @@ BarSection {
     implicitWidth: Math.max(timeLabel.implicitWidth, dateLabel.implicitWidth) + root.contentLeftMargin + root.contentRightMargin
 
     BarFrame {
+        geometry: root.sectionGeometry
 
         anchors {
             fill: parent
             leftMargin: -root.inheritedSectionPadding
             rightMargin: -root.inheritedSectionPadding
         }
-        rightCornerCut: root.cornerCut
         innerGlowColor: HoloniightPalette.accentCyan
         innerGlowOpacity: hoverHandler.hovered ? 0.22 : 0.0
 

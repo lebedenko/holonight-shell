@@ -1,3 +1,4 @@
+#include "BarLayoutPresentation.h"
 #include "ConfigService.h"
 
 #include <QDir>
@@ -50,6 +51,23 @@ TEST_F(ConfigServiceTest, DefaultValuesMatchStructDefaults) {
   EXPECT_EQ(svc.barSystemTray().max_items, 3);
   EXPECT_EQ(svc.widgets().margin, 32);
   EXPECT_TRUE(svc.widgets().definitions.isEmpty());
+}
+
+TEST_F(ConfigServiceTest, BarLayoutPublishesOnlyValidChanges) {
+  ConfigService svc;
+  BarLayoutPresentation presentation(&svc);
+  QSignalSpy changes(&presentation, &BarLayoutPresentation::changed);
+  writeTempConfig(config_path, "[bar]\norder=['clock']\nfill_width='taskbar'\n[bar.logo]\nenabled=false\n");
+  ASSERT_TRUE(QMetaObject::invokeMethod(&svc, "parseFile", Qt::DirectConnection));
+  EXPECT_EQ(changes.count(), 1);
+  EXPECT_EQ(presentation.order().first(), "clock");
+  EXPECT_EQ(presentation.fillWidth(), "taskbar");
+  EXPECT_TRUE(presentation.disabled().contains("logo"));
+  writeTempConfig(config_path, "[bar]\nfill_width='clock'\n");
+  ASSERT_TRUE(QMetaObject::invokeMethod(&svc, "parseFile", Qt::DirectConnection));
+  EXPECT_EQ(changes.count(), 1);
+  EXPECT_EQ(presentation.fillWidth(), "taskbar");
+  EXPECT_FALSE(svc.diagnostics().empty());
 }
 
 TEST_F(ConfigServiceTest, DefaultTrayIconOverridesAreEmpty) {

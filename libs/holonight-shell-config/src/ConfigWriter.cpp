@@ -165,16 +165,25 @@ bool ProductConfigWriter::write(const ProductConfig& config, const QString& path
   out.setRealNumberPrecision(
       17);  // round-trip-safe for double (weather lat/lon); wide enough no int/string field cares
 
+  out << "[bar]\norder = ";
+  writeStringArray(out, config.bar.order);
+  out << "\nfill_width = " << tomlQuote(config.bar.fill_width) << "\n\n";
+  for (const auto& id : BarLayoutConfig::switches()) {
+    if (id == "workspaces" || id == "systemtray") continue;
+    out << "[bar." << id << "]\nenabled = " << (config.bar.disabled.contains(id) ? "false" : "true") << "\n\n";
+  }
   out << "[bar.taskbar]\n";
   out << "enabled = " << (config.taskbar.enabled ? "true" : "false") << "\n";
   out << "grouped = " << (config.taskbar.grouped ? "true" : "false") << "\n";
   out << "overview_access = " << (config.taskbar.overview_access ? "true" : "false") << "\n";
   out << "desktop_menu = " << (config.taskbar.desktop_menu ? "true" : "false") << "\n\n";
   out << "[bar.workspaces]\n";
+  out << "enabled = " << (config.bar.disabled.contains("workspaces") ? "false" : "true") << "\n";
   out << "count = " << config.bar_workspaces.count << " # accepted: " << BarWorkspacesConfig::kMinCount << "-"
       << BarWorkspacesConfig::kMaxCount << "\n\n";
 
   out << "[bar.systemtray]\n";
+  out << "enabled = " << (config.bar.disabled.contains("systemtray") ? "false" : "true") << "\n";
   out << "max_items = " << config.bar_system_tray.max_items << " # accepted: " << BarSystemTrayConfig::kMinMaxItems
       << "-" << BarSystemTrayConfig::kMaxMaxItems << "\n\n";
 

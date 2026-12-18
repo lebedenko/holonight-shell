@@ -7,7 +7,9 @@ import "../Controls"
 
 BarSection {
     id: root
-    visible: CompositorService.connected && CompositorService.hasActiveWindowData
+    sectionGeometry: ({ left: 12, right: -12 })
+    visible: shown && CompositorService.connected && CompositorService.hasActiveWindowData
+    readonly property real minimumContentWidth: sectionHeading.implicitWidth + contentLeftMargin + contentRightMargin
     implicitWidth: Math.min(320, Math.max(sectionHeading.implicitWidth, activeTitleLabel.implicitWidth + appIcon.width + 10)
         + contentLeftMargin + contentRightMargin)
 
@@ -44,14 +46,13 @@ BarSection {
     Component.onCompleted: refresh()
 
     BarFrame {
+        geometry: root.sectionGeometry
 
         anchors {
             fill: parent
             leftMargin: -root.inheritedSectionPadding
             rightMargin: -root.inheritedSectionPadding
         }
-        leftTopOffset: root.slantCut
-        rightTopOffset: root.slantCut
     }
 
     Column {

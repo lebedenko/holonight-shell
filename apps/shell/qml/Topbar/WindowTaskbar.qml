@@ -6,12 +6,13 @@ import "../Controls"
 
 BarSection {
     id: root
+    sectionGeometry: ({ left: 12, right: 12 })
     required property string barMonitorName
-    visible: WindowPresentation.taskbarEnabled
+    visible: shown && WindowPresentation.taskbarEnabled
     readonly property int iconSize: height - 16 >= 48 ? 48 : height - 16 >= 32 ? 32 : 24
     readonly property int slotSize: iconSize + 8
     readonly property int minimumContentWidth: 48 + slotSize + 4 + 40
-    implicitWidth: minimumContentWidth
+    implicitWidth: Math.min(320, minimumContentWidth + Math.max(0, list.count - 1) * (slotSize + list.spacing))
 
     function globalAnchor(item) {
         const point = item.mapToGlobal(0, 0)
@@ -19,11 +20,10 @@ BarSection {
     }
 
     BarFrame {
+        geometry: root.sectionGeometry
         anchors.fill: parent
         anchors.leftMargin: -8
         anchors.rightMargin: -8
-        leftTopOffset: 12
-        rightBottomOffset: 12
     }
 
     Controls.Button {

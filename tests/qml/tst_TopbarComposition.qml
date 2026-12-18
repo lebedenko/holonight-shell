@@ -49,12 +49,69 @@ TestCase {
                 continue
             const point = section.mapToItem(bar, 0, 0)
             verify(point.x >= 0, "section starts outside bar: " + section)
-            verify(point.x + section.width <= bar.width + 0.01, "section ends outside bar: " + section)
-            verify(point.y >= 0 && point.y + section.height <= bar.height)
+            verify(section.mapToItem(bar, section.width, 0).x <= bar.width + 0.01, "section ends outside bar: " + section)
+            verify(point.y >= 0 && section.mapToItem(bar, 0, section.height).y <= bar.height + 0.01)
             bounds.push([point.x, point.y, section.width, section.height])
         }
         verify(bounds.length >= 4)
         return JSON.stringify(bounds)
+    }
+
+    function test_conditional_neighbors() {
+        const service = "org.mpris.MediaPlayer2.bar"
+        const tray = bar.sections.systemtray
+        const player = bar.sections.player
+        try {
+            TopbarTestSeed.setTrayItem("bar", "Active")
+            tryVerify(() => tray.visible && tray.width > 0)
+            TopbarTestSeed.setTrayItem("bar", "Passive")
+            tryVerify(() => !tray.visible)
+            MprisTestSeed.seedPlayer(service, { PlaybackStatus: "Paused", Identity: "Bar test" })
+            tryVerify(() => player.visible && player.width > 24)
+            compare(player.sectionGeometry.right, bar.sections.weather.sectionGeometry.left)
+            bar.disabled = ["player"]
+            verify(!player.visible && MprisService.hasActivePlayer)
+            bar.disabled = []
+            verify(player.visible)
+            MprisTestSeed.removePlayer(service)
+            tryVerify(() => !player.visible)
+        } finally {
+            MprisTestSeed.removePlayer(service)
+            TopbarTestSeed.clearTray()
+            bar.disabled = []
+        }
+    }
+
+    function test_layout_changes() {
+        const original = bar.order.slice()
+        try {
+            bar.order = original.slice().reverse()
+            const clock = bar.sections.clock
+            const logo = bar.sections.logo
+            compare(clock.x, 0)
+            compare(clock.sectionGeometry.left, null)
+            compare(logo.sectionGeometry.right, null)
+            bar.disabled = ["clock", "active_window", "workspaces", "statuses", "player", "systemtray"]
+            TopbarTestSeed.setWeatherHasData(false)
+            tryVerify(() => !bar.sections.weather.visible)
+            compare(bar.expanding, "spacer")
+            compare(logo.sectionGeometry.left, null)
+            compare(logo.sectionGeometry.right, null)
+            bar.disabled = bar.disabled.concat(["logo"])
+            compare(bar.sections.spacer.width, bar.width)
+            bar.disabled = []
+            compare(bar.expanding, "active_window")
+            bar.order = original
+            testCase.width = 600
+            sectionBounds()
+        } finally {
+            testCase.width = 1920
+            bar.order = original
+            bar.disabled = []
+            TopbarTestSeed.setWeatherHasData(true)
+            tryVerify(() => bar.sections.weather.implicitWidth > 0)
+            wait(220)
+        }
     }
 
     function test_settled_sections_remain_inside_bar() {

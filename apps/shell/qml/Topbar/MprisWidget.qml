@@ -9,6 +9,7 @@ import "../Controls"
 // active player exists (REQ-F-016).
 BarSection {
     id: root
+    sectionGeometry: ({ left: -12, right: -12 })
 
     required property string barMonitorName
     readonly property bool ready: MprisService.hasActivePlayer
@@ -33,13 +34,12 @@ BarSection {
     }
 
     BarFrame {
+        geometry: root.sectionGeometry
         anchors {
             fill: parent
             leftMargin: -root.inheritedSectionPadding
             rightMargin: -root.inheritedSectionPadding
         }
-        leftBottomOffset: root.slantCut
-        rightTopOffset: root.slantCut
         visible: root.ready
     }
 

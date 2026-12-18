@@ -2,6 +2,9 @@ import QtQuick
 
 Rectangle {
     id: root
+    property var sectionGeometry: ({ left: 0, right: 0 })
+    property bool shown: true
+    visible: shown
 
     color: "transparent"
     implicitHeight: 64

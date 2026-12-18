@@ -23,6 +23,7 @@ class ConfigService : public QObject {
   // Returns nullptr if ConfigService was never constructed (e.g. in unit tests).
   static ConfigService* instance();
 
+  [[nodiscard]] const HoloNight::ShellConfig::BarLayoutConfig& bar() const { return bar_; }
   [[nodiscard]] const HoloNight::ShellConfig::TaskbarConfig& taskbar() const { return taskbar_; }
   [[nodiscard]] const HoloNight::ShellConfig::BarWorkspacesConfig& barWorkspaces() const { return bar_workspaces_; }
   [[nodiscard]] const HoloNight::ShellConfig::BarSystemTrayConfig& barSystemTray() const { return bar_system_tray_; }
@@ -46,6 +47,7 @@ class ConfigService : public QObject {
 
  Q_SIGNALS:
   void diagnosticsChanged();
+  void barChanged();
   void taskbarChanged();
   void barWorkspacesChanged();
   void barSystemTrayChanged();
@@ -72,6 +74,7 @@ class ConfigService : public QObject {
   static ConfigService* s_instance_;
 
   QString config_path_;
+  HoloNight::ShellConfig::BarLayoutConfig bar_;
   HoloNight::ShellConfig::TaskbarConfig taskbar_;
   HoloNight::ShellConfig::BarWorkspacesConfig bar_workspaces_;
   HoloNight::ShellConfig::BarSystemTrayConfig bar_system_tray_;

@@ -10,6 +10,20 @@
 
 namespace HoloNight::ShellConfig {
 
+struct BarLayoutConfig {
+  QStringList order{"logo",   "workspaces", "taskbar",  "active_window", "spacer",
+                    "player", "weather",    "statuses", "systemtray",    "clock"};
+  QString fill_width{"active_window"};
+  QStringList disabled;
+  static QStringList fillTargets() { return {"active_window", "taskbar", "spacer"}; }
+  static QStringList switches() {
+    auto ids = BarLayoutConfig{}.order;
+    for (const auto& id : {"spacer", "weather", "taskbar"}) ids.removeAll(id);
+    return ids;
+  }
+  bool operator==(const BarLayoutConfig&) const = default;
+};
+
 struct TaskbarConfig {
   bool enabled{true};
   bool grouped{true};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioService.h"
+#include "BarLayoutPresentation.h"
 #include "BatteryService.h"
 #include "BatteryState.h"
 #include "BluetoothService.h"
@@ -1923,8 +1924,9 @@ class CompositorTestSeed : public QObject {
     }
     service_.publishSnapshotForTest(snapshot);
   }
-  Q_INVOKABLE void setToplevels(bool first, bool second, bool second_active = true) {
+  Q_INVOKABLE void setToplevels(bool first, bool second, bool second_active = true, bool active_window = false) {
     CompositorSnapshot snapshot{.connected = true, .capabilities = {.window_listing = true}};
+    snapshot.capabilities.active_window = active_window;
     if (first) {
       snapshot.windows.append({
           .id = "first",
@@ -2126,6 +2128,7 @@ class FakeQmlServices {
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "IdleService", &idle_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "CompositorService", &compositor_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "CompositorTestSeed", &compositor_test_seed_) >= 0 &&
+           qmlRegisterSingletonInstance("HolonightShell", 1, 0, "BarLayoutPresentation", &bar_layout_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "WindowPresentation", &windows_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "WindowSurface", &window_surface_) >= 0 &&
            qmlRegisterSingletonInstance("HolonightShell", 1, 0, "OverviewThumbnails", &thumbnails_) >= 0 &&
@@ -2208,6 +2211,7 @@ class FakeQmlServices {
   ConfigService config_service_;
   // Record activation requests without sending commands to a real compositor.
   CompositorService compositor_{std::make_unique<TestWindowCommandBackend>()};
+  BarLayoutPresentation bar_layout_;
   WindowPresentation windows_{&compositor_, true};
   FakeWindowSurface window_surface_;
   CompositorTestSeed compositor_test_seed_{compositor_};

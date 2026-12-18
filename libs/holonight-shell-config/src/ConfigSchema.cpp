@@ -52,6 +52,15 @@ std::vector<SettingMetadata> makeMetadata() {
                      std::vector<std::string> choices = {}) {
     add(std::move(key), value.toStdString(), std::move(description), {}, {}, std::move(choices));
   };
+  add({"bar", "order"}, Config::AggregateValue{("[\"" + defaults.bar.order.join("\",\"") + "\"]").toStdString()},
+      "Bar section order");
+  std::vector<std::string> targets;
+  for (const auto& target : BarLayoutConfig::fillTargets()) targets.push_back(target.toStdString());
+  text({"bar", "fill_width"}, defaults.bar.fill_width, "Fill width", targets);
+  for (const auto& id : BarLayoutConfig::switches()) {
+    const auto name = id == "systemtray" ? QStringLiteral("system tray") : QString(id).replace('_', ' ');
+    add({"bar", id.toStdString(), "enabled"}, true, "Show " + name.toStdString() + " in the bar");
+  }
   add({"bar", "taskbar", "enabled"}, defaults.taskbar.enabled, "Show the taskbar");
   add({"bar", "taskbar", "grouped"}, defaults.taskbar.grouped, "Group windows by application");
   add({"bar", "taskbar", "overview_access"}, defaults.taskbar.overview_access, "Enable window overview access");
@@ -324,6 +333,7 @@ std::vector<Config::Diagnostic> validateConfigTable(const toml::table& table) {
     auto diagnostics = validateValue(*value, field);
     errors.insert(errors.end(), diagnostics.begin(), diagnostics.end());
   }
+  checkStrings(table["bar"]["order"].node(), "bar.order", errors);
   checkStrings(table["background"]["images"].node(), "background.images", errors);
   validateWidgets(table.get("widget"), errors);
   validateCollection(table["tray"]["icon_overrides"].node(), "tray.icon_overrides", errors);

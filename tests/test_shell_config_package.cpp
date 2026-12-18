@@ -17,6 +17,29 @@ using HoloNight::ShellConfig::ProductConfig;
 using HoloNight::ShellConfig::ProductConfigWriter;
 using HoloNight::ShellConfig::resolveProductConfigPath;
 
+TEST(ShellConfigPackageTest, BarLayout) {
+  MissingDefaults missing;
+  const auto table = toml::parse(R"(
+bar.order = ["clock","clock","bad","logo"]
+bar.fill_width = "spacer"
+bar.logo.enabled = false
+weather.show_in_bar = false
+)");
+  const auto config = parseConfigTable(table, missing);
+  auto expected = ProductConfig{}.bar.order;
+  expected.move(expected.size() - 1, 0);
+  EXPECT_EQ(config.bar.order, expected);
+  EXPECT_FALSE(config.weather.show_in_bar);
+  EXPECT_TRUE(config.bar.disabled.contains("logo"));
+  EXPECT_EQ(config.bar.fill_width, "spacer");
+  QTemporaryDir dir;
+  const auto path = dir.filePath("bar.toml");
+  ASSERT_TRUE(ProductConfigWriter::write(config, path));
+  EXPECT_EQ(parseConfigTable(toml::parse_file(path.toStdString()), missing).bar, config.bar);
+  for (auto source : {"bar.order = [1]", "bar.order = 2", "bar.fill_width = 'logo'"})
+    EXPECT_FALSE(HoloNight::ShellConfig::validateConfigTable(toml::parse(source)).empty());
+}
+
 TEST(ShellConfigPackageTest, ProductPathPrefersXdgConfigHome) {
   EXPECT_EQ(resolveProductConfigPath({{QStringLiteral("XDG_CONFIG_HOME"), QStringLiteral("/xdg")},
                                       {QStringLiteral("HOME"), QStringLiteral("/home/test")}}),
