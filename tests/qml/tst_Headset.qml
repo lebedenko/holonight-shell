@@ -49,13 +49,21 @@ TestCase {
         tryVerify(() => frame.loadedContent !== null);
         tryCompare(frame, "entryProgress", 1);
         const preset = findChild(frame, "headsetPreset");
+        // Offscreen platform hints can disable hover in the Fusion style.
+        preset.hoverEnabled = true;
         mouseClick(preset);
         tryVerify(() => preset.popup.opened);
         tryVerify(() => frame.dropdownBounds.height > 100);
         const menu = frame.dropdownBounds;
         verify(menu.y + menu.height > frame.panelBottom);
-        const x = menu.x + menu.width / 2;
-        const y = menu.y + menu.height * 0.9;
+        const list = preset.popup.contentItem;
+        tryVerify(() => list.itemAtIndex(4) !== null);
+        const delegate = list.itemAtIndex(4);
+        const point = delegate.mapToItem(frame, delegate.width / 2, delegate.height / 2);
+        verify(point.x >= menu.x && point.x <= menu.x + menu.width);
+        verify(point.y >= menu.y && point.y <= menu.y + menu.height);
+        const x = point.x;
+        const y = point.y;
         mouseMove(frame, x, y);
         tryCompare(preset, "highlightedIndex", 4);
         const item = preset.popup.contentItem.currentItem;
