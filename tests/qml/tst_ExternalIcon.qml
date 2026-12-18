@@ -132,10 +132,13 @@ TestCase {
             fallbackIconName: "application-x-executable"
         })
         compare(icon.effectiveIconName, "/nonexistent-holonight-primary.svg")
-        icon.iconName = "folder-symbolic"
+        // Use artwork compiled into the test harness instead of a host theme icon.
+        const replacement = "qrc:/HolonightShell/media/artwork-fallback.svg"
+        icon.iconName = replacement
         wait(0)
-        compare(icon.effectiveIconName, "folder-symbolic")
-        compare(icon.usesSemanticTint, true)
+        compare(icon.effectiveIconName, replacement)
+        compare(String(icon.resolvedExactSource), replacement)
+        compare(icon.usesSemanticTint, false)
     }
 
     function test_missing_fallback_stays_on_exact_renderer() {

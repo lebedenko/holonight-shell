@@ -18,7 +18,7 @@ TestCase {
     }
     Component { id: searchComponent; LauncherSearchField {} }
     Component { id: wifiComponent; WifiPasswordDialog { parent: testCase; anchors.centerIn: parent } }
-    Component { id: sidebarComponent; SidebarContent {} }
+    Component { id: sidebarComponent; SidebarContent { page: ShellRuntime.sidebarTabs[0] } }
     Component { id: browseComponent; LauncherRightPanelBrowse {} }
     Component { id: sliderComponent; AudioVolumeSlider {} }
 
@@ -47,10 +47,12 @@ TestCase {
         const scroll = findChild(sidebar, "sidebarContentScrollView")
         verify(scroll !== null)
         verify(controlsEvidence.hasOrigin(scroll, "/" + controlsEvidence.selectedStyle() + "/ScrollView.qml"))
+        const tabs = ShellRuntime.sidebarTabs
+        verify(tabs.length >= 6)
         for (let tab = 0; tab < 6; ++tab) {
-            sidebar.currentTab = tab
+            sidebar.page = tabs[tab]
             wait(30)
-            verify(sidebar.tabSource(tab).startsWith("qrc:/HolonightShell/"))
+            verify(String(sidebar.page.source).startsWith("qrc:/HolonightShell/"))
         }
     }
     function test_passwordPopupGeometry_data() {
