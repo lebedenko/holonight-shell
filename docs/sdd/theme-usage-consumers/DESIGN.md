@@ -18,3 +18,11 @@ from currentIndex and keyboard indication from highlightedIndex while open.
 Tests cover Escape, activation, scrolling, avatar fallback, masking, reset,
 retry and cancellation. The graphics test matches the selected foreground
 so dark glyphs count on light fills. Identity row captures stay in memory.
+
+## V3.2b — Bluetooth popup
+
+Expansion belongs to expandedId. The list shows a cursor only during keyboard
+navigation while it owns focus. A nested action takes over indication. Whole-row
+hover respects pointer suppression. The adapter index tracks the service ID
+directly so the initial binding can resolve before the combo finishes loading.
+Tests cover cancellation, discovery, removal, hover, press and nested controls.

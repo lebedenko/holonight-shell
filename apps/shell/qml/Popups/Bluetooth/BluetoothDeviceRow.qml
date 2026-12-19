@@ -51,9 +51,11 @@ Item {
         objectName: "rowBackground-" + root.record.id
         anchors.fill: parent
         radius: 8
-        color: rowHover.hovered ? Qt.alpha(HoloniightPalette.accentBlue, 0.1) : root.expanded ? Qt.alpha(HoloniightPalette.accentBlue, 0.04) : "transparent"
-        border.width: root.keyboardCursor || root.expanded || mainButton.activeFocus ? 1 : 0
-        border.color: root.keyboardCursor || mainButton.activeFocus ? HoloniightPalette.accentBlue : HoloniightPalette.borderPassive
+        color: mainButton.down ? HoloniightPalette.pressedOverlay
+               : rowHover.hovered && root.HnInputInteraction.hoverAllowed ? HoloniightPalette.surfaceHover
+               : root.expanded ? HoloniightPalette.surfaceRaised : "transparent"
+        border.width: root.keyboardCursor ? HnMetrics.focusBorderWidth : root.expanded ? HnMetrics.borderWidth : 0
+        border.color: root.keyboardCursor ? HoloniightPalette.borderFocus : HoloniightPalette.borderPassive
     }
 
     ColumnLayout {

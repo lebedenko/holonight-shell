@@ -132,12 +132,13 @@ PopupContentLayout {
     }
 
     Controls.ComboBox {
+        objectName: "bluetoothAdapterSelector"
         Layout.fillWidth: true
         visible: BluetoothService.adapters.length > 1
         model: BluetoothService.adapters
         textRole: "alias"
         valueRole: "id"
-        currentIndex: indexOfValue(BluetoothService.selectedId)
+        currentIndex: BluetoothService.adapters.findIndex(adapter => adapter.id === BluetoothService.selectedId)
         onActivated: BluetoothService.selectAdapter(currentValue)
     }
 
@@ -239,7 +240,8 @@ PopupContentLayout {
         delegate: BluetoothDeviceRow {
             required property int index
             width: deviceList.width
-            keyboardCursor: deviceList.collectionFocus && navigation.currentIndex === index
+            keyboardCursor: deviceList.collectionFocus && deviceList.HnInputInteraction.keyboardInput
+                            && navigation.currentIndex === index
             expanded: root.expandedId === record.id
             adapterBusy: !!BluetoothService.selectedAdapter.busy
             onFocusEntered: {

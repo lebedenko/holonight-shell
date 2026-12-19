@@ -75,6 +75,23 @@ TestCase {
         compare(button.enabled, false);
     }
 
+    function test_adapterEscapePreservesSelection() {
+        const popup = createTemporaryObject(popupComponent, testCase);
+        waitForRendering(popup);
+        const selector = findChild(popup, "bluetoothAdapterSelector");
+        selector.forceActiveFocus(Qt.TabFocusReason);
+        const original = selector.currentIndex;
+        keyClick(Qt.Key_Space);
+        tryCompare(selector.popup, "opened", true);
+        keyClick(original === 0 ? Qt.Key_Down : Qt.Key_Up);
+        verify(original >= 0);
+        verify(selector.highlightedIndex !== original);
+        keyClick(Qt.Key_Escape);
+        tryCompare(selector.popup, "visible", false);
+        compare(selector.currentIndex, original);
+        compare(BluetoothService.selectedId, "adapter");
+    }
+
     function test_expansionActionsAndAdapterChange() {
         const popup = createTemporaryObject(popupComponent, testCase);
         verify(popup !== null);
@@ -224,9 +241,12 @@ TestCase {
         waitForRendering(row);
         const background = findChild(row, "rowBackground-hover");
         mouseMove(row, 390, 32);
-        tryVerify(() => background.color.a > 0);
+        tryCompare(background, "color", HoloniightPalette.surfaceHover);
         mouseMove(row, 80, 32);
-        verify(background.color.a > 0);
+        compare(background.color, HoloniightPalette.surfaceHover);
+        mousePress(row, 80, 32);
+        compare(background.color, HoloniightPalette.pressedOverlay);
+        mouseRelease(row, 80, 32);
         mouseMove(testCase, 499, 699);
         tryCompare(background, "color", "#00000000");
     }
@@ -287,6 +307,8 @@ TestCase {
         compare(background.height, row.height);
         compare(background.radius, 8);
         compare(background.border.width, 1);
+        compare(background.border.color, HoloniightPalette.borderPassive);
+        compare(background.color, HoloniightPalette.surfaceRaised);
     }
 
     function test_batteryColumnDoesNotShiftAtOneHundredPercent() {
@@ -331,6 +353,7 @@ TestCase {
         compare(list.currentIndex, 0);
         keyClick(Qt.Key_Down);
         compare(list.currentIndex, 1);
+        verify(list.currentItem.keyboardCursor);
         const identity = list.currentItem.record.id;
         BluetoothTestSeed.discovery(8);
         waitForRendering(popup);
@@ -398,7 +421,8 @@ TestCase {
         waitForRendering(popup);
         popup.expandedId = "headphones";
         const action = findChild(popup, "expandedAction-headphones");
-        action.forceActiveFocus();
+        action.forceActiveFocus(Qt.TabFocusReason);
+        verify(!findChild(popup, "bluetoothDevices").currentItem.keyboardCursor);
         BluetoothTestSeed.discovery(4);
         waitForRendering(popup);
         compare(findChild(popup, "expandedAction-headphones"), action);
