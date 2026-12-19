@@ -5,3 +5,16 @@ The service index and clipboard current index identify activation candidates. A 
 ## Local verification
 
 Launcher input passed at scales 1 and 1.25 under Holonight and Fusion. Shared controls and compiled runtime checks passed with the staged QML import root. Tests cover stationary pointers, action rows, clipboard recall, categories and hints.
+
+## V3.2a — Askpass and Polkit
+
+The custom action layout keeps its existing geometry and pairs primary fills
+with on-primary labels and hints. A keyboard ring has an inner contrasting
+edge on filled actions. Cancel and Reject keep neutral surfaces. The field uses
+its focus reason, and the reveal button uses visual focus.
+
+The identity combo owns the popup. Its shared list delegates take selection
+from currentIndex and keyboard indication from highlightedIndex while open.
+Tests cover Escape, activation, scrolling, avatar fallback, masking, reset,
+retry and cancellation. The graphics test matches the selected foreground
+so dark glyphs count on light fills. Identity row captures stay in memory.

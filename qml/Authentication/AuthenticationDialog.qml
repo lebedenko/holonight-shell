@@ -40,8 +40,8 @@ Controls.ApplicationWindow {
     palette.text: HoloniightPalette.textPrimary
     palette.button: HoloniightPalette.surfaceRaised
     palette.buttonText: HoloniightPalette.textPrimary
-    palette.highlight: HoloniightPalette.accentCyan
-    palette.highlightedText: HoloniightPalette.textPrimary
+    palette.highlight: HoloniightPalette.primary
+    palette.highlightedText: HoloniightPalette.onPrimary
     color: "transparent"
 
     function cycleFocus(forward) {
@@ -377,6 +377,10 @@ Controls.ApplicationWindow {
         id: button
         property var hintKeys: []
         property bool primary: false
+        readonly property bool hot: hovered && HnInputInteraction.hoverAllowed
+        readonly property color actionForeground: !enabled ? HoloniightPalette.textDisabled
+                                                  : primary ? HoloniightPalette.onPrimary : HoloniightPalette.textPrimary
+        hoverEnabled: true
         leftPadding: 20
         rightPadding: 20
         implicitHeight: Math.max(54, buttonContent.implicitHeight + 20)
@@ -390,24 +394,35 @@ Controls.ApplicationWindow {
             HnLabel {
                 rawText: button.text
                 role: HnTypographyRole.Subheading
-                color: button.enabled ? HoloniightPalette.textPrimary : HoloniightPalette.textMuted
+                color: button.actionForeground
             }
             HnKeyHint {
                 objectName: button.objectName + "KeyHint"
                 visible: button.hintKeys.length > 0
                 keyGroups: button.hintKeys
-                borderColor: buttonBackground.border.color
-                foregroundColor: buttonBackground.border.color
+                borderColor: button.actionForeground
+                foregroundColor: button.actionForeground
                 Accessible.ignored: true
             }
         }
         background: Rectangle {
-            id: buttonBackground
             radius: 5
-            color: button.primary ? Qt.alpha(HoloniightPalette.accentCyan, button.down ? 0.25 : 0.13)
-                                  : HoloniightPalette.surfaceRaised
-            border.color: button.activeFocus || button.primary ? HoloniightPalette.accentCyan : HoloniightPalette.borderPassive
-            border.width: button.activeFocus ? 2 : 1
+            color: !button.enabled ? HoloniightPalette.surfaceRaised
+                   : button.primary ? (button.down ? HoloniightPalette.primaryPressed
+                                       : button.hot ? HoloniightPalette.primaryHover : HoloniightPalette.primary)
+                   : button.down ? Qt.tint(HoloniightPalette.surfaceRaised, HoloniightPalette.pressedOverlay)
+                   : button.hot ? HoloniightPalette.surfaceHover : HoloniightPalette.surfaceRaised
+            border.color: button.visualFocus ? HoloniightPalette.borderFocus : HoloniightPalette.borderPassive
+            border.width: button.visualFocus ? HnMetrics.focusBorderWidth : button.primary && button.enabled ? 0 : HnMetrics.borderWidth
+            Rectangle {
+                visible: button.primary && button.visualFocus
+                anchors.fill: parent
+                anchors.margins: HnMetrics.focusBorderWidth
+                radius: Math.max(0, parent.radius - anchors.margins)
+                color: "transparent"
+                border.color: button.actionForeground
+                border.width: HnMetrics.borderWidth
+            }
         }
         Keys.onTabPressed: function(event) { root.cycleFocus(true); event.accepted = true }
         Keys.onBacktabPressed: function(event) { root.cycleFocus(false); event.accepted = true }

@@ -79,14 +79,18 @@ TestCase {
         }
         return null
     }
-    function brightPixels(image, item, inset) {
+    function matchingPixels(image, item, inset, foreground) {
         const ratio = image.width / dialog.contentItem.width
         const point = item.mapToItem(dialog.contentItem, inset, inset)
         let count = 0
         for (let y = Math.ceil(point.y * ratio); y < Math.floor((point.y + item.height - 2 * inset) * ratio); ++y)
             for (let x = Math.ceil(point.x * ratio); x < Math.floor((point.x + item.width - 2 * inset) * ratio); ++x) {
                 const pixel = image.pixel(x, y)
-                if (pixel.r > 0.4 && pixel.g > 0.4 && pixel.b > 0.4) ++count
+                const matches = foreground
+                    ? Math.max(Math.abs(pixel.r - foreground.r), Math.abs(pixel.g - foreground.g),
+                               Math.abs(pixel.b - foreground.b)) < 0.2
+                    : pixel.r > 0.4 && pixel.g > 0.4 && pixel.b > 0.4
+                if (matches) ++count
             }
         return count
     }
@@ -164,18 +168,17 @@ TestCase {
             verify(String(avatar.fallbackSource).endsWith("user-avatar.svg"))
             tryCompare(findChild(avatar, "hnAvatarFallback"), "status", Image.Ready)
             waitForRendering(dialog.contentItem)
-            const image = capture("identities-" + opening)
+            const image = fixture.capture(dialog)
             const label = labelWithText(row.contentItem, row.text)
             verify(label !== null)
             compare(label.textFormat, Text.PlainText)
             verify(label.visible && label.width > 50 && label.height > 0)
-            verify(brightPixels(image, label, 0) > 10, "identity label must render glyphs")
+            verify(matchingPixels(image, label, 0, row.contentForeground) > 10, "identity label must render glyphs")
             if (fixture.shaderRendering(dialog))
-                verify(brightPixels(image, avatar, 12) > 10, "fallback avatar artwork must render")
+                verify(matchingPixels(image, avatar, 12, null) > 10, "fallback avatar artwork must render")
             const top = list.mapToItem(dialog.contentItem, 0, 0)
             const bottom = list.mapToItem(dialog.contentItem, 0, list.height)
             verify(top.y >= 0 && bottom.y <= dialog.height)
-            console.log("IDENTITY", JSON.stringify({opening: opening, label: row.text, top: top, bottom: bottom}))
             tryVerify(() => list.contentHeight > list.height)
             list.positionViewAtIndex(11, ListView.Contain)
             tryVerify(() => list.contentY > 0)
@@ -203,7 +206,7 @@ TestCase {
             return point.y >= 0 && point.y + field.height <= scroll.height
         })
         for (const focused of [false, true]) {
-            if (focused) field.forceActiveFocus()
+            if (focused) field.forceActiveFocus(Qt.TabFocusReason)
             else child("cancelButton").forceActiveFocus()
             tryCompare(field, "activeFocus", focused)
             waitForRendering(dialog.contentItem)

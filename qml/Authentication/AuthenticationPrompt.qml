@@ -29,6 +29,8 @@ FocusScope {
         id: field
         objectName: "responseField"
         anchors.fill: parent
+        readonly property bool keyboardFocus: activeFocus && (focusReason === Qt.TabFocusReason
+                                              || focusReason === Qt.BacktabFocusReason || focusReason === Qt.ShortcutFocusReason)
         activeFocusOnTab: true
         Accessible.role: Accessible.EditableText
         Accessible.name: qsTr("Authentication response")
@@ -49,8 +51,8 @@ FocusScope {
             anchors.margins: 1
             radius: 5
             color: HoloniightPalette.background
-            border.color: field.activeFocus ? HoloniightPalette.accentCyan : HoloniightPalette.borderActive
-            border.width: field.activeFocus ? 2 : 1
+            border.color: field.keyboardFocus ? HoloniightPalette.borderFocus : HoloniightPalette.borderActive
+            border.width: field.keyboardFocus ? HnMetrics.focusBorderWidth : 1
         }
         onSelectedTextChanged: {
             if (root.secret && selectedText.length > 0)
@@ -89,13 +91,13 @@ FocusScope {
         Accessible.name: root.revealed ? qsTr("Hide password") : qsTr("Show password")
         contentItem: AuthenticationIcon {
             kind: root.revealed ? "hidden" : "eye"
-            color: revealButton.activeFocus ? HoloniightPalette.accentCyan : HoloniightPalette.textMuted
+            color: HoloniightPalette.textMuted
         }
         background: Rectangle {
             color: "transparent"
             radius: 4
-            border.width: revealButton.activeFocus ? 2 : 0
-            border.color: HoloniightPalette.accentCyan
+            border.width: revealButton.visualFocus ? HnMetrics.focusBorderWidth : 0
+            border.color: HoloniightPalette.borderFocus
         }
         onClicked: root.revealed = !root.revealed
         Keys.onTabPressed: function(event) { root.navigate(true); event.accepted = true }

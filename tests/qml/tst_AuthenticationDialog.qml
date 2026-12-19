@@ -79,7 +79,7 @@ TestCase {
         compare(cancel.Accessible.name, cancel.text)
     }
 
-    function test_button_hints_track_container_borders_and_focus() {
+    function test_action_focus_preserves_fill_and_hints() {
         const cancel = findChild(dialog, "cancelButton")
         const authenticate = findChild(dialog, "authenticateButton")
         const cancelHint = findChild(cancel, "cancelButtonKeyHint")
@@ -87,25 +87,19 @@ TestCase {
         verify(cancelHint && authenticateHint)
         compare(cancelHint.background.color.a, 0)
         compare(authenticateHint.background.color.a, 0)
-        compare(cancelHint.foregroundColor, cancel.background.border.color)
-        compare(authenticateHint.foregroundColor, authenticate.background.border.color)
-        compare(authenticateHint.borderColor, HoloniightPalette.accentCyan)
-
+        compare(cancelHint.foregroundColor, HoloniightPalette.textPrimary)
+        compare(authenticateHint.foregroundColor, HoloniightPalette.onPrimary)
+        compare(authenticate.background.color, HoloniightPalette.primary)
         cancel.forceActiveFocus(Qt.TabFocusReason)
-        tryCompare(cancel, "activeFocus", true)
-        compare(cancelHint.borderColor, HoloniightPalette.accentCyan)
-        compare(cancelHint.foregroundColor, cancel.background.border.color)
-
+        tryCompare(cancel.background.border, "color", HoloniightPalette.borderFocus)
+        compare(cancelHint.borderColor, HoloniightPalette.textPrimary)
         authenticate.forceActiveFocus(Qt.TabFocusReason)
-        tryCompare(authenticate, "activeFocus", true)
-        compare(cancelHint.borderColor, HoloniightPalette.borderPassive)
-        compare(cancelHint.foregroundColor, cancel.background.border.color)
-        compare(authenticateHint.borderColor, authenticate.background.border.color)
-        compare(authenticateHint.foregroundColor, authenticate.background.border.color)
-
+        compare(authenticate.background.border.width, HnMetrics.focusBorderWidth)
+        compare(authenticateHint.borderColor, HoloniightPalette.onPrimary)
+        authenticate.down = true
+        compare(authenticate.background.color, HoloniightPalette.primaryPressed)
         authenticate.enabled = false
-        compare(authenticateHint.borderColor, authenticate.background.border.color)
-        compare(authenticateHint.foregroundColor, authenticate.background.border.color)
+        compare(authenticateHint.foregroundColor, HoloniightPalette.textDisabled)
     }
 
     function cleanup() {
@@ -151,6 +145,8 @@ TestCase {
         const allow = findChild(dialog, "allowButton")
         const reject = findChild(dialog, "rejectButton")
         const actionRow = findChild(dialog, "actionRow")
+        compare(allow.background.color, HoloniightPalette.primary)
+        compare(reject.background.color, HoloniightPalette.surfaceRaised)
         compare(allow.visible, true)
         compare(reject.visible, true)
         allow.clicked()
@@ -178,6 +174,7 @@ TestCase {
         const authenticate = findChild(dialog, "authenticateButton")
         keyClick(Qt.Key_Tab)
         tryCompare(reveal, "activeFocus", true)
+        compare(reveal.background.border.width, HnMetrics.focusBorderWidth)
         keyClick(Qt.Key_Tab)
         tryCompare(cancel, "activeFocus", true)
         keyClick(Qt.Key_Tab)
@@ -189,6 +186,7 @@ TestCase {
         keyClick(Qt.Key_Backtab)
         keyClick(Qt.Key_Backtab)
         tryCompare(reveal, "activeFocus", true)
+        compare(reveal.background.border.width, HnMetrics.focusBorderWidth)
         keyClick(Qt.Key_Backtab)
         tryCompare(field, "activeFocus", true)
         keyClick(Qt.Key_M)
@@ -218,6 +216,7 @@ TestCase {
         model.lifecycleState = 4
         const retry = findChild(dialog, "retryButton")
         tryCompare(retry, "activeFocus", true)
+        compare(retry.background.color, HoloniightPalette.primary)
         keyClick(Qt.Key_Return)
         compare(model.operation, "retry")
         tryCompare(findChild(dialog, "responseField"), "activeFocus", true)
@@ -300,8 +299,8 @@ TestCase {
         verify(cancel.visualFocus)
         keyClick(Qt.Key_Backtab)
         keyClick(Qt.Key_Backtab)
-        compare(field.background.border.color, HoloniightPalette.accentCyan)
-        verify(field.background.border.width > 1)
+        compare(field.background.border.color, HoloniightPalette.borderFocus)
+        compare(field.background.border.width, HnMetrics.focusBorderWidth)
     }
     function test_revealKeyboardAndEveryResetSignal() {
         const field = findChild(dialog, "responseField")
@@ -311,6 +310,7 @@ TestCase {
         field.text = "secret"
         keyClick(Qt.Key_Tab)
         tryCompare(reveal, "activeFocus", true)
+        compare(reveal.background.border.width, HnMetrics.focusBorderWidth)
         keyClick(Qt.Key_Space)
         compare(field.echoMode, TextInput.Normal)
         compare(reveal.Accessible.name, "Hide password")
@@ -460,6 +460,27 @@ TestCase {
         tryCompare(selector, "activeFocus", true)
         keyClick(Qt.Key_Return)
         compare(model.operation, "identity:user")
+    }
+
+    function test_identityEscapeKeepsCommittedRow() {
+        const selector = beginIdentitySelection()
+        keyClick(Qt.Key_Space)
+        tryCompare(selector.popup, "opened", true)
+        const list = selector.popup.contentItem
+        compare(findChild(dialog, "continueButton").background.color, HoloniightPalette.primary)
+        const original = selector.currentIndex
+        tryVerify(() => list.itemAtIndex(original) !== null)
+        const selected = list.itemAtIndex(original)
+        verify(selected.selected && selected.keyboardCursor)
+        compare(selected.mutedForeground, HoloniightPalette.onPrimary)
+        keyClick(Qt.Key_Up)
+        const candidate = list.itemAtIndex(selector.highlightedIndex)
+        verify(candidate.keyboardCursor && !candidate.selected)
+        verify(selected.selected && !selected.keyboardCursor)
+        keyClick(Qt.Key_Escape)
+        tryCompare(selector.popup, "visible", false)
+        compare(selector.currentIndex, original)
+        compare(model.operation, "")
     }
 
     function test_openPopupEnterConfirmsHighlightedAccount() {

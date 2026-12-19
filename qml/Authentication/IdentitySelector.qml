@@ -52,12 +52,6 @@ HnIconComboBox {
     }
     onActivated: root.promptModel.selectIdentity(currentValue)
 
-    background: Rectangle {
-        radius: 6
-        color: HoloniightPalette.surfaceRaised
-        border.color: root.activeFocus ? HoloniightPalette.accentCyan : HoloniightPalette.borderPassive
-        border.width: root.activeFocus ? 2 : 1
-    }
     contentItem: RowLayout {
         spacing: 18
         HnAvatar {
@@ -98,7 +92,7 @@ HnIconComboBox {
         size: 20
         color: HoloniightPalette.textMuted
     }
-    delegate: Controls.ItemDelegate {
+    delegate: HnListDelegate {
         id: option
         required property string stableId
         required property string displayLabel
@@ -108,7 +102,9 @@ HnIconComboBox {
         required property int index
         width: root.popup.availableWidth
         height: root.delegateHeight
-        highlighted: root.highlightedIndex === index
+        currentItemSelects: false
+        highlighted: root.currentIndex === index
+        keyboardCursor: root.popup.visible && root.HnInputInteraction.keyboardInput && root.highlightedIndex === index
         text: option.fullName || option.username || option.displayLabel
         contentItem: RowLayout {
             spacing: 18
@@ -127,7 +123,7 @@ HnIconComboBox {
                     rawText: option.text
                     role: HnTypographyRole.Subheading
                     elide: Text.ElideRight
-                    color: HoloniightPalette.textPrimary
+                    color: option.contentForeground
                 }
                 HnLabel {
                     Layout.fillWidth: true
@@ -135,7 +131,7 @@ HnIconComboBox {
                     rawText: option.username
                     role: HnTypographyRole.Caption
                     elide: Text.ElideRight
-                    color: HoloniightPalette.textMuted
+                    color: option.mutedForeground
                 }
             }
         }
