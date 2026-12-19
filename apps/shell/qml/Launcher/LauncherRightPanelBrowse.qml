@@ -131,9 +131,7 @@ Item {
                     leadingContent: Component {
                         LauncherCategoryIcon {
                             category: categoryDelegate.modelData
-                            iconColor: categoryDelegate.checked
-                                ? HoloniightPalette.accentCyan
-                                : HoloniightPalette.textPrimary
+                            iconColor: categoryDelegate.contentForeground
                         }
                     }
                 }

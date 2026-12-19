@@ -284,7 +284,7 @@ Item {
                     appDesktopFile: ""
                     appIconName: modelData.files ? "folder" : "edit-paste"
                     previewSource: modelData.image ? "image://clipboard/" + entryId : ""
-                    highlighted: index === clipboardList.currentIndex
+                    candidate: index === clipboardList.currentIndex
                     onActivated: root.restoreClipboard(clipboardRow)
                 }
 
@@ -329,7 +329,7 @@ Item {
 
                             width: ListView.view.width
                             isBestMatch: false
-                            highlighted: index === LauncherService.selectedIndex
+                            candidate: index === LauncherService.selectedIndex
                             appName: name
                             appSubtitle: model.subtitle
                             appIconName: iconName
@@ -424,7 +424,7 @@ Item {
                                 width: parent.width
                                 visible: !searchDelegate.isAction
                                 isBestMatch: searchDelegate.index === 0
-                                highlighted: searchDelegate.index === LauncherService.selectedIndex
+                                candidate: searchDelegate.index === LauncherService.selectedIndex
                                 appName: searchDelegate.name
                                 appSubtitle: searchDelegate.subtitle
                                 appIconName: searchDelegate.iconName
@@ -436,7 +436,8 @@ Item {
                                 id: actionRow
                                 width: parent.width
                                 visible: searchDelegate.isAction
-                                highlighted: searchDelegate.index === LauncherService.selectedIndex
+                                keyboardCursor: searchDelegate.index === LauncherService.selectedIndex
+                                                && root.HnInputInteraction.keyboardInput
                                 actionName: searchDelegate.name
                                 parentAppName: searchDelegate.actionParent
                                 actionExec: searchDelegate.actionExec

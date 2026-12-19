@@ -14,16 +14,19 @@ HnListDelegate {
     required property string appIconName
     required property string appDesktopFile
 
+    property bool candidate: false
     property url previewSource: ""
 
     signal activated()
 
     objectName: "launcherResultRow"
+    currentItemSelects: false
+    keyboardCursor: root.candidate && root.HnInputInteraction.keyboardInput
     title: root.appName
     subtitle: root.appSubtitle
     selectionStyle: HnListDelegate.Outline
     sizeRole: root.isBestMatch ? HnControlSize.Hero : HnControlSize.Large
-    dividerVisible: !root.selected && !root.isBestMatch
+    dividerVisible: !root.candidate && !root.isBestMatch
     implicitHeight: root.isBestMatch ? 76 : 60
     onClicked: root.activated()
 
@@ -53,7 +56,7 @@ HnListDelegate {
         }
     }
 
-    trailingContent: root.selected ? enterHintComponent : null
+    trailingContent: root.candidate ? enterHintComponent : null
 
     Component {
         id: enterHintComponent

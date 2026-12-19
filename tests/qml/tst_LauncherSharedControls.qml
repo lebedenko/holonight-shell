@@ -104,12 +104,12 @@ TestCase {
     }
 
     function test_result_row_maps_roles_and_shared_key_hint() {
-        const row = createTemporaryObject(resultRowComponent, root, { "highlighted": true })
+        const row = createTemporaryObject(resultRowComponent, root, { "candidate": true })
         verify(row)
         compare(row.title, "Firefox")
         compare(row.subtitle, "Web Browser")
         compare(row.appDesktopFile, "firefox.desktop")
-        compare(row.selected, true)
+        compare(row.selected, false)
         compare(row.sizeRole, HnControlSize.Hero)
         compare(row.implicitHeight, 76)
         tryVerify(function() { return row.trailingItem !== null })
@@ -117,25 +117,25 @@ TestCase {
         compare(row.trailingItem.keyGroups[0][0], Qt.Key_Return)
 
         row.isBestMatch = false
-        row.highlighted = false
+        row.candidate = false
         compare(row.sizeRole, HnControlSize.Large)
         compare(row.implicitHeight, 60)
         compare(row.dividerVisible, true)
         tryVerify(function() { return row.trailingItem === null })
     }
 
-    function test_result_hint_tracks_selection_and_keyboard_focus_outline() {
-        const row = createTemporaryObject(resultRowComponent, root, { "highlighted": true })
+    function test_result_hint_tracks_candidate_and_keyboard_focus_outline() {
+        const row = createTemporaryObject(resultRowComponent, root, { "candidate": true })
         verify(row)
         tryVerify(function() { return row.trailingItem !== null })
         const outline = findChild(row, "hnSelectableDelegateOutline")
         verify(outline)
         compare(row.trailingItem.background.color.a, 0)
         compare(row.trailingItem.borderColor, HoloniightPalette.selectionIndicator)
-        compare(row.trailingItem.foregroundColor, outline.border.color)
+        compare(row.trailingItem.foregroundColor, row.outlineColor)
 
-        row.forceActiveFocus(Qt.TabFocusReason)
-        tryCompare(row, "visualFocus", true)
+        row.keyboardCursor = true
+        compare(row.selected, false)
         compare(outline.border.color, HoloniightPalette.borderFocus)
         compare(row.trailingItem.borderColor, outline.border.color)
         compare(row.trailingItem.foregroundColor, outline.border.color)
@@ -169,6 +169,7 @@ TestCase {
         category.clicked()
         compare(LauncherService.activeCategory, "Internet")
         compare(category.checked, true)
+        compare(category.leadingItem.iconColor, category.contentForeground)
 
         RecentAppsTracker.setEmpty(true)
         tryCompare(panel, "recentAppsEmpty", true)

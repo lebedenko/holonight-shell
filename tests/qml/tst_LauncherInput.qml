@@ -85,10 +85,31 @@ TestCase {
         keyClick(Qt.Key_Up)
         compare(LauncherService.selectedIndex, 0)
         compare(launcher.HnInputInteraction.hoverAllowed, false)
+        const first = findChild(launcher, "launcherBrowseList").itemAtIndex(0)
+        verify(first.keyboardCursor && first.candidate && !first.selected)
         mouseMove(row, row.width / 2 + 2, row.height / 2)
         compare(LauncherService.selectedIndex, 1)
+        verify(row.candidate && !row.selected && !row.keyboardCursor)
         keyClick(Qt.Key_Return)
         compare(LauncherService.lastLaunchedIndex, 1)
+    }
+
+    function test_search_action_is_only_a_keyboard_candidate() {
+        const launcher = createLauncher()
+        LauncherService.setQuery("open")
+        LauncherService.seedResults([
+            {name: "Editor"},
+            {name: "Open file", isAction: true, actionParent: "Editor", actionIndex: 0}
+        ])
+        const list = findChild(launcher, "launcherSearchList")
+        tryVerify(() => list.itemAtIndex(1)?.isAction === true)
+        const app = findChild(list.itemAtIndex(0), "launcherResultRow")
+        const action = findChild(list.itemAtIndex(1), "launcherActionRow")
+        verify(app.candidate && !app.selected)
+        keyClick(Qt.Key_Down)
+        tryCompare(action, "keyboardCursor", true)
+        verify(!action.selected && !action.currentItemSelects)
+        verify(!app.candidate && !app.keyboardCursor)
     }
 
     function test_click_is_immediate_while_keyboard_has_authority() {
@@ -236,6 +257,8 @@ TestCase {
         tryCompare(list, "currentIndex", 1)
         tryVerify(() => list.currentItem.trailingItem !== null)
         compare(list.currentItem.metadata, "2 min ago")
+        verify(list.currentItem.keyboardCursor)
+        verify(!list.currentItem.selected)
         keyClick(Qt.Key_Return)
         compare(ClipboardHistory.recalled, "image")
     }

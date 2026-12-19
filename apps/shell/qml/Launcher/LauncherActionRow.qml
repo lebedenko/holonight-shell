@@ -10,6 +10,7 @@ HnListDelegate {
     signal activated()
 
     objectName: "launcherActionRow"
+    currentItemSelects: false
     title: root.actionName
     subtitle: root.parentAppName
     selectionStyle: HnListDelegate.Outline
