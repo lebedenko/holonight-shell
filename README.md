@@ -29,6 +29,10 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Tooltips | 450 ms hover-delay tooltips on every widget via `TooltipSurface` |
 | Notifications | In-process freedesktop notification daemon (owns `org.freedesktop.Notifications`); HUD-styled toasts grouped by app on the focused monitor with actions, body markup (`<b>/<i>/<u>/<a>`), per-urgency/category accent (critical red, IM/call/presence violet, else cyan), hover-pause timeouts, replace semantics, and a per-monitor critical-priority overflow queue (`max_visible`, default 3). Critical notifications (urgency=2) are persistent until dismissed and always bypass DND. Configurable via `[notifications]`. The topbar bell switches to its unread icon until all notifications are read. Hover for the unread count and application names. Click the bell to open the sidebar. History is persisted to `~/.local/state/holonight/notifications/history.json` (XDG_STATE_HOME). Dismissed notifications are never stored. Configurable via `[notifications.history]`. If another notification daemon already owns the bus name at startup, a diagnostic appears in the sidebar Notifications tab |
 
+Expand **Settings → Bar → Sections → Statuses** to reorder or hide widgets on
+all monitors. The [bar configuration](docs/config.md) preserves preferences
+for disconnected devices and hides the frame when no widgets are visible.
+
 Status widgets occupy 44 × 44 slots with a 2 px gap between them. The icon or layout code grows on hover and compresses on press.
 The frame stays selected while its popup is open. A violet outline and glow fade in over 300 ms and out over
 900 ms when the unread count rises or the number of connected Bluetooth devices, removable drives or pending
@@ -833,7 +837,7 @@ Popup condition descriptions retain provider wording and meaning: OpenWeather re
 or Open-Meteo's documented description for its numeric weather code. Long descriptions wrap.
 Only the topbar applies its local short-description mapping to fit the available space.
 
-The topbar Packages indicator appears before Network when updates, package problems,
+By default, the Packages indicator sits before Network. It appears when updates, package problems,
 or an active check need attention. Shell requests activation of the installed
 `holonight-packaged` session service once at startup; the service owns online scheduling.
 The indicator stays hidden when the service is absent or no updates/problems remain.

@@ -6,7 +6,7 @@ StatusSlot {
     id: root
     popupId: "battery"
     implicitWidth: BatteryService.present ? 44 : 0
-    visible: implicitWidth > 0
+    available: implicitWidth > 0
     enabled: BatteryService.present
 
     Behavior on implicitWidth {

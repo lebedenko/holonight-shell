@@ -6,7 +6,7 @@ StatusSlot {
     id: root
     popupId: "headset"
     readonly property var device: HeadsetService.selected
-    visible: HeadsetService.devices.length > 0
+    available: HeadsetService.devices.length > 0
     iconName: "audio-headset"
     tooltipTitle: root.device.name ?? ""
     tooltipDescription: [root.device.charging ? qsTr("Charging") : qsTr("Connected"),

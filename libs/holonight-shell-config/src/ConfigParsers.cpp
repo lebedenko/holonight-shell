@@ -840,19 +840,27 @@ ProductConfig parseConfigTable(const toml::table& table, MissingDefaults& missin
   }
   ProductConfig parsed;
   const auto bar = table["bar"];
-  if (const auto* items = bar["order"].as_array()) {
-    auto remaining = parsed.bar.order;
-    parsed.bar.order.clear();
+  const auto readOrder = [](const toml::array* items, QStringList& order, const char* path) {
+    if (!items) return;
+    auto remaining = order;
+    order.clear();
     for (const auto& item : *items) {
       const auto id = QString::fromStdString(item.value_or(std::string{}));
       if (remaining.removeOne(id))
-        parsed.bar.order.append(id);
+        order.append(id);
       else
-        qCWarning(lcConfigParsers) << "Ignoring unknown or duplicate bar.order entry" << id;
+        qCWarning(lcConfigParsers) << "Ignoring unknown or duplicate" << path << "entry" << id;
     }
-    parsed.bar.order.append(remaining);
-  }
+    order.append(remaining);
+  };
+  readOrder(bar["order"].as_array(), parsed.bar.order, "bar.order");
+  const auto statuses = bar["statuses"];
   bool unused = false;
+  for (const auto& id : parsed.bar.status_order) {
+    if (!readBool(statuses[id.toStdString()]["enabled"], true, qPrintable("bar.statuses." + id + ".enabled"), unused))
+      parsed.bar.disabled_statuses.append(id);
+  }
+  readOrder(statuses["order"].as_array(), parsed.bar.status_order, "bar.statuses.order");
   const auto target = readStr(bar["fill_width"], parsed.bar.fill_width, "bar.fill_width", unused);
   if (BarLayoutConfig::fillTargets().contains(target)) parsed.bar.fill_width = target;
   for (const auto& id : BarLayoutConfig::switches()) {

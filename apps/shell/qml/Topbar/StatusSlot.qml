@@ -21,7 +21,9 @@ Item {
     readonly property real attention: pulse.intensity
     signal activated()
 
-    implicitWidth: visible ? 44 : 0
+    property bool available: true
+    visible: available
+    implicitWidth: available ? 44 : 0
     implicitHeight: 44
     enabled: visible
 

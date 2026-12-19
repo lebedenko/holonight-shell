@@ -171,6 +171,15 @@ bool ProductConfigWriter::write(const ProductConfig& config, const QString& path
   for (const auto& id : BarLayoutConfig::switches()) {
     if (id == "workspaces" || id == "systemtray") continue;
     out << "[bar." << id << "]\nenabled = " << (config.bar.disabled.contains(id) ? "false" : "true") << "\n\n";
+    if (id == "statuses") {
+      out << "order = ";
+      writeStringArray(out, config.bar.status_order);
+      out << "\n\n";
+      for (const auto& status : config.bar.status_order) {
+        out << "[bar.statuses." << status
+            << "]\nenabled = " << (config.bar.disabled_statuses.contains(status) ? "false" : "true") << "\n\n";
+      }
+    }
   }
   out << "[bar.taskbar]\n";
   out << "enabled = " << (config.taskbar.enabled ? "true" : "false") << "\n";

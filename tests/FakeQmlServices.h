@@ -650,7 +650,16 @@ class FakeStatusPopupSurface : public QObject {
  public:
   [[nodiscard]] bool popupVisible() const { return !active_popup_id_.isEmpty(); }
   [[nodiscard]] QString activePopupId() const { return active_popup_id_; }
-  Q_INVOKABLE void toggle(const QString& id, const QString&, int, int) {
+  Q_PROPERTY(QString monitor MEMBER monitor NOTIFY popupVisibleChanged)
+  Q_PROPERTY(int anchorX MEMBER anchor_x NOTIFY popupVisibleChanged)
+  Q_PROPERTY(int anchorWidth MEMBER anchor_width NOTIFY popupVisibleChanged)
+  QString monitor;
+  int anchor_x{};
+  int anchor_width{};
+  Q_INVOKABLE void toggle(const QString& id, const QString& output, int x, int width) {
+    monitor = output;
+    anchor_x = x;
+    anchor_width = width;
     setActivePopupId(id == active_popup_id_ ? QString{} : id);
   }
   Q_INVOKABLE void setActivePopupId(const QString& popup_id) {

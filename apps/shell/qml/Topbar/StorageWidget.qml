@@ -11,7 +11,7 @@ StatusSlot {
     readonly property int deviceCount: StorageService.deviceCount
     readonly property bool active: root.deviceCount > 0 && StorageService.hasMounted
 
-    visible: root.deviceCount > 0
+    available: root.deviceCount > 0
     popupId: "storage"
     iconName: "drive-removable-media"
     trackedCount: StorageService.available ? StorageService.deviceCount : -1

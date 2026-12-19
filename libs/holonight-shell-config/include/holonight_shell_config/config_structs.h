@@ -15,6 +15,9 @@ struct BarLayoutConfig {
                     "player", "weather",    "statuses", "systemtray",    "clock"};
   QString fill_width{"active_window"};
   QStringList disabled;
+  QStringList status_order{"package_updates", "network", "bluetooth",     "storage",        "headset",
+                           "audio",           "battery", "notifications", "keyboard_layout"};
+  QStringList disabled_statuses;
   static QStringList fillTargets() { return {"active_window", "taskbar", "spacer"}; }
   static QStringList switches() {
     auto ids = BarLayoutConfig{}.order;

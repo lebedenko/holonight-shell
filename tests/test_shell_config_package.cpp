@@ -23,12 +23,19 @@ TEST(ShellConfigPackageTest, BarLayout) {
 bar.order = ["clock","clock","bad","logo"]
 bar.fill_width = "spacer"
 bar.logo.enabled = false
+bar.statuses.order = ["keyboard_layout","bad","keyboard_layout"]
+bar.statuses.bluetooth.enabled = false
 weather.show_in_bar = false
 )");
   const auto config = parseConfigTable(table, missing);
   auto expected = ProductConfig{}.bar.order;
   expected.move(expected.size() - 1, 0);
   EXPECT_EQ(config.bar.order, expected);
+  auto widgets = ProductConfig{}.bar.status_order;
+  EXPECT_EQ(widgets.size(), 9);
+  widgets.move(8, 0);
+  EXPECT_EQ(config.bar.status_order, widgets);
+  EXPECT_EQ(config.bar.disabled_statuses, QStringList{"bluetooth"});
   EXPECT_FALSE(config.weather.show_in_bar);
   EXPECT_TRUE(config.bar.disabled.contains("logo"));
   EXPECT_EQ(config.bar.fill_width, "spacer");
@@ -36,7 +43,8 @@ weather.show_in_bar = false
   const auto path = dir.filePath("bar.toml");
   ASSERT_TRUE(ProductConfigWriter::write(config, path));
   EXPECT_EQ(parseConfigTable(toml::parse_file(path.toStdString()), missing).bar, config.bar);
-  for (auto source : {"bar.order = [1]", "bar.order = 2", "bar.fill_width = 'logo'"})
+  for (auto source : {"bar.statuses.order = [1]", "bar.statuses.order = 2", "bar.statuses.audio.enabled = 1",
+                      "bar.order = [1]", "bar.order = 2", "bar.fill_width = 'logo'"})
     EXPECT_FALSE(HoloNight::ShellConfig::validateConfigTable(toml::parse(source)).empty());
 }
 

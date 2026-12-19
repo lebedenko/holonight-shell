@@ -5,7 +5,7 @@ import Holonight.Core
 StatusSlot {
     id: root
     popupId: "bluetooth"
-    visible: BluetoothService.adapters.length > 0
+    available: BluetoothService.adapters.length > 0
     trackedCount: BluetoothService.available ? BluetoothService.connectedCount : -1
     onCountTransition: pulseAttention()
     iconName: BluetoothService.connectedCount > 0 ? "bluetooth-connected"

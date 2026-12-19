@@ -75,6 +75,21 @@ fill_width = "active_window"
 enabled = true
 ```
 
+Expand **Statuses** in Settings to arrange its widgets separately. The same
+order rules apply within the group. All nine widgets default to enabled in
+the order below. The example hides Bluetooth while leaving its service
+available elsewhere. The frame disappears when no enabled widget is available.
+
+```toml
+[bar.statuses]
+enabled = true
+order = ["package_updates", "network", "bluetooth", "storage", "headset",
+         "audio", "battery", "notifications", "keyboard_layout"]
+
+[bar.statuses.bluetooth]
+enabled = false
+```
+
 ```toml
 [bar.workspaces]
 count = 5 # accepted: 3-10

@@ -63,9 +63,19 @@ TEST_F(ConfigServiceTest, BarLayoutPublishesOnlyValidChanges) {
   EXPECT_EQ(presentation.order().first(), "clock");
   EXPECT_EQ(presentation.fillWidth(), "taskbar");
   EXPECT_TRUE(presentation.disabled().contains("logo"));
+  EXPECT_TRUE(presentation.disabledStatuses().isEmpty());
+  writeTempConfig(config_path, "[bar]\nfill_width='taskbar'\n[bar.statuses]\norder=['audio']\nnetwork.enabled=false\n");
+  ASSERT_TRUE(QMetaObject::invokeMethod(&svc, "parseFile", Qt::DirectConnection));
+  EXPECT_EQ(changes.count(), 2);
+  EXPECT_EQ(presentation.statusOrder().first(), "audio");
+  EXPECT_EQ(presentation.disabledStatuses(), QStringList{"network"});
+  writeTempConfig(config_path, "[bar.statuses]\norder=[1]\n");
+  ASSERT_TRUE(QMetaObject::invokeMethod(&svc, "parseFile", Qt::DirectConnection));
+  EXPECT_EQ(changes.count(), 2);
+  EXPECT_EQ(presentation.statusOrder().first(), "audio");
   writeTempConfig(config_path, "[bar]\nfill_width='clock'\n");
   ASSERT_TRUE(QMetaObject::invokeMethod(&svc, "parseFile", Qt::DirectConnection));
-  EXPECT_EQ(changes.count(), 1);
+  EXPECT_EQ(changes.count(), 2);
   EXPECT_EQ(presentation.fillWidth(), "taskbar");
   EXPECT_FALSE(svc.diagnostics().empty());
 }

@@ -148,6 +148,38 @@ TestCase {
             compare(actual.pixel(actual.width - 2, y), expected.pixel(expected.width - 2, y))
     }
 
+    function test_status_order_and_availability() {
+        const section = bar.sections.statuses
+        const original = section.order.slice()
+        const network = section.widgets.network
+        try {
+            section.order = original.slice().reverse()
+            section.disabledStatuses = original.filter(key => !["network", "battery"].includes(key))
+            tryCompare(network, "x", 46)
+            compare(section.widgets.battery.x, 0)
+            mouseClick(network)
+            compare(StatusPopupSurface.activePopupId, "network")
+            compare(StatusPopupSurface.monitor, bar.barMonitorName)
+            compare(StatusPopupSurface.anchorX, Math.round(network.mapToGlobal(0, 0).x))
+            compare(StatusPopupSurface.anchorWidth, 44)
+            StatusPopupSurface.hide()
+            section.disabledStatuses = original
+            verify(!section.visible)
+            verify(!bar.layout.statuses)
+            section.disabledStatuses = original.filter(key => key !== "battery")
+            TopbarTestSeed.setBatteryPresent(false)
+            tryVerify(() => !section.visible)
+            TopbarTestSeed.setBatteryPresent(true)
+            tryVerify(() => section.visible && section.widgets.battery.width === 44)
+            section.disabledStatuses = []
+            compare(section.widgets.network, network)
+        } finally {
+            section.order = original
+            section.disabledStatuses = []
+            TopbarTestSeed.reset()
+        }
+    }
+
     function test_status_geometry() {
         const row = statuses.children[1].children[1]
         compare(row.children.length, 9)

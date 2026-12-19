@@ -34,7 +34,7 @@ StatusSlot {
     function timestamp(seconds: real): string {
         return seconds > 0 ? new Date(seconds * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat) : qsTr("unknown")
     }
-    visible: root.service.launchError.length > 0
+    available: root.service.launchError.length > 0
         || (root.service.available && (root.busy || root.problem || root.service.count > 0))
     iconName: "holonight-pkg-manager"
     onActivated: root.service.openPackages()

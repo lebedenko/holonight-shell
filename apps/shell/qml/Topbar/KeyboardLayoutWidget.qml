@@ -7,7 +7,7 @@ StatusSlot {
     id: root
     popupId: "keyboard-layout"
     implicitWidth: KeyboardLayoutService.layoutCode.length > 0 ? 44 : 0
-    visible: implicitWidth > 0
+    available: implicitWidth > 0
     enabled: KeyboardLayoutService.layoutCode.length > 0
 
     Behavior on implicitWidth {

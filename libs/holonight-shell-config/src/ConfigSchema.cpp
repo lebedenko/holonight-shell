@@ -54,6 +54,13 @@ std::vector<SettingMetadata> makeMetadata() {
   };
   add({"bar", "order"}, Config::AggregateValue{("[\"" + defaults.bar.order.join("\",\"") + "\"]").toStdString()},
       "Bar section order");
+  add({"bar", "statuses", "order"},
+      Config::AggregateValue{("[\"" + defaults.bar.status_order.join("\",\"") + "\"]").toStdString()},
+      "Status widget order");
+  for (const auto& id : defaults.bar.status_order) {
+    const auto name = QString(id).replace('_', ' ');
+    add({"bar", "statuses", id.toStdString(), "enabled"}, true, "Show " + name.toStdString() + " in the bar");
+  }
   std::vector<std::string> targets;
   for (const auto& target : BarLayoutConfig::fillTargets()) targets.push_back(target.toStdString());
   text({"bar", "fill_width"}, defaults.bar.fill_width, "Fill width", targets);
@@ -333,6 +340,7 @@ std::vector<Config::Diagnostic> validateConfigTable(const toml::table& table) {
     auto diagnostics = validateValue(*value, field);
     errors.insert(errors.end(), diagnostics.begin(), diagnostics.end());
   }
+  checkStrings(table["bar"]["statuses"]["order"].node(), "bar.statuses.order", errors);
   checkStrings(table["bar"]["order"].node(), "bar.order", errors);
   checkStrings(table["background"]["images"].node(), "background.images", errors);
   validateWidgets(table.get("widget"), errors);

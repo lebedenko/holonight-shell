@@ -6,7 +6,7 @@ StatusSlot {
     id: root
     popupId: "audio"
     implicitWidth: AudioService.available ? 44 : 0
-    visible: implicitWidth > 0
+    available: implicitWidth > 0
     enabled: AudioService.available
 
     Behavior on implicitWidth {

@@ -19,3 +19,10 @@ Regression coverage includes the package writer and validator, ConfigService
 reload, QML composition, animated transitions, empty tray, paused playback,
 window management and the empty bar. Check popup anchors and both output
 layouts in a compositor after changing join or width rules.
+
+Statuses positions persistent slots in normalized widget order. Each slot
+reports availability independently of its inherited visibility so the last
+device can disappear and return while the section is hidden. The layout
+uses animated widths and excludes disabled widgets from spacing. The bar
+omits the frame and both joins when the row is empty. Composition tests
+cover recovery, reordering and popup coordinates.
