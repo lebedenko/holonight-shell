@@ -33,7 +33,7 @@ Item {
                 anchors.centerIn: parent
                 source: button.iconName
                 size: 22
-                normalColor: button.visualFocus ? HoloniightPalette.selectionIndicator : HoloniightPalette.textSecondary
+                normalColor: HoloniightPalette.textSecondary
             }
         }
         Accessible.name: label

@@ -154,6 +154,7 @@ ColumnLayout {
             model: root.dayModel
             Controls.ToolButton {
                 id: dayButton
+                objectName: "sidebarDay-" + index
                 required property var modelData
                 required property int index
                 readonly property bool selected: root.selectedDate === modelData.key
@@ -172,15 +173,18 @@ ColumnLayout {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     role: HnTypographyRole.Caption
-                    font.bold: dayButton.modelData.isToday
+                    font.weight: dayButton.modelData.isToday ? Font.Bold : Font.Normal
                     color: dayButton.modelData.isCurrentMonth ? HoloniightPalette.textPrimary : HoloniightPalette.textMuted
                 }
 
                 background: Rectangle {
                     radius: 4
-                    color: dayButton.selected || dayButton.hovered
-                           ? Qt.alpha(HoloniightPalette.selectionIndicator, 0.16) : "transparent"
-                    border.color: dayButton.visualFocus || dayButton.selected ? HoloniightPalette.selectionIndicator
+                    readonly property bool hot: dayButton.hovered && dayButton.HnInputInteraction.hoverAllowed
+                    color: dayButton.selected ? (hot || dayButton.down ? HoloniightPalette.surfaceSelectedHover : HoloniightPalette.surfaceSelected)
+                           : dayButton.down ? HoloniightPalette.pressedOverlay : hot ? HoloniightPalette.surfaceHover : "transparent"
+                    border.width: dayButton.visualFocus ? HnMetrics.focusBorderWidth : HnMetrics.borderWidth
+                    border.color: dayButton.visualFocus ? HoloniightPalette.borderFocus
+                                  : dayButton.selected ? HoloniightPalette.selectionIndicator
                                   : dayButton.modelData.isToday ? HoloniightPalette.borderPassive : "transparent"
                 }
 
@@ -188,6 +192,7 @@ ColumnLayout {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 3
+                    objectName: "eventMarker"
                     width: 4
                     height: 4
                     radius: 2

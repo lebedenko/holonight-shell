@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Holonight.Core
 import HolonightShell
 
 TestCase {
@@ -42,6 +43,8 @@ TestCase {
         const footer = createTemporaryObject(footerComponent, test);
         const button = findChild(footer, "sidebarSessionButton");
         compare(button.label, "Session");
+        button.forceActiveFocus(Qt.TabFocusReason);
+        compare(button.contentItem.children[0].normalColor, HoloniightPalette.textSecondary);
         const row = button.parent;
         compare(row.children.filter(child => child.label !== undefined).map(child => child.label),
                 ["Settings", "Session"]);

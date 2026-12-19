@@ -59,13 +59,44 @@ TestCase {
         verify(tab.selected)
         compare(tab.iconColor, HoloniightPalette.selectionIndicator)
 
+        tab.forceActiveFocus(Qt.TabFocusReason)
+        compare(tab.background.border.color, HoloniightPalette.borderFocus)
+        compare(tab.background.border.width, HnMetrics.focusBorderWidth)
+        compare(tab.iconColor, HoloniightPalette.selectionIndicator)
         tab.isActive = false
+        compare(tab.background.border.color, HoloniightPalette.borderFocus)
         compare(tab.iconColor, HoloniightPalette.textSecondary)
 
         const spy = signalSpy.createObject(tab, { target: tab, signalName: "clicked" })
         verify(spy)
         tab.clicked()
         compare(spy.count, 1)
+    }
+
+    Component {
+        id: calendarComponent
+        SidebarCalendarGrid { width: 380 }
+    }
+
+    function cleanup() { CalendarService.calendarEvents = [] }
+
+    function test_calendarFocusPreservesTodayAndEvents() {
+        const grid = createTemporaryObject(calendarComponent, this)
+        const days = grid.dayModel.map((day, index) => findChild(grid, "sidebarDay-" + index))
+        compare(days.length, 42)
+        const today = days.find(day => day.modelData.isToday)
+        const other = days.find(day => !day.modelData.isToday && day.modelData.isCurrentMonth)
+        CalendarService.calendarEvents = [{firstDate: grid.selectedDate, lastDate: grid.selectedDate}]
+        verify(today.contentItem.font.bold)
+        verify(findChild(today, "eventMarker").visible)
+        other.forceActiveFocus(Qt.TabFocusReason)
+        compare(other.background.border.color, HoloniightPalette.borderFocus)
+        verify(today.selected && !other.selected)
+        compare(today.background.color, HoloniightPalette.surfaceSelected)
+        keyClick(Qt.Key_Space)
+        verify(other.selected && !today.selected)
+        verify(today.contentItem.font.bold && findChild(today, "eventMarker").visible)
+        compare(grid.agenda.length, 0)
     }
 
     function test_tab_svg_artwork_and_fallback() {
@@ -85,7 +116,12 @@ TestCase {
         tryVerify(() => Qt.colorEqual(pixel(), HoloniightPalette.selectionIndicator))
         compare(artwork.width, 24)
 
+        tab.forceActiveFocus(Qt.TabFocusReason)
+        compare(tab.background.border.color, HoloniightPalette.borderFocus)
+        compare(tab.background.border.width, HnMetrics.focusBorderWidth)
+        compare(tab.iconColor, HoloniightPalette.selectionIndicator)
         tab.isActive = false
+        compare(tab.background.border.color, HoloniightPalette.borderFocus)
         tryVerify(() => Qt.colorEqual(pixel(), HoloniightPalette.textSecondary))
 
         tab.iconSource = "qrc:/missing-sidebar-artwork.svg"

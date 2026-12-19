@@ -26,3 +26,11 @@ navigation while it owns focus. A nested action takes over indication. Whole-row
 hover respects pointer suppression. The adapter index tracks the service ID
 directly so the initial binding can resolve before the combo finishes loading.
 Tests cover cancellation, discovery, removal, hover, press and nested controls.
+
+## V3.2c — Right sidebar
+
+The calendar and tab rail keep quiet selection under a keyboard ring. Today
+sets the caption weight explicitly so the label role cannot reset it. Event
+markers and unread badges remain separate. Footer actions inherit styled
+tool-button focus and keep a stable icon color. Tests exercise six weeks of
+dates, event visibility, active tabs, SVG and canvas artwork, and Session routing.

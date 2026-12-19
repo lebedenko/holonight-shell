@@ -27,8 +27,11 @@ Controls.ToolButton {
     Controls.ToolTip.text: label
     background: Rectangle {
         radius: 6
-        color: root.selected || root.hovered ? Qt.alpha(root.iconColor, 0.12) : "transparent"
-        border.color: root.visualFocus ? HoloniightPalette.selectionIndicator : "transparent"
+        readonly property bool hot: root.hovered && root.HnInputInteraction.hoverAllowed
+        color: root.selected ? (hot || root.down ? HoloniightPalette.surfaceSelectedHover : HoloniightPalette.surfaceSelected)
+               : root.down ? HoloniightPalette.pressedOverlay : hot ? HoloniightPalette.surfaceHover : "transparent"
+        border.width: root.visualFocus ? HnMetrics.focusBorderWidth : HnMetrics.borderWidth
+        border.color: root.visualFocus ? HoloniightPalette.borderFocus : "transparent"
     }
     readonly property bool selected: isActive
     contentItem: Item {

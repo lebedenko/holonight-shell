@@ -1033,6 +1033,7 @@ class FakeNotificationService : public QObject {
 class FakeCalendarService : public QObject {
   Q_OBJECT
   Q_PROPERTY(QString weekStartDay READ weekStartDay CONSTANT)
+  Q_PROPERTY(QVariantList calendarEvents MEMBER calendar_events_ NOTIFY cachedEventsChanged)
   Q_PROPERTY(QAbstractItemModel* upcomingEvents READ upcomingEvents CONSTANT)
   Q_PROPERTY(int upcomingState READ upcomingState CONSTANT)
   Q_PROPERTY(QString lastError READ lastError CONSTANT)
@@ -1045,13 +1046,14 @@ class FakeCalendarService : public QObject {
   [[nodiscard]] int upcomingState() const { return Ready; }
   [[nodiscard]] QString lastError() const { return {}; }
   Q_INVOKABLE void notifySidebarOpened() {}
-  Q_INVOKABLE QVariantList eventsForDates(const QString&, const QString&) const { return {}; }
+  Q_INVOKABLE QVariantList eventsForDates(const QString&, const QString&) const { return calendar_events_; }
 
  Q_SIGNALS:
   void cachedEventsChanged();
 
  private:
   QStringListModel events_;
+  QVariantList calendar_events_;
 };
 
 class FakeSessionIntegrationService : public QObject {
