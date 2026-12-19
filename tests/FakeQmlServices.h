@@ -15,7 +15,6 @@
 #include "MprisService.h"
 #include "OverviewThumbnails.h"
 #include "PackageUpdatesService.h"
-#include "PowerProfilesService.h"
 #include "ResourceMonitorService.h"
 #include "ShellRuntime.h"
 #include "StorageService.h"
@@ -1768,6 +1767,14 @@ class PopupTestSeed : public QObject {
       model->applyAdd(device);
     }
   }
+  Q_INVOKABLE void setBatteryPower(bool present, bool charging) {
+    BatteryStateUpdate update;
+    update.present = present;
+    update.charging = charging;
+    update.discharging = present && !charging;
+    battery_.applyStateUpdate(update);
+  }
+
   Q_INVOKABLE void setBatteryMetrics(bool visible) {
     BatteryStateUpdate update;
     update.health = visible ? 82 : 0;
@@ -2062,12 +2069,34 @@ class FakeNumberedProvider : public QObject, public NumberedWorkspaceProvider {
   void slotActivated(int slot);
 };
 
+class FakePowerProfilesService : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool available MEMBER available_ NOTIFY changed)
+  Q_PROPERTY(QString activeProfile MEMBER active_profile_ NOTIFY changed)
+  Q_PROPERTY(bool hasPerformance MEMBER has_performance_ NOTIFY changed)
+  Q_PROPERTY(bool hasBalanced MEMBER has_balanced_ NOTIFY changed)
+  Q_PROPERTY(bool hasPowerSaver MEMBER has_power_saver_ NOTIFY changed)
+
+ public:
+  Q_INVOKABLE void setProfile(const QString& profile) { Q_EMIT requested(profile); }
+
+ Q_SIGNALS:
+  void changed();
+  void requested(const QString& profile);
+
+ private:
+  bool available_{false};
+  QString active_profile_{QStringLiteral("balanced")};
+  bool has_performance_{true};
+  bool has_balanced_{true};
+  bool has_power_saver_{true};
+};
+
 class FakeQmlServices {
  public:
   FakeQmlServices()
       : battery_(std::make_unique<NullDbusPropertyClient>()),
         audio_(AudioService::SkipInit),
-        power_profiles_(PowerProfilesService::SkipInit),
         topbar_test_seed_(weather_, audio_, battery_, keyboard_layout_, network_, tray_model_) {
     compositor_.publishSnapshotForTest({
         .connected = true,
@@ -2101,10 +2130,6 @@ class FakeQmlServices {
 
     audio_.applyVolume(55);
     audio_.setAvailable(true);
-
-    power_profiles_.applyActiveProfile(QStringLiteral("balanced"));
-    power_profiles_.applyProfiles(
-        {QStringLiteral("power-saver"), QStringLiteral("balanced"), QStringLiteral("performance")});
   }
 
   void seedStorage(const QString& media = {}, std::optional<int> rotationRate = {}) {
@@ -2239,7 +2264,7 @@ class FakeQmlServices {
   StorageService storage_{&storage_controller_};
   PackageUpdatesService package_updates_;
   PopupTestSeed popup_test_seed_{storage_backend_, audio_, battery_};
-  PowerProfilesService power_profiles_;
+  FakePowerProfilesService power_profiles_;
   TrayModel tray_model_{&config_service_};
   FakeKeyboardLayoutService keyboard_layout_;
   FakeNetworkService network_;

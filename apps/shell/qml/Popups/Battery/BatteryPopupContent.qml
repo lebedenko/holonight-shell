@@ -3,17 +3,13 @@ import QtQuick.Layouts
 import HolonightShell
 import Holonight.Core
 
-// Charge hero, optional metrics, and power profiles share the popup measurement contract.
 PopupContentLayout {
     id: root
-    property bool profilesAvailable: PowerProfilesService.available
 
     readonly property bool low: BatteryService.percent < 20 && BatteryService.discharging
     readonly property string stateLabel: BatteryService.charging ? qsTr("Charging") : BatteryService.fullyCharged ? qsTr("Fully charged") : BatteryService.discharging ? qsTr("Discharging") : qsTr("Idle")
     readonly property string timeText: root.formatTimeRemaining(BatteryService.timeRemaining, BatteryService.charging)
     readonly property color dividerColor: Qt.rgba(HoloniightPalette.borderPassive.r, HoloniightPalette.borderPassive.g, HoloniightPalette.borderPassive.b, 0.55)
-    // Keep the caption visible for keyboard focus as well as hover.
-    readonly property string hoveredCaption: saverButton.hovered || saverButton.activeFocus ? saverButton.caption : balancedButton.hovered || balancedButton.activeFocus ? balancedButton.caption : performanceButton.hovered || performanceButton.activeFocus ? performanceButton.caption : ""
 
     function formatTimeRemaining(seconds, charging) {
         if (seconds < 60)
@@ -30,8 +26,6 @@ PopupContentLayout {
 
         return charging ? (duration + " " + qsTr("to full")) : (duration + " " + qsTr("remaining"));
     }
-
-    naturalWidth: profiles.implicitWidth
 
     // Charge hero: large percentage with a smaller percent sign.
     RowLayout {
@@ -102,6 +96,8 @@ PopupContentLayout {
 
     Rectangle {
         Layout.fillWidth: true
+        objectName: "batteryMetricsDivider"
+        visible: BatteryService.health > 0 || BatteryService.chargeCycles > 0
         Layout.topMargin: 2
         Layout.preferredHeight: 1
         color: root.dividerColor
@@ -117,71 +113,6 @@ PopupContentLayout {
         visible: BatteryService.chargeCycles > 0
         label: qsTr("Cycles")
         value: BatteryService.chargeCycles
-    }
-
-    // Power-profile selector — only shown when power-profiles-daemon is available. Caption and
-    // button row are direct children of the outer ColumnLayout so Qt.AlignHCenter centers them
-    // against the full panel width (a nested ColumnLayout collapses to its content width and
-    // left-aligns).
-    HnLabel {
-        Layout.alignment: Qt.AlignHCenter
-        visible: root.profilesAvailable
-        rawText: root.hoveredCaption.length > 0 ? root.hoveredCaption : " "
-        role: HnTypographyRole.Caption
-        color: HoloniightPalette.accentCyan
-        font.weight: Font.Medium
-    }
-
-    RowLayout {
-        id: profiles
-
-        // Disable nested-layout fillWidth so Qt.AlignHCenter centers the intrinsic-width row.
-        Layout.fillWidth: false
-        Layout.alignment: Qt.AlignHCenter
-        Layout.bottomMargin: 2
-        visible: root.profilesAvailable
-        spacing: 22
-
-        ProfileButton {
-            id: saverButton
-
-            profileName: "power-saver"
-            iconName: "power-profile-power-saver-symbolic"
-            caption: qsTr("Power Saver")
-            isActive: PowerProfilesService.activeProfile === "power-saver"
-            isEnabled: PowerProfilesService.hasPowerSaver
-            onActivated: (profile) => {
-                return PowerProfilesService.setProfile(profile);
-            }
-        }
-
-        ProfileButton {
-            id: balancedButton
-
-            objectName: "balancedProfileButton"
-            profileName: "balanced"
-            iconName: "power-profile-balanced-symbolic"
-            caption: qsTr("Balanced")
-            isActive: PowerProfilesService.activeProfile === "balanced"
-            isEnabled: PowerProfilesService.hasBalanced
-            onActivated: (profile) => {
-                return PowerProfilesService.setProfile(profile);
-            }
-        }
-
-        ProfileButton {
-            id: performanceButton
-
-            profileName: "performance"
-            iconName: "power-profile-performance-symbolic"
-            caption: qsTr("Performance")
-            isActive: PowerProfilesService.activeProfile === "performance"
-            isEnabled: PowerProfilesService.hasPerformance
-            onActivated: (profile) => {
-                return PowerProfilesService.setProfile(profile);
-            }
-        }
-
     }
 
     header: Component {

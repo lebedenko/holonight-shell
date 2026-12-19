@@ -183,6 +183,7 @@ TestCase {
         PopupTestSeed.setAudioDeviceCount(0, true)
         controlsEvidence.endPopupFrames()
         PopupTestSeed.setBatteryMetrics(false)
+        PowerProfilesService.available = false
         NetworkService.setNetworkCount(1)
     }
 
@@ -230,20 +231,24 @@ TestCase {
         tryVerify(() => Math.abs(popup.implicitHeight - empty) < 1)
     }
 
-    function test_battery_metrics_resize_but_profile_focus_does_not() {
-        const popup = createTemporaryObject(battery, root, { width: 320, height: 800, profilesAvailable: true })
+    function test_battery_sizes_to_available_metrics() {
+        const popup = createTemporaryObject(battery, root, { width: 320, height: 800 })
         verify(popup)
         waitForRendering(popup)
         const empty = popup.implicitHeight
+        const divider = findChild(popup, "batteryMetricsDivider")
+        verify(!divider.visible)
+        PowerProfilesService.available = true
+        popup.Window.window.update()
+        waitForRendering(popup)
+        verify(!findChild(popup, "balancedProfileButton"))
+        fuzzyCompare(popup.implicitHeight, empty, 1)
         PopupTestSeed.setBatteryMetrics(true)
         tryVerify(() => popup.implicitHeight > empty)
-        const withMetrics = popup.implicitHeight
-        const profile = findChild(popup, "balancedProfileButton")
-        verify(profile)
-        verify(profile.visible)
-        profile.forceActiveFocus()
-        waitForRendering(popup)
-        fuzzyCompare(popup.implicitHeight, withMetrics, 1)
+        verify(divider.visible)
+        PopupTestSeed.setBatteryMetrics(false)
+        tryVerify(() => Math.abs(popup.implicitHeight - empty) < 1)
+        verify(!divider.visible)
     }
 
     Component {

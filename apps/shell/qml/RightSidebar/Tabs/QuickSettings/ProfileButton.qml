@@ -5,7 +5,7 @@ import Holonight.Core
 
 // A circular power-profile toggle. The glyph comes from the system icon theme; theme symbolic icons
 // are near-black (#222) so they are recolored to the state color with HnIcon. The caption is owned
-// by the parent and shown on hover or keyboard focus.
+// by the parent and previews hover or keyboard focus.
 //
 // States: active (cyan disc fill + sharp cyan border + cyan glow), inactive (muted disc), and
 // disabled (dimmed and non-interactive). REQ-F-014..018, REQ-F-024, REQ-F-025.
@@ -23,8 +23,11 @@ Controls.RadioButton {
     implicitWidth: 52
     implicitHeight: 52
     enabled: root.isEnabled
+    // Only a confirmed service update may change the selection.
+    checkable: false
     checked: root.isActive
     Accessible.role: Accessible.RadioButton
+    Accessible.checkable: true
     Accessible.name: root.caption
     Accessible.checked: checked
     opacity: root.enabled ? 1.0 : 0.45

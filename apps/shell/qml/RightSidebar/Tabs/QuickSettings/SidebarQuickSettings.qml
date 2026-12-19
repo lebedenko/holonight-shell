@@ -36,6 +36,10 @@ Item {
             }
         }
 
+        PowerProfilesSection {
+            Layout.fillWidth: true
+        }
+
         ChargeLimitRow {
             Layout.fillWidth: true
         }
