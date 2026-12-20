@@ -103,7 +103,22 @@ TestCase {
     verify(connectedDelegate instanceof HnListDelegate)
     compare(connectedDelegate.subtitle, "Current")
     compare(connectedDelegate.checked, true)
-    compare(connectedDelegate.selectionStyle, HnListDelegate.AccentEdge)
+    list.currentIndex = 1
+    compare(list.itemAtIndex(1).selected, false)
+    compare(connectedDelegate.current, true)
+    compare(connectedDelegate.contentForeground, HoloniightPalette.textPrimary)
+    compare(connectedDelegate.background.color, HoloniightPalette.surfaceSelected)
+    connectedDelegate.keyboardCursor = true
+    compare(connectedDelegate.background.border.width, HnMetrics.focusBorderWidth)
+    connectedDelegate.down = true
+    compare(connectedDelegate.background.color, HoloniightPalette.surfaceSelectedHover)
+    const marker = findChild(connectedDelegate, "currentMarker")
+    verify(marker)
+    compare(marker.color, HoloniightPalette.selectionIndicator)
+    verify(marker.x > connectedDelegate.background.border.width)
+    connectedDelegate.enabled = false
+    compare(connectedDelegate.background.border.width, 0)
+    compare(marker.visible, false)
   }
 
   function test_signal_quality_uses_three_palette_tiers() {

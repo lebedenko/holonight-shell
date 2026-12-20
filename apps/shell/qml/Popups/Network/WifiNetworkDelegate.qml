@@ -9,7 +9,7 @@ import HolonightShell
 
 import "../../Controls"
 
-HnListDelegate {
+ShellCurrentRow {
   id: root
 
   required property int index
@@ -35,8 +35,7 @@ HnListDelegate {
   subtitle: root.connected
             ? qsTr("Current")
             : (root.known ? qsTr("Known") : (root.secured ? qsTr("Secured") : qsTr("Open")))
-  checked: root.connected
-  selectionStyle: HnListDelegate.AccentEdge
+  current: root.connected
   sizeRole: HnControlSize.Large
   dividerVisible: root.showSeparator
   onClicked: {

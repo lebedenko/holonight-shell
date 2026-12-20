@@ -114,6 +114,7 @@ Item {
                 model: LauncherService.availableCategories()
 
                 delegate: HnNavigationDelegate {
+                    selectionStyle: HnNavigationDelegate.AccentEdge
                     id: categoryDelegate
 
                     required property string modelData

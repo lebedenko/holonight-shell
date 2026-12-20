@@ -627,7 +627,7 @@ TestCase {
 
         compare(selectedSlider.accentColor, HoloniightPalette.accentViolet)
         compare(selectedIcon.tintColor, HoloniightPalette.textSecondary)
-        compare(selectedVolume.color, HoloniightPalette.textMuted)
+        compare(selectedVolume.color, HoloniightPalette.textSecondary)
         compare(otherIcon.tintColor, HoloniightPalette.textSecondary)
         compare(otherVolume.color, HoloniightPalette.textMuted)
 
@@ -637,7 +637,7 @@ TestCase {
         const selectedOutput = outputList.itemAtIndex(0)
         compare(findChild(selectedOutput, "deviceVolumeSlider").accentColor, HoloniightPalette.accentCyan)
         compare(findChild(selectedOutput, "deviceIcon").tintColor, HoloniightPalette.textSecondary)
-        compare(findChild(selectedOutput, "deviceVolumeText").color, HoloniightPalette.textMuted)
+        compare(findChild(selectedOutput, "deviceVolumeText").color, HoloniightPalette.textSecondary)
     }
 
     function test_input_level_meter_uses_violet_section_accent() {

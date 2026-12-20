@@ -7,13 +7,14 @@ import Holonight.Core
 import Holonight.Controls
 
 import HolonightShell
+import "../../Controls"
 
 import "AudioMetadataFormat.js" as AudioMetadataFormat
 
 // One device row (output sink or input source): radio-checkmark, icon, name/description,
 // metadata subtitle, volume slider, percentage. Clicking the row (away from the
 // slider) makes this device the default sink/source.
-HnListDelegate {
+ShellCurrentRow {
   id: root
 
   required property var model
@@ -41,7 +42,7 @@ HnListDelegate {
                                                      root.model.sampleRate, root.model.codec)
   subtitlePresentation: HnListDelegate.SingleLine
   leadingContentAlignment: Qt.AlignVCenter
-  checked: root.isDefault
+  current: root.isDefault
   sizeRole: HnControlSize.Large
 
   onClicked: {
@@ -162,7 +163,7 @@ HnListDelegate {
         horizontalAlignment: Text.AlignRight
         rawText: root.volumePct + "%"
         role: HnTypographyRole.Caption
-        color: HoloniightPalette.textMuted
+        color: root.mutedForeground
       }
     }
   }

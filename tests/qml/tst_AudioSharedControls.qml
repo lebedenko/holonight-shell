@@ -188,6 +188,11 @@ TestCase {
         compare(firstDelegate.selected, false)
         compare(defaultDelegate.checked, true)
         compare(defaultDelegate.selected, true)
+        list.currentIndex = 0
+        compare(firstDelegate.selected, false)
+        compare(defaultDelegate.current, true)
+        compare(defaultDelegate.background.color, HoloniightPalette.surfaceSelected)
+        compare(defaultDelegate.contentForeground, HoloniightPalette.textPrimary)
     }
 
     function test_stream_delegate_maps_roles_and_application_controls() {
