@@ -778,8 +778,12 @@ QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_d
     ++group.total_count;
     group.unread_count += item->read ? 0 : 1;
     if (split_by_day) {
-      group.members.append(QVariantMap{
-          {"latestSummary", item->summary}, {"latestBody", item->body}, {"latestTimestampMs", item->timestamp_ms}});
+      QVariantMap member{
+          {"latestSummary", item->summary}, {"latestBody", item->body}, {"latestTimestampMs", item->timestamp_ms}};
+      if (item->app_name == QStringLiteral("Bluetooth")) {
+        member.insert(QStringLiteral("appIcon"), item->app_icon);
+      }
+      group.members.append(member);
     }
   }
 

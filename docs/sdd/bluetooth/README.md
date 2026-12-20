@@ -29,6 +29,13 @@ including failures to trust or connect after pairing. The popup retains its inli
 error guidance, and explicit cancellations produce no alert. The session
 notification daemon applies its Do Not Disturb, filtering and history rules.
 
+Alerts use the symbolic variant of the BlueZ device icon, falling back to
+`bluetooth-symbolic` when unavailable. Connected devices retain the last icon
+through missing metadata and removal. Pairing, trust and connection failures
+use the icon captured at the start of the action. Toast and history members
+keep their own icons. The `x-holonight-bluetooth` hint lets the shell show one
+generic Bluetooth rule without overriding the icon on individual alerts.
+
 A connected device alerts at 20% battery or below, including a first reading
 of 0%. A valid reading above 25% rearms the alert. Disconnecting, reconnecting
 or losing the reading preserves the alert state for the shell session.

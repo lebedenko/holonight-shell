@@ -1,6 +1,10 @@
 #include "BluetoothService.h"
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QIcon>
+#include <QImage>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <gtest/gtest.h>
@@ -37,10 +41,32 @@ class BluetoothFake : public BluetoothBackend {
 };
 class BluetoothNotifications : public testing::Test {
  protected:
-  BluetoothService::NotificationSender sender() {
-    return [this](const QString& summary, const QString& body) { notifications.append({summary, body}); };
+  void SetUp() override {
+    ASSERT_TRUE(theme.isValid());
+    ASSERT_TRUE(QDir(theme.path()).mkpath("Test/24"));
+    QFile index(theme.filePath("Test/index.theme"));
+    ASSERT_TRUE(index.open(QIODevice::WriteOnly));
+    index.write("[Icon Theme]\nName=Test\nDirectories=24\n[24]\nSize=24\n");
+    index.close();
+    QImage image(24, 24, QImage::Format_ARGB32);
+    image.fill(Qt::black);
+    for (const auto* name : {"input-keyboard", "audio-headphones", "custom-device"}) {
+      ASSERT_TRUE(image.save(theme.filePath(QString("Test/24/%1-symbolic.png").arg(name))));
+    }
+    QIcon::setThemeSearchPaths({theme.path()});
+    QIcon::setThemeName("Test");
+    backend.devices.first().icon = "input-keyboard";
   }
 
+  QTemporaryDir theme;
+  BluetoothService::NotificationSender sender() {
+    return [this](const QString& summary, const QString& body, const QString& icon) {
+      icons.append(icon);
+      notifications.append({summary, body});
+    };
+  }
+
+  QStringList icons;
   BluetoothFake backend;
   QList<QPair<QString, QString>> notifications;
 };
@@ -151,6 +177,55 @@ TEST(BluetoothPresentation, CancelingIncomingKeyboardDisplayCancelsBlueZPairing)
   EXPECT_TRUE(adapter.interaction().isEmpty());
 }
 
+TEST_F(BluetoothNotifications, KeepsDeviceIconsAcrossMissingMetadataAndRemoval) {
+  BluetoothService service(&backend, nullptr, sender());
+  QCoreApplication::processEvents();
+  auto headphones = backend.devices.first();
+  headphones.id = "headphones";
+  headphones.alias = "Headphones";
+  headphones.icon = "audio-headphones-symbolic";
+  backend.devices.first().connected = true;
+  backend.publish();
+  QCoreApplication::processEvents();
+  EXPECT_EQ(icons, QStringList{"input-keyboard-symbolic"});
+
+  headphones.connected = true;
+  backend.devices.append(headphones);
+  backend.publish();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(icons.size(), 2);
+  EXPECT_EQ(icons.last(), "audio-headphones-symbolic");
+
+  backend.devices.first().icon.clear();
+  backend.devices.first().battery = 10;
+  backend.publish();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(icons.size(), 3);
+  EXPECT_EQ(notifications.last().first, "Bluetooth battery low");
+  EXPECT_EQ(icons.last(), "input-keyboard-symbolic");
+  backend.devices.removeFirst();
+  backend.publish();
+  QCoreApplication::processEvents();
+  ASSERT_EQ(icons.size(), 4);
+  EXPECT_EQ(notifications.last().first, "Bluetooth device disconnected");
+  EXPECT_EQ(icons.last(), "input-keyboard-symbolic");
+}
+
+TEST_F(BluetoothNotifications, ResolvesAdditionalSymbolicNamesAndFallsBackForMissingArtwork) {
+  BluetoothService service(&backend, nullptr, sender());
+  QCoreApplication::processEvents();
+  for (const auto* icon : {"", "missing-device", "custom-device"}) {
+    auto device = backend.devices.first();
+    device.id = QString::number(backend.devices.size());
+    device.icon = icon;
+    device.connected = true;
+    backend.devices.append(device);
+    backend.publish();
+    QCoreApplication::processEvents();
+  }
+  EXPECT_EQ(icons, (QStringList{"bluetooth-symbolic", "bluetooth-symbolic", "custom-device-symbolic"}));
+}
+
 TEST_F(BluetoothNotifications, BaselinesStartupAndRecoveryAndTracksNonSelectedDevices) {
   backend.devices.first().adapterId = "off";
   backend.devices.first().connected = true;
@@ -245,6 +320,7 @@ TEST_F(BluetoothNotifications, ReportsOnlyRequestedActionFailuresAndKeepsInlineG
     EXPECT_TRUE(service.errorMessage().contains("Try the operation again."));
   }
   ASSERT_EQ(notifications.size(), 3);
+  EXPECT_EQ(icons, QStringList(3, "input-keyboard-symbolic"));
   for (const auto& notification : notifications) {
     EXPECT_EQ(notification.first, "Bluetooth action failed");
     EXPECT_TRUE(notification.second.startsWith("Keyboard"));
@@ -272,6 +348,7 @@ TEST_F(BluetoothNotifications, ReportsPartialPairingFailures) {
     EXPECT_TRUE(notifications.last().second.contains(service.errorMessage()));
   }
   ASSERT_EQ(notifications.size(), 2);
+  EXPECT_EQ(icons, QStringList(2, "input-keyboard-symbolic"));
   EXPECT_TRUE(notifications.first().second.contains("Device paired, but trusting failed."));
   EXPECT_TRUE(notifications.last().second.contains("Device paired and trusted, but connecting failed."));
 }

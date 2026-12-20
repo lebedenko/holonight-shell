@@ -3,6 +3,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QIcon>
 
 #include <algorithm>
 #include <utility>
@@ -12,13 +13,14 @@ QString label(const BluetoothDevice& device);
 constexpr int kLowBatteryPercent = 20;
 constexpr int kBatteryRearmPercent = 25;
 
-void sendDesktopNotification(const QString& summary, const QString& body) {
+void sendDesktopNotification(const QString& summary, const QString& body, const QString& icon) {
   auto message = QDBusMessage::createMethodCall(
       QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
       QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
-  const QVariantMap hints{{QStringLiteral("urgency"), QVariant::fromValue(uchar{1})}};
-  message.setArguments({QStringLiteral("Bluetooth"), uint{0}, QStringLiteral("bluetooth"), summary,
-                        body.toHtmlEscaped(), QStringList{}, hints, -1});
+  const QVariantMap hints{{QStringLiteral("urgency"), QVariant::fromValue(uchar{1})},
+                          {QStringLiteral("x-holonight-bluetooth"), true}};
+  message.setArguments(
+      {QStringLiteral("Bluetooth"), uint{0}, icon, summary, body.toHtmlEscaped(), QStringList{}, hints, -1});
   QDBusConnection::sessionBus().asyncCall(message);
 }
 
@@ -297,17 +299,37 @@ void BluetoothService::update() {
   reconcileDiscovery();
   emit changed();
 }
+BluetoothService::NotificationContext BluetoothService::notificationContext(const QString& id,
+                                                                            const BluetoothDevice* device) const {
+  auto context = connected_devices_.value(id, {id, QStringLiteral("bluetooth-symbolic")});
+  if (!device) {
+    return context;
+  }
+  const auto name = label(*device);
+  if (!name.isEmpty()) {
+    context.name = name;
+  }
+  if (!device->icon.isEmpty()) {
+    auto icon = device->icon;
+    if (!icon.endsWith("-symbolic")) {
+      icon += QStringLiteral("-symbolic");
+    }
+    context.icon = !icon.contains('/') && QIcon::hasThemeIcon(icon) ? icon : QStringLiteral("bluetooth-symbolic");
+  }
+  return context;
+}
+
 void BluetoothService::reconcileDeviceNotifications() {
   if (!available()) {
     return;
   }
-  QHash<QString, QString> connected;
+  QHash<QString, NotificationContext> connected;
   for (const auto& device : controller_->devices()->items()) {
     if (device.connected) {
-      const auto name = label(device);
-      connected.insert(device.id, name.isEmpty() ? connected_devices_.value(device.id, device.id) : name);
+      const auto context = notificationContext(device.id, &device);
+      connected.insert(device.id, context);
       if (has_connection_baseline_ && !connected_devices_.contains(device.id)) {
-        notify_(tr("Bluetooth device connected"), connected.value(device.id));
+        notify_(tr("Bluetooth device connected"), context.name, context.icon);
       }
     }
     if (!device.battery || *device.battery < 0 || *device.battery > 100) {
@@ -317,14 +339,15 @@ void BluetoothService::reconcileDeviceNotifications() {
       low_battery_alerted_.remove(device.id);
     } else if (device.connected && *device.battery <= kLowBatteryPercent && !low_battery_alerted_.contains(device.id)) {
       low_battery_alerted_.insert(device.id);
+      const auto context = connected.value(device.id);
       notify_(tr("Bluetooth battery low"),
-              tr("%1 reports %2% battery.").arg(connected.value(device.id), QString::number(*device.battery)));
+              tr("%1 reports %2% battery.").arg(context.name, QString::number(*device.battery)), context.icon);
     }
   }
   if (has_connection_baseline_) {
     for (auto it = connected_devices_.cbegin(); it != connected_devices_.cend(); ++it) {
       if (!connected.contains(it.key())) {
-        notify_(tr("Bluetooth device disconnected"), it.value());
+        notify_(tr("Bluetooth device disconnected"), it->name, it->icon);
       }
     }
   }
@@ -425,8 +448,7 @@ void BluetoothService::action(const QString& identifier, const QString& action, 
   if (notify_ && (operation == BluetoothOperation::Pair || operation == BluetoothOperation::Connect ||
                   operation == BluetoothOperation::Disconnect)) {
     const auto device = controller_->devices()->find(identifier);
-    const auto name = device ? label(*device) : QString{};
-    action_notifications_.insert(request, name.isEmpty() ? identifier : name);
+    action_notifications_.insert(request, notificationContext(identifier, device ? &*device : nullptr));
   }
   if (operation == BluetoothOperation::Pair) {
     chain_request_ = request;
@@ -464,8 +486,8 @@ void BluetoothService::completePairing(const BluetoothResult& result) {
           chain_operation_, pairing_, chain_operation_ == BluetoothOperation::Trust ? QVariant(true) : QVariant{});
       const auto notification = action_notifications_.constFind(result.requestId);
       if (notification != action_notifications_.cend()) {
-        const auto name = notification.value();
-        action_notifications_.insert(chain_request_, name);
+        const auto context = notification.value();
+        action_notifications_.insert(chain_request_, context);
       }
     } else {
       pairing_.clear();
@@ -492,7 +514,7 @@ void BluetoothService::completed(const BluetoothResult& result) {
   const auto notification = action_notifications_.constFind(result.requestId);
   if (notification != action_notifications_.cend() && !result.succeeded() && !result.errorName.endsWith("Canceled") &&
       !result.errorName.endsWith("Cancelled")) {
-    notify_(tr("Bluetooth action failed"), tr("%1\n%2").arg(notification.value(), error_));
+    notify_(tr("Bluetooth action failed"), tr("%1\n%2").arg(notification->name, error_), notification->icon);
   }
   completePairing(result);
   action_notifications_.remove(result.requestId);

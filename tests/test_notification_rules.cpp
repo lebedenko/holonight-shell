@@ -212,6 +212,22 @@ TEST(NotificationRuleStore,
   QFile::setPermissions(rules_dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
 }
 
+TEST(NotificationRuleModel, ShellBluetoothDevicesShareOneGenericIcon) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  NotificationRuleStore store(rulesPath(dir));
+  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  auto data = makeNotification("Bluetooth", {}, "input-keyboard-symbolic");
+  model.ensureApp(data);
+  EXPECT_EQ(model.index(0).data(NotificationRuleModel::DisplayIconRole).toString(), data.app_icon);
+  data.hints.insert("x-holonight-bluetooth", true);
+  model.ensureApp(data);
+  data.app_icon = "audio-headphones-symbolic";
+  model.ensureApp(data);
+  ASSERT_EQ(model.rowCount(), 1);
+  EXPECT_EQ(model.index(0).data(NotificationRuleModel::DisplayIconRole).toString(), "bluetooth-symbolic");
+}
+
 TEST(NotificationRuleModel, RoleNamesExposeQmlContract) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
