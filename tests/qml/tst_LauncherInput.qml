@@ -78,6 +78,40 @@ TestCase {
         return launcher
     }
 
+    function test_initial_browse_navigation_data() {
+        return [
+            {tag: "down", key: Qt.Key_Down, first: 0},
+            {tag: "tab", key: Qt.Key_Tab, first: 0},
+            {tag: "up", key: Qt.Key_Up, first: 2},
+            {tag: "backtab", key: Qt.Key_Backtab, first: 2}
+        ]
+    }
+
+    function test_initial_browse_navigation(data) {
+        const list = findChild(createLauncher(), "launcherBrowseList")
+        verify(!list.currentItem.keyboardCursor)
+        keyClick(data.key)
+        compare(list.currentIndex, data.first)
+        const row = list.currentItem
+        verify(row.keyboardCursor && row.trailingItem)
+        keyClick(data.key)
+        compare(list.currentIndex, 1)
+        verify(list.currentItem.keyboardCursor && list.currentItem.trailingItem)
+        verify(!row.keyboardCursor && !row.trailingItem)
+    }
+
+    function test_down_advances_from_pointer_target() {
+        const list = findChild(createLauncher(), "launcherBrowseList")
+        const row = list.itemAtIndex(0)
+        mouseMove(list, 1, list.height - 1)
+        mouseMove(row, row.width / 2, row.height / 2)
+        compare(list.currentIndex, 0)
+        verify(!row.keyboardCursor)
+        keyClick(Qt.Key_Down)
+        compare(list.currentIndex, 1)
+        verify(list.currentItem.keyboardCursor)
+    }
+
     function test_movement_within_hovered_row_restores_pointer_after_keyboard() {
         const launcher = createLauncher()
         const row = findChild(launcher, "launcherBrowseList").itemAtIndex(1)
@@ -171,11 +205,14 @@ TestCase {
         const launcher = createLauncher()
         const list = findChild(launcher, "launcherBrowseList")
         keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Down)
         verify(list.itemAtIndex(1).trailingItem)
         launcher.resetAndFocus()
         launcher.forceReopen()
         wait(200)
         compare(list.itemAtIndex(0).trailingItem, null)
+        keyClick(Qt.Key_Down)
+        verify(list.itemAtIndex(0).trailingItem)
         keyClick(Qt.Key_Return)
         compare(LauncherService.lastLaunchedIndex, 0)
     }

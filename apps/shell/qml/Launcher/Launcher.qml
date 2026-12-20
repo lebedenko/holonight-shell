@@ -47,8 +47,11 @@ Item {
         // Search delegates also contain action rows; headers and filtered rows
         // have no selectable child at this point.
         const target = root.isSearchMode ? row.childAt(rowPoint.x, rowPoint.y) : row
-        if (target && target.visible && target.enabled)
+        if (target && target.visible && target.enabled) {
+            if (!root.isSearchMode)
+                root.resultsNavigated = true
             LauncherService.setSelectedIndex(index)
+        }
     }
 
     function resetAndFocus() {
@@ -240,7 +243,12 @@ Item {
                 }
                 onTextEdited: root.resultsNavigated = true
                 onMoveSelection: function(delta) {
+                    // The initial browse target already accepts Enter before its ring is shown.
+                    const revealFirst = !root.resultsNavigated && !root.clipboardMode
+                        && !root.isSearchMode && delta > 0 && LauncherService.selectedIndex === 0
                     root.resultsNavigated = true
+                    if (revealFirst)
+                        return
                     if (!root.clipboardMode) {
                         LauncherService.moveSelection(delta)
                     } else if (clipboardList.count > 0) {
@@ -336,6 +344,10 @@ Item {
                             required property string desktopFile
 
                             width: ListView.view.width
+                            leftInset: HnMetrics.focusBorderWidth
+                            rightInset: HnMetrics.focusBorderWidth
+                            topInset: HnMetrics.focusBorderWidth
+                            bottomInset: HnMetrics.focusBorderWidth
                             isBestMatch: false
                             candidate: index === LauncherService.selectedIndex
                             keyboardCursor: candidate && root.showResultCursor
