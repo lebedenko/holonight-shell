@@ -43,6 +43,7 @@ ShellCurrentRow {
   subtitlePresentation: HnListDelegate.SingleLine
   leadingContentAlignment: Qt.AlignVCenter
   current: root.isDefault
+  selectionAccent: root.accentColor
   sizeRole: HnControlSize.Large
 
   onClicked: {

@@ -61,6 +61,7 @@ TestCase {
         launcher = createTemporaryObject(launcherComponent, test)
         verify(launcher)
         wait(200) // Wait through the production 150 ms opening animation.
+        compare(findChild(launcher, "launcherBrowseList").itemAtIndex(0).trailingItem, null)
         compare(LauncherService.selectedIndex, 0)
         keyClick(Qt.Key_Return)
         compare(LauncherService.lastLaunchedIndex, 0)
@@ -87,9 +88,12 @@ TestCase {
         compare(launcher.HnInputInteraction.hoverAllowed, false)
         const first = findChild(launcher, "launcherBrowseList").itemAtIndex(0)
         verify(first.keyboardCursor && first.candidate && !first.selected)
+        verify(first.trailingItem)
         mouseMove(row, row.width / 2 + 2, row.height / 2)
         compare(LauncherService.selectedIndex, 1)
         verify(row.candidate && !row.selected && !row.keyboardCursor)
+        compare(row.trailingItem, null)
+        compare(first.trailingItem, null)
         keyClick(Qt.Key_Return)
         compare(LauncherService.lastLaunchedIndex, 1)
     }
@@ -161,6 +165,19 @@ TestCase {
         row.enabled = false
         mouseMove(row, row.width / 2, row.height / 2)
         compare(LauncherService.selectedIndex, 1)
+    }
+
+    function test_reopen_after_keyboard_navigation_hides_hint() {
+        const launcher = createLauncher()
+        const list = findChild(launcher, "launcherBrowseList")
+        keyClick(Qt.Key_Down)
+        verify(list.itemAtIndex(1).trailingItem)
+        launcher.resetAndFocus()
+        launcher.forceReopen()
+        wait(200)
+        compare(list.itemAtIndex(0).trailingItem, null)
+        keyClick(Qt.Key_Return)
+        compare(LauncherService.lastLaunchedIndex, 0)
     }
 
     function test_reentry_and_reopen_require_movement_for_selection() {

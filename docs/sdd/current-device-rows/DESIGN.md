@@ -16,9 +16,12 @@ borderFocus ring identifies the keyboard target. Disabled rows suppress
 both without changing device state. Use primary and secondary text on tint.
 
 Wi-Fi cyan, blue and urgent indicate strong (75% or better), intermediate
-(40–74%) and weak signal alongside the percentage and bars. Audio cyan
-identifies output and violet identifies input on the radio and volume
-controls. These convey information independently of the system accent.
+(40–74%) and weak signal alongside the percentage and bars. Wi-Fi keeps
+the system selection accent. Audio sets `selectionAccent` to cyan for
+output, blue for applications and violet for input. The marker and tint
+follow the section color while the theme supplies each state's opacity.
+Application rows follow the list cursor without checking a device. Their
+sliders and symbolic icons use blue. Full-color artwork keeps its colors.
 
 Verify all three signal tiers, both audio directions, pointer and keyboard
 activation, nested mute and volume controls, disabled state and a cursor away

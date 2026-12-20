@@ -19,6 +19,9 @@ Item {
     readonly property int panelWidth: Math.min(1100, root.width - 32)
     readonly property int panelHeight: Math.min(560, root.height - 96)
     property bool ready: false
+    // Window input modality can survive closing and reopening the launcher.
+    property bool resultsNavigated: false
+    readonly property bool showResultCursor: resultsNavigated && root.HnInputInteraction.keyboardInput
     property double clipboardNowMs: Date.now()
     readonly property bool clipboardMode: LauncherSurface.clipboardMode
     readonly property bool isSearchMode: LauncherService.query.length > 0
@@ -49,6 +52,7 @@ Item {
     }
 
     function resetAndFocus() {
+        root.resultsNavigated = false
         root.HnInputInteraction.suppressHover()
         searchField.clearInput()
         ClipboardHistory.query = ""
@@ -95,6 +99,7 @@ Item {
     }
 
     function forceReopen() {
+        root.resultsNavigated = false
         root.HnInputInteraction.suppressHover()
         closeAnimation.stop()
         panel.scale = 0.95
@@ -233,7 +238,9 @@ Item {
                         clipboardList.currentIndex = clipboardList.count > 0 ? 0 : -1
                     }
                 }
+                onTextEdited: root.resultsNavigated = true
                 onMoveSelection: function(delta) {
+                    root.resultsNavigated = true
                     if (!root.clipboardMode) {
                         LauncherService.moveSelection(delta)
                     } else if (clipboardList.count > 0) {
@@ -285,6 +292,7 @@ Item {
                     appIconName: modelData.files ? "folder" : "edit-paste"
                     previewSource: modelData.image ? "image://clipboard/" + entryId : ""
                     candidate: index === clipboardList.currentIndex
+                    keyboardCursor: candidate && root.showResultCursor
                     onActivated: root.restoreClipboard(clipboardRow)
                 }
 
@@ -330,6 +338,7 @@ Item {
                             width: ListView.view.width
                             isBestMatch: false
                             candidate: index === LauncherService.selectedIndex
+                            keyboardCursor: candidate && root.showResultCursor
                             appName: name
                             appSubtitle: model.subtitle
                             appIconName: iconName
@@ -425,6 +434,7 @@ Item {
                                 visible: !searchDelegate.isAction
                                 isBestMatch: searchDelegate.index === 0
                                 candidate: searchDelegate.index === LauncherService.selectedIndex
+                                keyboardCursor: candidate && root.showResultCursor
                                 appName: searchDelegate.name
                                 appSubtitle: searchDelegate.subtitle
                                 appIconName: searchDelegate.iconName
@@ -437,7 +447,7 @@ Item {
                                 width: parent.width
                                 visible: searchDelegate.isAction
                                 keyboardCursor: searchDelegate.index === LauncherService.selectedIndex
-                                                && root.HnInputInteraction.keyboardInput
+                                                && root.showResultCursor
                                 actionName: searchDelegate.name
                                 parentAppName: searchDelegate.actionParent
                                 actionExec: searchDelegate.actionExec

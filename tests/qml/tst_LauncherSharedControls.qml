@@ -112,6 +112,7 @@ TestCase {
         compare(row.selected, false)
         compare(row.sizeRole, HnControlSize.Hero)
         compare(row.implicitHeight, 76)
+        row.keyboardCursor = true
         tryVerify(function() { return row.trailingItem !== null })
         compare(row.trailingItem.accessibleText, "Return")
         compare(row.trailingItem.keyGroups[0][0], Qt.Key_Return)
@@ -127,22 +128,20 @@ TestCase {
     function test_result_hint_tracks_candidate_and_keyboard_focus_outline() {
         const row = createTemporaryObject(resultRowComponent, root, { "candidate": true })
         verify(row)
-        tryVerify(function() { return row.trailingItem !== null })
+        row.keyboardCursor = false
+        compare(row.trailingItem, null)
         const outline = findChild(row, "hnSelectableDelegateOutline")
         verify(outline)
-        compare(row.trailingItem.background.color.a, 0)
-        compare(row.trailingItem.borderColor, HoloniightPalette.selectionIndicator)
-        compare(row.trailingItem.foregroundColor, row.outlineColor)
-
         row.keyboardCursor = true
+        tryVerify(() => row.trailingItem !== null)
+        compare(row.trailingItem.background.color.a, 0)
         compare(row.selected, false)
         compare(outline.border.color, HoloniightPalette.borderFocus)
         compare(row.trailingItem.borderColor, outline.border.color)
         compare(row.trailingItem.foregroundColor, outline.border.color)
 
         row.enabled = false
-        compare(row.trailingItem.borderColor, outline.border.color)
-        compare(row.trailingItem.foregroundColor, outline.border.color)
+        tryVerify(() => row.trailingItem === null)
     }
 
     function test_browse_panel_uses_shared_recent_category_and_empty_components() {
@@ -169,6 +168,10 @@ TestCase {
         category.clicked()
         compare(LauncherService.activeCategory, "Internet")
         compare(category.checked, true)
+        compare(category.selectionStyle, HnNavigationDelegate.Fill)
+        verify(category.solidSelection)
+        compare(category.contentForeground, HoloniightPalette.onPrimary)
+        compare(category.background.radius, HnAppearance.roundedRadius(HnSurfaceRole.Control, category.width, category.height, HnAppearance.revision))
         compare(category.leadingItem.iconColor, category.contentForeground)
 
         RecentAppsTracker.setEmpty(true)

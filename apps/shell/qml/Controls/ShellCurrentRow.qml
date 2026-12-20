@@ -8,6 +8,12 @@ HnListDelegate {
   id: root
 
   required property bool current
+  property color selectionAccent: HoloniightPalette.selectionIndicator
+
+  function selectionTint(token: color): color {
+    return Qt.alpha(root.selectionAccent, token.a)
+  }
+
   currentItemSelects: false
   checked: root.current
   solidSelection: false
@@ -21,8 +27,8 @@ HnListDelegate {
     readonly property bool focused: root.enabled && (root.visualFocus || root.keyboardCursor)
     radius: HnAppearance.roundedRadius(HnSurfaceRole.Control, width, height, HnAppearance.revision)
     color: !root.enabled ? "transparent"
-         : root.current ? (hoverActive || root.down ? HoloniightPalette.surfaceSelectedHover
-                                                    : HoloniightPalette.surfaceSelected)
+         : root.current ? (hoverActive || root.down ? root.selectionTint(HoloniightPalette.surfaceSelectedHover)
+                                                    : root.selectionTint(HoloniightPalette.surfaceSelected))
          : root.down ? HoloniightPalette.surfaceElevated
          : hoverActive ? HoloniightPalette.surfaceHover : "transparent"
     border.width: focused ? HnMetrics.focusBorderWidth : 0
@@ -34,7 +40,7 @@ HnListDelegate {
       anchors.margins: panel.border.width
       radius: Math.max(0, panel.radius - anchors.margins)
       visible: root.enabled && root.current && root.down
-      color: HoloniightPalette.surfaceSelected
+      color: root.selectionTint(HoloniightPalette.surfaceSelected)
       Accessible.ignored: true
     }
 
@@ -46,7 +52,7 @@ HnListDelegate {
       height: Math.max(0, panel.height - 2 * Math.max(panel.radius, HnMetrics.focusBorderWidth))
       width: 2 * HnMetrics.borderWidth
       visible: root.enabled && root.current
-      color: HoloniightPalette.selectionIndicator
+      color: root.selectionAccent
       Accessible.ignored: true
     }
   }

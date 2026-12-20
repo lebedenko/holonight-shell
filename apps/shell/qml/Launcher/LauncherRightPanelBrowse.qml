@@ -114,7 +114,6 @@ Item {
                 model: LauncherService.availableCategories()
 
                 delegate: HnNavigationDelegate {
-                    selectionStyle: HnNavigationDelegate.AccentEdge
                     id: categoryDelegate
 
                     required property string modelData
@@ -124,6 +123,10 @@ Item {
                     title: modelData
                     badgeText: String(LauncherService.countForCategory(modelData))
                     checked: root.activeCategory === modelData
+                    palette.windowText: categoryDelegate.enabled ? HoloniightPalette.textPrimary : HoloniightPalette.textDisabled
+                    palette.base: HoloniightPalette.surface
+                    palette.highlight: HoloniightPalette.primary
+                    palette.highlightedText: HoloniightPalette.onPrimary
                     sizeRole: HnControlSize.Normal
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32

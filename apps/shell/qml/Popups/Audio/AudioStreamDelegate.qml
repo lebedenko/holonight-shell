@@ -7,11 +7,11 @@ import Holonight.Components
 import Holonight.Controls
 
 import HolonightShell
+import "../../Controls"
 
 // One grouped playback application row: app icon, application name,
-// stream-count or media subtitle, volume slider, percentage, disabled "..." placeholder. Application
-// streams always use the cyan accent (no per-section accent, no default concept).
-HnListDelegate {
+// stream-count or media subtitle, volume slider, percentage, disabled "..." placeholder.
+ShellCurrentRow {
   id: root
 
   required property var model
@@ -20,7 +20,11 @@ HnListDelegate {
   implicitWidth: 480
   implicitHeight: 64
 
-  readonly property color accentColor: HoloniightPalette.accentCyan
+  // The list cursor selects a stream without marking it as a default device.
+  checked: false
+  currentItemSelects: true
+  current: root.selected
+  selectionAccent: HoloniightPalette.accentBlue
   readonly property int volumePct: root.model.volume ?? 0
   readonly property string iconName: root.model.iconName ?? ""
   readonly property string appName: root.model.application ?? ""
@@ -39,7 +43,7 @@ HnListDelegate {
       iconName: root.iconName
       fallbackIconName: "audio-x-generic"
       iconSize: 28
-      tintColor: root.accentColor
+      tintColor: root.selectionAccent
       width: 28
       height: 28
     }
@@ -55,7 +59,7 @@ HnListDelegate {
         Layout.preferredWidth: root.width < 520 ? 100 : 180
         Layout.alignment: Qt.AlignVCenter
         value: root.volumePct
-        accentColor: root.accentColor
+        accentColor: root.selectionAccent
         muted: root.model.muted ?? false
         accessibleName: qsTr("%1 volume").arg(root.appName)
         onValueChanging: (value) => AudioService.playbackApplications.setVolume(root.model.applicationKey, value)
@@ -70,7 +74,7 @@ HnListDelegate {
         horizontalAlignment: Text.AlignRight
         rawText: root.volumePct + "%"
         role: HnTypographyRole.Caption
-        color: HoloniightPalette.textMuted
+        color: root.mutedForeground
       }
 
       Item {

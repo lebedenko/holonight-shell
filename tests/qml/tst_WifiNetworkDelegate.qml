@@ -108,6 +108,7 @@ TestCase {
     compare(connectedDelegate.current, true)
     compare(connectedDelegate.contentForeground, HoloniightPalette.textPrimary)
     compare(connectedDelegate.background.color, HoloniightPalette.surfaceSelected)
+    compare(connectedDelegate.selectionAccent, HoloniightPalette.selectionIndicator)
     connectedDelegate.keyboardCursor = true
     compare(connectedDelegate.background.border.width, HnMetrics.focusBorderWidth)
     connectedDelegate.down = true

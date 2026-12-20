@@ -51,7 +51,7 @@ Item {
         objectName: "rowBackground-" + root.record.id
         anchors.fill: parent
         radius: 8
-        color: mainButton.down ? HoloniightPalette.pressedOverlay
+        color: mainButton.down ? HoloniightPalette.surfaceElevated
                : rowHover.hovered && root.HnInputInteraction.hoverAllowed ? HoloniightPalette.surfaceHover
                : root.expanded ? HoloniightPalette.surfaceRaised : "transparent"
         border.width: root.keyboardCursor ? HnMetrics.focusBorderWidth : root.expanded ? HnMetrics.borderWidth : 0

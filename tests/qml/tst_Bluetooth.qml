@@ -245,8 +245,9 @@ TestCase {
         mouseMove(row, 80, 32);
         compare(background.color, HoloniightPalette.surfaceHover);
         mousePress(row, 80, 32);
-        compare(background.color, HoloniightPalette.pressedOverlay);
+        compare(background.color, HoloniightPalette.surfaceElevated);
         mouseRelease(row, 80, 32);
+        compare(background.color, HoloniightPalette.surfaceHover);
         mouseMove(testCase, 499, 699);
         tryCompare(background, "color", "#00000000");
     }

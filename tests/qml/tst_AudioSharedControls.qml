@@ -191,7 +191,8 @@ TestCase {
         list.currentIndex = 0
         compare(firstDelegate.selected, false)
         compare(defaultDelegate.current, true)
-        compare(defaultDelegate.background.color, HoloniightPalette.surfaceSelected)
+        compare(defaultDelegate.background.color, Qt.alpha(HoloniightPalette.accentCyan, HoloniightPalette.surfaceSelected.a))
+        compare(findChild(defaultDelegate, "currentMarker").color, HoloniightPalette.accentCyan)
         compare(defaultDelegate.contentForeground, HoloniightPalette.textPrimary)
     }
 
@@ -210,8 +211,13 @@ TestCase {
         compare(delegate.sizeRole, HnControlSize.Large)
         compare(delegate.implicitHeight, 64)
         tryVerify(function() { return delegate.leadingItem !== null && delegate.trailingItem !== null })
+        compare(findChild(delegate, "streamIcon").tintColor, HoloniightPalette.accentBlue)
+        compare(findChild(delegate, "streamVolumeSlider").accentColor, HoloniightPalette.accentBlue)
+        compare(findChild(delegate, "currentMarker").color, HoloniightPalette.accentBlue)
+        compare(delegate.background.color, Qt.alpha(HoloniightPalette.accentBlue, HoloniightPalette.surfaceSelected.a))
         compare(findChild(delegate, "streamVolumeSlider").value, 38)
         compare(findChild(delegate, "streamVolumeText").text, "38%")
+        compare(findChild(delegate, "streamVolumeText").color, HoloniightPalette.textSecondary)
         verify(findChild(delegate, "streamMoreOptionsButton"))
     }
 

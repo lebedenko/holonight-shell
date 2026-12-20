@@ -626,6 +626,11 @@ TestCase {
         const otherVolume = findChild(otherInput, "deviceVolumeText")
 
         compare(selectedSlider.accentColor, HoloniightPalette.accentViolet)
+        compare(findChild(selectedInput, "currentMarker").color, HoloniightPalette.accentViolet)
+        selectedInput.keyboardCursor = true
+        selectedInput.down = true
+        compare(selectedInput.background.color, Qt.alpha(HoloniightPalette.accentViolet, HoloniightPalette.surfaceSelectedHover.a))
+        compare(selectedInput.background.border.color, HoloniightPalette.borderFocus)
         compare(selectedIcon.tintColor, HoloniightPalette.textSecondary)
         compare(selectedVolume.color, HoloniightPalette.textSecondary)
         compare(otherIcon.tintColor, HoloniightPalette.textSecondary)

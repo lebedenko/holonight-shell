@@ -21,7 +21,8 @@ HnListDelegate {
 
     objectName: "launcherResultRow"
     currentItemSelects: false
-    keyboardCursor: root.candidate && root.HnInputInteraction.keyboardInput
+    palette.windowText: root.enabled ? HoloniightPalette.textPrimary : HoloniightPalette.textDisabled
+    palette.base: HoloniightPalette.surface
     title: root.appName
     subtitle: root.appSubtitle
     selectionStyle: HnListDelegate.Outline
@@ -56,7 +57,7 @@ HnListDelegate {
         }
     }
 
-    trailingContent: root.candidate ? enterHintComponent : null
+    trailingContent: root.candidate && root.enabled && (root.visualFocus || root.keyboardCursor) ? enterHintComponent : null
 
     Component {
         id: enterHintComponent
