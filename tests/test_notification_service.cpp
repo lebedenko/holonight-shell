@@ -245,6 +245,25 @@ TEST(NotificationService, defaultActionInvocationEmitsAndClosesNonResident) {
   EXPECT_EQ(service.rowCount(), 0);
 }
 
+TEST(NotificationService, bluetoothToastPreviewAndMembersKeepDeviceIcons) {
+  NotificationService service(nullptr, nullptr);
+  auto data = makeNotif("DP-1");
+  auto* groups = service.toastGroupsForMonitor(data.monitor_name);
+  data.app_name = "Bluetooth";
+  data.app_icon = "input-keyboard-symbolic";
+  service.addOrReplace(data);
+  data.app_icon = "audio-headphones-symbolic";
+  service.addOrReplace(data);
+  ASSERT_EQ(groups->rowCount(), 1);
+  const auto row = groups->index(0, 0);
+  EXPECT_EQ(row.data(NotificationService::PreviewRole).toMap().value("appIcon").toString(), data.app_icon);
+  auto* members = row.data(NotificationService::MembersRole).value<QAbstractItemModel*>();
+  ASSERT_NE(members, nullptr);
+  ASSERT_EQ(members->rowCount(), 2);
+  EXPECT_EQ(members->index(0, 0).data(NotificationService::AppIconRole).toString(), data.app_icon);
+  EXPECT_EQ(members->index(1, 0).data(NotificationService::AppIconRole).toString(), "input-keyboard-symbolic");
+}
+
 TEST(NotificationService, toastGroupsUseAppIdentityAndMonitorAtCapacity) {
   NotificationService service(nullptr, nullptr);
   const QString monitor = QStringLiteral("DP-1");

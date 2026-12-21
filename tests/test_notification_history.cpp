@@ -174,6 +174,42 @@ TEST(NotificationServiceHistory, closePersistsBoundedHistoryInMemory) {
   qunsetenv("XDG_STATE_HOME");
 }
 
+TEST(NotificationServiceHistory, BluetoothMembersRetainIconsAfterReload) {
+  QTemporaryDir config_dir;
+  QTemporaryDir state_dir;
+  ASSERT_TRUE(config_dir.isValid());
+  ASSERT_TRUE(state_dir.isValid());
+  qputenv("XDG_CONFIG_HOME", config_dir.path().toUtf8());
+  qputenv("XDG_STATE_HOME", state_dir.path().toUtf8());
+  const auto restore = qScopeGuard([] {
+    qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_STATE_HOME");
+  });
+  writeFile(config_dir.filePath("holonight/config.toml"),
+            "[notifications.history]\nenabled = true\nmax_age_days = 14\n");
+
+  ConfigService config;
+  {
+    NotificationService service(&config, nullptr);
+    auto data = makeHistoryNotif("Keyboard");
+    data.app_name = "Bluetooth";
+    data.app_icon = "input-keyboard-symbolic";
+    service.requestClose(service.addOrReplace(data));
+    data.summary = "Headphones";
+    data.app_icon = "audio-headphones-symbolic";
+    service.requestClose(service.addOrReplace(data));
+  }
+  NotificationService reopened(&config, nullptr);
+  const auto history = reopened.historyByDay();
+  ASSERT_EQ(history.size(), 1);
+  const auto group = history.first().toMap();
+  EXPECT_EQ(group.value("appIcon").toString(), "audio-headphones-symbolic");
+  const auto members = group.value("members").toList();
+  ASSERT_EQ(members.size(), 2);
+  EXPECT_EQ(members.first().toMap().value("appIcon").toString(), "audio-headphones-symbolic");
+  EXPECT_EQ(members.last().toMap().value("appIcon").toString(), "input-keyboard-symbolic");
+}
+
 TEST(NotificationServiceHistory, ClearUpdatesReadHistoryAndPersistsWithoutDismissingToast) {
   QTemporaryDir config_dir;
   QTemporaryDir state_dir;

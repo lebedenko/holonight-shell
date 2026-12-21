@@ -26,7 +26,7 @@ class BluetoothService : public QObject {
  public:
   explicit BluetoothService(QObject* parent = nullptr);
   ~BluetoothService() override;
-  using NotificationSender = std::function<void(const QString& summary, const QString& body)>;
+  using NotificationSender = std::function<void(const QString& summary, const QString& body, const QString& icon)>;
   BluetoothService(HoloNight::System::BluetoothBackend* backend, QObject* parent, NotificationSender notify = {});
   QVariantList adapters() const;
   QVariantList devices() const;
@@ -80,9 +80,14 @@ class BluetoothService : public QObject {
   NotificationSender notify_;
   QTimer device_snapshot_;
   bool has_connection_baseline_ = false;
-  QHash<QString, QString> connected_devices_;
+  struct NotificationContext {
+    QString name;
+    QString icon;
+  };
+  NotificationContext notificationContext(const QString& id, const HoloNight::System::BluetoothDevice* device) const;
+  QHash<QString, NotificationContext> connected_devices_;
   QSet<QString> low_battery_alerted_;
-  QHash<QString, QString> action_notifications_;
+  QHash<QString, NotificationContext> action_notifications_;
   QString selected_, error_, pairing_, chain_request_, discovery_request_, discovery_target_;
   HoloNight::System::BluetoothOperation chain_operation_ = HoloNight::System::BluetoothOperation::Pair;
   bool active_ = false, scan_requested_ = false, explicit_selection_ = false;

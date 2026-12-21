@@ -18,8 +18,8 @@ StatusSlot {
         anchors.centerIn: parent
         name: root.iconName
         size: 24
-        normalColor: BluetoothService.connectedCount > 0 ? HoloniightPalette.primary
-            : BluetoothService.selectedAdapter.powered ? HoloniightPalette.textPrimary : HoloniightPalette.textMuted
+        normalColor: BluetoothService.connectedCount > 0 || BluetoothService.selectedAdapter.powered
+            ? HoloniightPalette.textPrimary : HoloniightPalette.textMuted
     }
 
     function registerAnchor() {

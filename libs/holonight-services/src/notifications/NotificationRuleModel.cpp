@@ -89,7 +89,9 @@ void NotificationRuleModel::ensureApp(const NotificationData& data) {
     return;
   }
   const QString desktop_entry = normalizedDesktopEntryId(data.hints.value(QStringLiteral("desktop-entry")).toString());
-  const QString app_icon = data.app_icon;
+  const bool shell_bluetooth = data.app_name == QStringLiteral("Bluetooth") &&
+                               data.hints.value(QStringLiteral("x-holonight-bluetooth")).toBool();
+  const QString app_icon = shell_bluetooth ? QStringLiteral("bluetooth-symbolic") : data.app_icon;
   const qint64 last_seen_ms = QDateTime::currentMSecsSinceEpoch();
 
   const auto found_iter =
