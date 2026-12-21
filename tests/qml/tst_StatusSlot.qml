@@ -106,12 +106,20 @@ TestCase {
     function test_physical_storage() {
         PopupTestSeed.setStorageVolumeCount(1)
         const widget = createTemporaryObject(storageComponent, testCase)
-        compare(widget.iconName, "drive-removable-media")
+        const visual = findChild(widget, "statusContent")
+        function checkStorageIcon() {
+            verify(widget.visible)
+            compare(visual.children.length, 1)
+            compare(visual.children[0].name, "drive-removable-media")
+            compare(visual.children[0].normalColor, HoloniightPalette.textPrimary)
+        }
+        checkStorageIcon()
         PopupTestSeed.setStorageVolumeCount(2, true)
-        verify(widget.active)
+        checkStorageIcon()
         wait(100)
         compare(widget.attention, 0)
         PopupTestSeed.setStorageVolumeCount(2, true, true)
+        checkStorageIcon()
         tryVerify(() => widget.attention > 0)
         tryCompare(widget, "attention", 0)
         PopupTestSeed.setStorageVolumeCount(1, false, true)
