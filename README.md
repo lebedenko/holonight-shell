@@ -20,7 +20,7 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Headset | Battery and device controls for powered or charging [HeadsetControl devices](#headset-control) |
 | Audio | Low, medium, high and muted volume icons via PipeWire/PulseAudio-compatible control (libpulse). Hover for the exact percentage or scroll to adjust by 5%. |
 | Battery | Vertical charge icon in 10% steps and a charging variant via UPower D-Bus. Hover for the exact percentage. The bar icon pulses once when charging or discharging begins or when the low or critical warning changes, then holds its status glow. |
-| Keyboard layout | Live layout code (e.g. `EN`, `UA`) via Hyprland IPC |
+| Keyboard layout | Select a layout on Hyprland with a click or arrow keys and Enter or Space. Configured Vim navigation also works. Sway and labwc show the current layout read-only. |
 | System tray | StatusNotifierItem (SNI) protocol with support for app-provided icon directories; violet attention badge pulses once when a visible item becomes urgent, then holds steady |
 | Weather | Open-Meteo or OpenWeatherMap current/details/hourly/daily forecasts and graphs. Saved/external settings update live. Manual city/coordinates or explicit IP geolocation; provider/location-specific offline cache |
 | Clock | Time (`HH:mm`) and date (`ddd d MMM`) with Rajdhani font; click opens the right sidebar |

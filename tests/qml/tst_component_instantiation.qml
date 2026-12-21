@@ -194,13 +194,14 @@ TestCase {
         compare(footer.y, footerY)
     }
 
-    function test_status_popup_placeholder_variant() {
+    function test_keyboard_status_popup() {
         var popup = createTemporaryObject(keyboardStatusPopupComponent, null)
         verify(popup !== null, "Keyboard status popup should instantiate")
         compare(popup.popupId, "keyboard-layout")
         compare(popup.displayTitle, "Keyboard Layout")
-        compare(popup.contentSource, "")
-        compare(popup.showTitle, true)
+        verify(popup.contentSource.endsWith("KeyboardLayoutPopupContent.qml"))
+        tryVerify(() => !!popup.loadedContent)
+        compare(popup.showTitle, false)
         compare(popup.panelLeft, 24)
         compare(popup.panelTop, 15)
         compare(popup.panelRadius, 18)

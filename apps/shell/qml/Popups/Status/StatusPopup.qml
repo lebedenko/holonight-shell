@@ -28,6 +28,7 @@ Item {
 
     // Feature content is measured after loading; unknown IDs use the title fallback.
     readonly property var popupSources: ({
+        "keyboard-layout": "qrc:/HolonightShell/Popups/Status/KeyboardLayoutPopupContent.qml",
         "headset": "qrc:/HolonightShell/Popups/Headset/HeadsetPopupContent.qml",
         "bluetooth": "qrc:/HolonightShell/Popups/Bluetooth/BluetoothPopupContent.qml",
         "storage": "qrc:/HolonightShell/Popups/Storage/StoragePopupContent.qml",

@@ -1,9 +1,10 @@
+pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 file(GLOB sources CONFIGURE_DEPENDS src/*.h src/*.cpp)
 # The object target is private to this integration and its tests.
 add_library(holonight_hyprland_implementation OBJECT ${sources})
 set_target_properties(holonight_hyprland_implementation PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(holonight_hyprland_implementation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(holonight_hyprland_implementation PUBLIC holonight_integration Qt6::Network Qt6::Qml)
+target_link_libraries(holonight_hyprland_implementation PUBLIC holonight_integration Qt6::Network Qt6::Qml PkgConfig::XKBCOMMON)
 add_library(holonight_backend_hyprland MODULE Plugin.cpp)
 target_link_libraries(holonight_backend_hyprland PRIVATE holonight_hyprland_implementation)
 configure_file(metadata.json.in metadata.json @ONLY)

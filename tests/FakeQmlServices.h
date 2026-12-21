@@ -83,7 +83,35 @@ class FakeKeyboardLayoutService : public QObject {
   Q_OBJECT
   Q_PROPERTY(QString layoutCode READ layoutCode NOTIFY layoutCodeChanged)
 
+  Q_PROPERTY(QString layoutName MEMBER layout_name NOTIFY layoutsChanged)
+  Q_PROPERTY(int activeIndex MEMBER active_index NOTIFY layoutsChanged)
+  Q_PROPERTY(QVariantList layouts MEMBER layouts NOTIFY layoutsChanged)
+  Q_PROPERTY(bool canSwitch MEMBER can_switch NOTIFY layoutsChanged)
+  Q_PROPERTY(bool pending MEMBER pending NOTIFY operationChanged)
+  Q_PROPERTY(QString error MEMBER error NOTIFY operationChanged)
+  Q_PROPERTY(int requested MEMBER requested NOTIFY operationChanged)
+ Q_SIGNALS:
+  void layoutsChanged();
+  void operationChanged();
+  void selectionSucceeded();
+
  public:
+  QString layout_name{"English (US)"};
+  QVariantList layouts{QVariantMap{{"name", "English (US)"}, {"code", "EN"}},
+                       QVariantMap{{"name", "German"}, {"code", "DE"}}};
+  int active_index{0};
+  bool can_switch{true};
+  bool pending{false};
+  QString error;
+  int requested{-1};
+  Q_INVOKABLE void refresh() {}
+  Q_INVOKABLE void selectLayout(int index) {
+    requested = index;
+    pending = true;
+    error.clear();
+    emit operationChanged();
+  }
+
   [[nodiscard]] QString layoutCode() const { return layout_code_; }
 
   void setLayoutCode(const QString& value) {
@@ -109,7 +137,7 @@ class FakeNetworkService : public QObject {
   Q_PROPERTY(bool vpnActive READ vpnActive CONSTANT)
   Q_PROPERTY(int strength READ strength CONSTANT)
   Q_PROPERTY(QString ssid READ ssid CONSTANT)
-  Q_PROPERTY(bool wifiEnabled READ wifiEnabled CONSTANT)
+  Q_PROPERTY(bool wifiEnabled READ wifiEnabled NOTIFY wifiEnabledChanged)
   Q_PROPERTY(bool wifiHardwareEnabled READ wifiHardwareEnabled CONSTANT)
   Q_PROPERTY(bool scanning READ scanning CONSTANT)
   Q_PROPERTY(QString activeConnectionName READ activeConnectionName CONSTANT)
@@ -147,7 +175,7 @@ class FakeNetworkService : public QObject {
   [[nodiscard]] bool vpnActive() const { return true; }
   [[nodiscard]] int strength() const { return 82; }
   [[nodiscard]] QString ssid() const { return QStringLiteral("Test Wi-Fi"); }
-  [[nodiscard]] bool wifiEnabled() const { return true; }
+  [[nodiscard]] bool wifiEnabled() const { return wifi_enabled_; }
   [[nodiscard]] bool wifiHardwareEnabled() const { return true; }
   [[nodiscard]] bool scanning() const { return false; }
   [[nodiscard]] QString activeConnectionName() const { return QStringLiteral("Test Wi-Fi"); }
@@ -175,7 +203,10 @@ class FakeNetworkService : public QObject {
   }
 
   Q_INVOKABLE void rescanWifi() {}
-  Q_INVOKABLE void setWifiEnabled(bool /*enabled*/) {}
+  Q_INVOKABLE void setWifiEnabled(bool enabled) {
+    wifi_enabled_ = enabled;
+    emit wifiEnabledChanged();
+  }
   Q_INVOKABLE void connectNetwork(int /*row*/) {}
   Q_INVOKABLE void connectNetworkWithPassword(int /*row*/, const QString& /*password*/) {}
   Q_INVOKABLE void disconnectActive() {}
@@ -192,9 +223,11 @@ class FakeNetworkService : public QObject {
 
  Q_SIGNALS:
   void availableChanged();
+  void wifiEnabledChanged();
 
  private:
   bool available_{true};
+  bool wifi_enabled_{true};
   WifiNetworkModel networks_;
 };
 

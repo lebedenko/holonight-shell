@@ -19,6 +19,45 @@ TestCase {
     Component { id: weather; WeatherPopupContent {} }
     Component { id: currentWeather; WeatherCurrentSection {} }
 
+    Component { id: keyboard; KeyboardLayoutPopupContent {} }
+
+    function test_header_spacing_data() {
+        return [
+            { tag: "battery", component: battery },
+            { tag: "storage", component: storage },
+            { tag: "keyboard", component: keyboard }
+        ]
+    }
+
+    function test_header_spacing(data) {
+        const popup = createTemporaryObject(data.component, root, { width: 600, height: 800 })
+        const header = popup.headerItem
+        const title = findChild(header, "popupTitle")
+        const divider = findChild(header, "popupHeaderSeparator")
+        waitForRendering(popup)
+        compare(header.extraPreferredWidth, 32)
+        for (let i = 0; i < 2; ++i) {
+            const preferred = header.implicitWidth
+            header.extraPreferredWidth = 0
+            compare(header.implicitWidth, preferred - 32)
+            header.extraPreferredWidth = 32
+            popup.width = preferred
+            waitForRendering(popup)
+            verify(!title.truncated)
+            popup.width = 180
+            tryVerify(() => title.truncated)
+            compare(divider.width, popup.width)
+            if (header.trailingItem) {
+                const value = header.trailingItem
+                fuzzyCompare(value.mapToItem(header, value.width, 0).x, popup.width, 1)
+            }
+            if (i === 0) {
+                title.font.pointSize *= 2
+                tryVerify(() => header.implicitWidth > preferred)
+            }
+        }
+    }
+
     function test_natural_size_data() {
         return [
             { tag: "audio", component: audio },

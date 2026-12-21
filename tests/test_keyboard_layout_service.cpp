@@ -197,3 +197,109 @@ TEST(KeyboardLayoutService, EventSocketConnectedTriggersDevicesQuery) {
   EXPECT_EQ(fake->run_command_count, 1);
   EXPECT_EQ(fake->last_command, QByteArrayLiteral("j/devices"));
 }
+
+namespace {
+QByteArray devices(int index, bool matching = true) {
+  return QStringLiteral(R"json({"keyboards":[
+    {"main":true,"name":"internal","layout":"us, us","variant":",dvorak",
+     "active_layout_index":%1,"active_keymap":"%2"},
+    {"name":"external","layout":"us,us","variant":",%3","active_layout_index":%1}
+  ]})json")
+      .arg(index)
+      .arg(index ? "English (Dvorak)" : "English (US)", matching ? "dvorak" : "colemak")
+      .toUtf8();
+}
+}  // namespace
+
+TEST(KeyboardLayoutService, ConfirmsBothKeyboardsAndDistinguishesVariantsWithSameCode) {
+  auto transport = std::make_unique<FakeShellHyprlandIpcTransport>();
+  auto* fake = transport.get();
+  KeyboardLayoutService service(std::make_unique<HyprlandLayoutProvider>(std::move(transport)));
+  service.start();
+  fake->fireConnected();
+  fake->fireCommandFinished(devices(0), true);
+  ASSERT_EQ(service.layouts().size(), 2);
+  EXPECT_EQ(service.layouts()[1].toMap()["name"], "English (Dvorak)");
+  EXPECT_EQ(service.layouts()[1].toMap()["code"], "EN");
+  QSignalSpy success(&service, &KeyboardLayoutService::selectionSucceeded);
+  service.selectLayout(1);
+  EXPECT_TRUE(service.pending());
+  EXPECT_EQ(fake->last_command, "/switchxkblayout internal 1");
+  service.selectLayout(0);
+  fake->fireCommandFinished("ok", true);
+  EXPECT_EQ(fake->last_command, "/switchxkblayout external 1");
+  fake->fireCommandFinished("ok", true);
+  EXPECT_EQ(fake->last_command, "j/devices");
+  EXPECT_TRUE(service.pending());
+  fake->fireCommandFinished(devices(1), true);
+  EXPECT_EQ(success.count(), 1);
+  EXPECT_EQ(service.activeIndex(), 1);
+  EXPECT_FALSE(service.pending());
+  EXPECT_TRUE(service.error().isEmpty());
+}
+
+TEST(KeyboardLayoutService, ReportsPartialFailureAndRefreshesMainOnlyAfterReconnect) {
+  auto transport = std::make_unique<FakeShellHyprlandIpcTransport>();
+  auto* fake = transport.get();
+  KeyboardLayoutService service(std::make_unique<HyprlandLayoutProvider>(std::move(transport)));
+  service.start();
+  fake->fireConnected();
+  fake->fireCommandFinished(devices(0), true);
+  service.selectLayout(1);
+  fake->fireCommandFinished("ok", true);
+  fake->fireCommandFinished("error", true);
+  fake->fireCommandFinished(devices(1), true);
+  EXPECT_FALSE(service.pending());
+  EXPECT_FALSE(service.error().isEmpty());
+  fake->eventStreamDisconnected();
+  EXPECT_FALSE(service.available());
+  fake->fireConnected();
+  fake->fireCommandFinished(devices(1, false), true);
+  service.selectLayout(0);
+  EXPECT_EQ(fake->last_command, "/switchxkblayout internal 0");
+  fake->fireCommandFinished("ok", true);
+  EXPECT_EQ(fake->last_command, "j/devices");
+  fake->fireCommandFinished(devices(1, false), true);
+  EXPECT_FALSE(service.error().isEmpty());
+  fake->fireEventLine("activelayout>>internal,English (US)");
+  EXPECT_EQ(service.activeIndex(), 0);
+  fake->fireCommandFinished(devices(0, false), true);
+  EXPECT_TRUE(service.canSwitch());
+}
+
+TEST(KeyboardLayoutService, ConfigurationRefreshAndTimedOutConfirmationAllowRetry) {
+  auto transport = std::make_unique<FakeShellHyprlandIpcTransport>();
+  auto* fake = transport.get();
+  KeyboardLayoutService service(std::make_unique<HyprlandLayoutProvider>(std::move(transport)));
+  service.start();
+  fake->fireConnected();
+  fake->fireCommandFinished(devices(0), true);
+  fake->fireEventLine("configreloaded>>");
+  EXPECT_FALSE(service.canSwitch());
+  fake->fireCommandFinished(devices(0, false), true);
+  service.selectLayout(1);
+  fake->fireCommandFinished("ok", true);
+  fake->fireCommandFinished({}, false);
+  EXPECT_FALSE(service.error().isEmpty());
+  EXPECT_TRUE(service.canSwitch());
+  service.selectLayout(1);
+  fake->fireCommandFinished("ok", true);
+  fake->fireCommandFinished(devices(1, false), true);
+  EXPECT_TRUE(service.error().isEmpty());
+  EXPECT_EQ(service.activeIndex(), 1);
+}
+
+TEST(KeyboardLayoutService, ObservationOnlyProviderExposesOneReadOnlyLayout) {
+  class Observer : public NamedKeyboardLayoutProvider {
+   public:
+    void start() override { setLayoutName("German"); }
+  };
+  KeyboardLayoutService service(std::make_unique<Observer>());
+  service.start();
+  EXPECT_FALSE(service.canSwitch());
+  EXPECT_EQ(service.activeIndex(), 0);
+  ASSERT_EQ(service.layouts().size(), 1);
+  EXPECT_EQ(service.layouts().first().toMap()["code"], "DE");
+  service.selectLayout(0);
+  EXPECT_FALSE(service.pending());
+}

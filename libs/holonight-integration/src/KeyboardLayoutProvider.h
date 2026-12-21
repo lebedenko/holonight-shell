@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 QString keyboardLayoutCode(const QString& layout_name);
 
@@ -27,4 +28,19 @@ class NamedKeyboardLayoutProvider : public KeyboardLayoutProvider {
 
  private:
   QString layout_name_;
+};
+
+// Optional capability. Observation-only backends keep the original provider interface.
+class SwitchableKeyboardLayoutProvider : public NamedKeyboardLayoutProvider {
+  Q_OBJECT
+ public:
+  using NamedKeyboardLayoutProvider::NamedKeyboardLayoutProvider;
+  [[nodiscard]] virtual QStringList layouts() const = 0;
+  [[nodiscard]] virtual int activeIndex() const = 0;
+  [[nodiscard]] virtual bool canSwitch() const = 0;
+  virtual void refresh() = 0;
+  virtual void selectLayout(int index) = 0;
+ Q_SIGNALS:
+  void layoutsChanged();
+  void selectionFinished(const QString& error);
 };
