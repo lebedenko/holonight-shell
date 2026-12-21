@@ -2,54 +2,18 @@ import Holonight.Core
 import HolonightShell
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Layouts
 
-RowLayout {
+PopupHeader {
     function focusControl(): void {
-        powerSwitch.forceActiveFocus(Qt.TabFocusReason);
-    }
-    spacing: 16
-    implicitHeight: 72
-
-    Rectangle {
-        Layout.preferredWidth: 56
-        Layout.preferredHeight: 56
-        radius: 28
-        color: Qt.alpha(HoloniightPalette.accentBlue, 0.16)
-
-        HnIcon {
-            anchors.centerIn: parent
-            name: "bluetooth-symbolic"
-            size: 32
-            normalColor: HoloniightPalette.accentBlue
-        }
+        trailingItem.forceActiveFocus(Qt.TabFocusReason);
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 4
-
-        HnLabel {
-            Layout.fillWidth: true
-            role: HnTypographyRole.Heading
-            font.weight: Font.Medium
-            rawText: qsTr("Bluetooth")
-        }
-
-        HnLabel {
-            property int count: BluetoothService.devices.filter(device => {
-                return device.connected;
-            }).length
-
-            objectName: "bluetoothSummary"
-            Layout.fillWidth: true
-            role: HnTypographyRole.Caption
-            color: HoloniightPalette.textSecondary
-            rawText: !BluetoothService.available ? qsTr("Service unavailable") : !BluetoothService.adapters.length ? qsTr("No adapter") : !BluetoothService.selectedAdapter.powered ? qsTr("Bluetooth is off") : count === 1 ? qsTr("1 device connected") : qsTr("%1 devices connected").arg(count)
-        }
-    }
-
-    Controls.Switch {
+    readonly property int count: BluetoothService.devices.filter(device => device.connected).length
+    title: qsTr("Bluetooth")
+    iconSource: "bluetooth-symbolic"
+    subtitleObjectName: "bluetoothSummary"
+    subtitle: !BluetoothService.available ? qsTr("Service unavailable") : !BluetoothService.adapters.length ? qsTr("No adapter") : !BluetoothService.selectedAdapter.powered ? qsTr("Bluetooth is off") : count === 1 ? qsTr("1 device connected") : qsTr("%1 devices connected").arg(count)
+    trailingContent: Controls.Switch {
         id: powerSwitch
         objectName: "bluetoothPower"
         Accessible.name: qsTr("Bluetooth power")

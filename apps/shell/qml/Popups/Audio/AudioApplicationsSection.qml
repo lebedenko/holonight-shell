@@ -22,10 +22,9 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 8
 
-    HnLabel {
+    PopupSectionLabel {
       Layout.fillWidth: true
       rawText: qsTr("APPLICATION VOLUME")
-      role: HnTypographyRole.MicroHeader
       color: HoloniightPalette.accentBlue
     }
 

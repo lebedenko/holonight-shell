@@ -60,12 +60,11 @@ ColumnLayout {
     }
   }
 
-  HnLabel {
+  PopupSectionLabel {
     objectName: "audioCurrentDeviceLabel"
 
     Layout.fillWidth: true
     rawText: root.currentDeviceLabel
-    role: HnTypographyRole.MicroHeader
     color: root.accentColor
   }
 
@@ -93,13 +92,12 @@ ColumnLayout {
     onToggled: root.expandRequested()
   }
 
-  HnLabel {
+  PopupSectionLabel {
     objectName: "audioDeviceSectionLabel"
 
     Layout.fillWidth: true
     visible: root.expanded
     rawText: root.sectionLabel
-    role: HnTypographyRole.MicroHeader
     color: root.accentColor
   }
 

@@ -227,7 +227,7 @@ Item {
                     id: expandButton
                     objectName: "expand-" + root.record.id
                     visible: root.record.connected || root.record.paired
-                    text: root.expanded ? "⌄" : "›"
+                    icon.name: root.expanded ? "chevron-down" : "chevron-right"
                     Accessible.name: qsTr("Actions for %1").arg(root.record.name)
                     enabled: !root.record.busy && !root.adapterBusy
                     onActiveFocusChanged: {

@@ -6,6 +6,7 @@ import Holonight.Core
 import Holonight.Components
 import Holonight.Controls
 import HolonightShell
+import "NetworkIcons.js" as NetworkIcons
 
 import "../../Controls"
 
@@ -49,13 +50,11 @@ ShellCurrentRow {
   }
 
   leadingContent: Component {
-    BarIcon {
-      width: 32
-      height: 32
-      name: "wifi_online"
-      glowEnabled: root.connected
-      glowOpacity: 0.14
-      glowColor: root.signalQualityColor
+    HnIcon {
+      objectName: "wifiNetworkIcon"
+      size: 32
+      name: NetworkIcons.wireless(root.strength)
+      normalColor: root.signalQualityColor
     }
   }
 

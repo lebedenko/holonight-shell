@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Holonight.Core
 import HolonightShell
+import "NetworkIcons.js" as NetworkIcons
 
 import "../../Controls"
 
@@ -53,10 +54,9 @@ Item {
     anchors.fill: parent
     spacing: 10
 
-    HnLabel {
+    PopupSectionLabel {
       Layout.fillWidth: true
       rawText: qsTr("CURRENT CONNECTION")
-      role: HnTypographyRole.MicroHeader
       color: HoloniightPalette.accentBlue
       elide: Text.ElideRight
     }
@@ -75,16 +75,13 @@ Item {
         border.width: 1
         border.color: NetworkService.online ? HoloniightPalette.borderActive : HoloniightPalette.borderPassive
 
-        BarIcon {
+        HnIcon {
+          objectName: "currentNetworkIcon"
           anchors.centerIn: parent
-          width: 40
-          height: 40
-          name: !NetworkService.available || !NetworkService.online || NetworkService.type === 0
-                ? "wifi_offline"
-                : NetworkService.type === 2 ? "network-wired-symbolic" : "wifi_online"
-          glowEnabled: NetworkService.online
-          glowColor: NetworkService.vpnActive ? HoloniightPalette.accentViolet : HoloniightPalette.accentCyan
-          glowOpacity: 0.18
+          size: 40
+          name: NetworkIcons.current(NetworkService)
+          normalColor: !NetworkService.online ? HoloniightPalette.textSecondary
+                       : NetworkService.vpnActive ? HoloniightPalette.accentViolet : HoloniightPalette.accentCyan
         }
       }
 
@@ -229,19 +226,19 @@ Item {
 
         if (tile.icon === "speed") {
           ctx.beginPath()
-          ctx.arc(12, 14, 8, Math.PI, Math.PI * 2)
-          ctx.moveTo(12, 14)
-          ctx.lineTo(17, 9)
+          ctx.arc(12, 16, 8, Math.PI, Math.PI * 2)
+          ctx.moveTo(12, 16)
+          ctx.lineTo(17, 11)
           ctx.stroke()
           return
         }
 
         ctx.beginPath()
-        ctx.arc(12, 12, 3, 0, Math.PI * 2)
-        ctx.moveTo(7, 7)
-        ctx.arc(12, 12, 7, Math.PI * 1.25, Math.PI * 1.75)
-        ctx.moveTo(4, 4)
-        ctx.arc(12, 12, 11, Math.PI * 1.25, Math.PI * 1.75)
+        ctx.arc(12, 16, 3, 0, Math.PI * 2)
+        ctx.moveTo(7, 11)
+        ctx.arc(12, 16, 7, Math.PI * 1.25, Math.PI * 1.75)
+        ctx.moveTo(4, 8)
+        ctx.arc(12, 16, 11, Math.PI * 1.25, Math.PI * 1.75)
         ctx.stroke()
       }
     }
@@ -261,7 +258,7 @@ Item {
         id: statLabel
         width: parent.width
         rawText: tile.label
-        role: HnTypographyRole.MicroHeader
+        role: HnTypographyRole.Caption
         color: HoloniightPalette.accentBlue
           elide: Text.ElideRight
       }

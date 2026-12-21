@@ -27,11 +27,6 @@ PopupContentLayout {
                 Layout.fillWidth: true
                 nextTabItem: masterPanel.volumeSlider
             }
-            HnSeparator {
-                objectName: "audioHeaderSeparator"
-                Layout.fillWidth: true
-                fadeMode: HnSeparator.Solid
-            }
             AudioMasterPanel {
                 id: masterPanel
                 objectName: "audioMasterPanel"

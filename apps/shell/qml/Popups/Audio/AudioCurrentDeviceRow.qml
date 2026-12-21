@@ -149,7 +149,7 @@ Item {
         id: defaultPillText
         anchors.centerIn: parent
         rawText: qsTr("DEFAULT")
-        role: HnTypographyRole.MicroHeader
+        role: HnTypographyRole.Caption
         color: root.accentColor
         font.family: AppearanceService.uiFont
       }

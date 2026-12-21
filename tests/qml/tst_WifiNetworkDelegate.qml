@@ -79,6 +79,13 @@ TestCase {
     }
   }
 
+  function test_network_icons_follow_each_signal() {
+    const list = createTemporaryObject(tierListComponent, root)
+    tryVerify(() => list.itemAtIndex(2) !== null)
+    for (const [index, tier] of ["very-weak", "good", "excellent"].entries())
+      compare(findChild(list.itemAtIndex(index), "wifiNetworkIcon").name, "network-wireless-" + tier)
+  }
+
   function test_separator_is_visible_between_networks() {
     const list = createTemporaryObject(listComponent, root)
     verify(list)

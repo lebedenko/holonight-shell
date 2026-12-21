@@ -9,6 +9,10 @@ PopupHeader {
     readonly property Item settingsButtonItem: trailingItem
     asynchronousIcon: true
     title: qsTr("Audio")
+    readonly property var output: AudioService.outputs.defaultDevice
+    subtitle: !AudioService.available ? qsTr("Audio unavailable") : AudioService.muted ? qsTr("Muted")
+              : output.displayName || output.description || output.name || qsTr("No output device")
+    separatorObjectName: "audioHeaderSeparator"
     iconSource: "audio-volume-high-symbolic"
     trailingContent: Component {
         HnIconButton {

@@ -97,6 +97,15 @@ TestCase {
         verify(popup !== null);
         waitForRendering(popup);
         const headphones = findChild(popup, "device-headphones");
+        const expand = findChild(popup, "expand-headphones");
+        compare(expand.icon.name, "chevron-right");
+        expand.forceActiveFocus();
+        keyClick(Qt.Key_Space);
+        compare(popup.expandedId, "headphones");
+        compare(expand.icon.name, "chevron-down");
+        keyClick(Qt.Key_Space);
+        compare(popup.expandedId, "");
+        compare(expand.icon.name, "chevron-right");
         mouseClick(headphones);
         compare(popup.expandedId, "headphones");
         verify(findChild(popup, "expandedAction-headphones").visible);
@@ -110,7 +119,7 @@ TestCase {
         BluetoothService.selectAdapter("other");
         compare(popup.expandedId, "");
         compare(findChild(popup, "bluetoothDevices").count, 0);
-        compare(findChild(popup, "bluetoothSummary").count, 0);
+        compare(findChild(popup, "bluetoothSummary").rawText, "Bluetooth is off");
         BluetoothService.selectAdapter("adapter");
         popup.expandedId = "headphones";
         BluetoothTestSeed.clear();
@@ -176,7 +185,7 @@ TestCase {
         verify(popup !== null);
         waitForRendering(popup);
         compare(BluetoothService.devices.length, 6);
-        compare(findChild(popup, "bluetoothSummary").count, 2);
+        compare(findChild(popup, "bluetoothSummary").rawText, "2 devices connected");
         popup.height = popup.implicitHeight;
         waitForRendering(popup);
         grabImage(popup).save(controlsEvidence.capturePath("bluetooth-popup-preview.png"));

@@ -30,6 +30,7 @@ PopupContentLayout {
 
     header: Component {
         PopupHeader {
+            extraPreferredWidth: 32
             title: qsTr("Removable Storage")
             subtitle: StorageService.deviceCount === 1 ? qsTr("1 device connected") : qsTr("%1 devices connected").arg(StorageService.deviceCount)
             iconSource: "drive-removable-media-symbolic"

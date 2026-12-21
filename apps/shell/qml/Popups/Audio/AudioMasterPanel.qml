@@ -71,9 +71,8 @@ Item {
       Layout.alignment: Qt.AlignVCenter
       spacing: 4
 
-      HnLabel {
+      PopupSectionLabel {
         rawText: qsTr("MASTER VOLUME")
-        role: HnTypographyRole.MicroHeader
         color: HoloniightPalette.accentBlue
       }
 

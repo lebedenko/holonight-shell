@@ -5,6 +5,8 @@ import Holonight.Controls
 
 import HolonightShell
 
+import "../../apps/shell/qml/Popups/Network/NetworkIcons.js" as NetworkIcons
+
 TestCase {
   id: root
 
@@ -26,6 +28,34 @@ TestCase {
     NetworkActionRow {
       width: 560
       height: 134
+    }
+  }
+
+  function test_connection_icons() {
+    const network = { available: true, online: true, type: 2, strength: 0 }
+    compare(NetworkIcons.current(network), "network-wired-connected")
+    network.type = 1
+    for (const [strength, tier] of [[25, "very-weak"], [26, "weak"], [50, "weak"],
+                                    [51, "good"], [75, "good"], [76, "excellent"]]) {
+      network.strength = strength
+      compare(NetworkIcons.current(network), "network-wireless-" + tier)
+    }
+    network.type = 0
+    compare(NetworkIcons.current(network), "network-wireless-disconnected")
+    network.type = 2
+    network.online = false
+    compare(NetworkIcons.current(network), "network-wireless-disconnected")
+
+    const content = createTemporaryObject(contentComponent, root)
+    const icon = findChild(content, "currentNetworkIcon")
+    try {
+      compare(content.headerItem.iconSource, "network-wireless-excellent")
+      compare(icon.name, content.headerItem.iconSource)
+      TopbarTestSeed.setNetworkAvailable(false)
+      compare(content.headerItem.iconSource, "network-wireless-disconnected")
+      compare(icon.name, content.headerItem.iconSource)
+    } finally {
+      TopbarTestSeed.setNetworkAvailable(true)
     }
   }
 

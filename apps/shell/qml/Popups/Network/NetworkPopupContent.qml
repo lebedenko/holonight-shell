@@ -14,12 +14,6 @@ PopupContentLayout {
 
     naturalWidth: currentCard.implicitWidth
 
-    HnSeparator {
-        opacity: root.sectionSeparatorOpacity
-        fadeMode: HnSeparator.Solid
-        Layout.fillWidth: true
-    }
-
     NetworkCurrentCard {
         id: currentCard
         objectName: "popupTraceHero"
@@ -47,10 +41,9 @@ PopupContentLayout {
         Layout.preferredHeight: 20
         spacing: 12
 
-        HnLabel {
+        PopupSectionLabel {
             Layout.fillWidth: true
             rawText: qsTr("WI-FI NETWORKS")
-            role: HnTypographyRole.MicroHeader
             color: HoloniightPalette.accentBlue
             elide: Text.ElideRight
         }
@@ -121,10 +114,9 @@ PopupContentLayout {
                 Layout.fillWidth: true
             }
 
-            HnLabel {
+            PopupSectionLabel {
                 Layout.fillWidth: true
                 rawText: qsTr("ACTIONS")
-                role: HnTypographyRole.MicroHeader
                 color: HoloniightPalette.accentBlue
                 elide: Text.ElideRight
             }

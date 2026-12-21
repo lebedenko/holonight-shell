@@ -191,12 +191,11 @@ PopupContentLayout {
         spacing: 4
         section.property: "group"
         section.criteria: ViewSection.FullString
-        section.delegate: HnLabel {
+        section.delegate: PopupSectionLabel {
             required property string section
             objectName: "section-" + section
             width: deviceList.width
             height: 28
-            role: HnTypographyRole.MicroHeader
             color: HoloniightPalette.accentBlue
             rawText: section === "Connected" ? qsTr("CONNECTED") : section === "Paired" ? qsTr("PAIRED") : qsTr("AVAILABLE")
         }
@@ -264,19 +263,7 @@ PopupContentLayout {
     }
 
     header: Component {
-        ColumnLayout {
-            function focusControl(): void {
-                bluetoothHeader.focusControl();
-            }
-            spacing: 12
-            BluetoothPopupHeader {
-                id: bluetoothHeader
-                Layout.fillWidth: true
-            }
-            HnSeparator {
-                Layout.fillWidth: true
-            }
-        }
+        BluetoothPopupHeader {}
     }
 
     footer: Component {

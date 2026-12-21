@@ -27,33 +27,6 @@ PopupContentLayout {
         return charging ? (duration + " " + qsTr("to full")) : (duration + " " + qsTr("remaining"));
     }
 
-    // Charge hero: large percentage with a smaller percent sign.
-    RowLayout {
-        // Nested layouts default Layout.fillWidth to true (which would left-pack the row);
-        // disable it so Layout.alignment can center the intrinsic-width row.
-        Layout.fillWidth: false
-        Layout.alignment: Qt.AlignHCenter
-        spacing: 2
-
-        Text {
-            text: BatteryService.percent
-            color: HoloniightPalette.textPrimary
-            font.family: AppearanceService.monospaceFont
-            font.pointSize: AppearanceService.displayFontSize * 1.4375
-            font.weight: Font.Medium
-        }
-
-        Text {
-            Layout.alignment: Qt.AlignBottom
-            Layout.bottomMargin: 8
-            text: "%"
-            color: HoloniightPalette.textMuted
-            font.family: AppearanceService.monospaceFont
-            font.pointSize: AppearanceService.displayFontSize * 0.6875
-        }
-
-    }
-
     // Subtle charge fill bar — a visual echo of the bar's battery glyph (REQ-F design idea).
     Rectangle {
         Layout.fillWidth: true
@@ -87,13 +60,6 @@ PopupContentLayout {
 
     }
 
-    HnLabel {
-        Layout.alignment: Qt.AlignHCenter
-        rawText: root.timeText.length > 0 ? (root.stateLabel + " · " + root.timeText) : root.stateLabel
-        role: HnTypographyRole.Caption
-        color: HoloniightPalette.textMuted
-    }
-
     Rectangle {
         Layout.fillWidth: true
         objectName: "batteryMetricsDivider"
@@ -117,7 +83,15 @@ PopupContentLayout {
 
     header: Component {
         PopupHeader {
+            extraPreferredWidth: 32
             title: qsTr("Battery")
+            subtitle: root.timeText.length ? root.stateLabel + " · " + root.timeText : root.stateLabel
+            trailingContent: HnLabel {
+                objectName: "batteryPercentage"
+                rawText: BatteryService.percent + "%"
+                role: HnTypographyRole.Heading
+                font.weight: Font.Medium
+            }
             iconSource: "battery-symbolic"
         }
 
