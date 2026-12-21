@@ -529,7 +529,7 @@ void StorageService::appendOpticalDrives(QList<QVariantMap>& rows) const {
 void StorageService::launchFiles(const QStringList& arguments, const QString& target) {
   ApplicationLaunchService service;
   auto* launcher = application_launch_service_ != nullptr ? application_launch_service_ : &service;
-  launcher->launch({.program = QStringLiteral("holonight-files"), .arguments = arguments}, this,
+  launcher->launch({.program = QStringLiteral("hn-files"), .arguments = arguments}, this,
                    [this, target, arguments](const QString&, const QString& error) {
                      error_message_ = error;
                      if (!target.isEmpty() && error.isEmpty()) {

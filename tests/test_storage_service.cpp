@@ -648,7 +648,7 @@ TEST(ShellStorage, FilesStartupFailureRetainsVolumeContext) {
       nullptr,
       [&](ApplicationLaunchService::Backend, const LauncherCommand& command, const DesktopEntry*, const QString&) {
         ++calls;
-        EXPECT_EQ(command.program, "holonight-files");
+        EXPECT_EQ(command.program, "hn-files");
         EXPECT_EQ(command.arguments, QStringList{"/run/media/volume with spaces"});
         return QString("Files startup rejected");
       },
@@ -662,4 +662,32 @@ TEST(ShellStorage, FilesStartupFailureRetainsVolumeContext) {
   service.retry("volume");
   ASSERT_TRUE(QTest::qWaitFor([&] { return calls.load() == 2 && !service.errorMessage().isEmpty(); }));
   EXPECT_TRUE(backend.calls.isEmpty());
+}
+
+TEST(ShellStorage, FilesFooterActionsUseMountedPathOnlyForShowAllDevices) {
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService service(&controller);
+  std::atomic<int> calls{0};
+  ApplicationLaunchService launcher(
+      nullptr,
+      [&](ApplicationLaunchService::Backend, const LauncherCommand& command, const DesktopEntry*, const QString&) {
+        EXPECT_EQ(command.program, "hn-files");
+        EXPECT_EQ(command.arguments, calls.load() == 2 ? QStringList{"/run/media/My drive"} : QStringList{});
+        ++calls;
+        return QString{};
+      },
+      [] { return ApplicationLaunchService::Capabilities{}; });
+  service.setApplicationLaunchService(&launcher);
+  service.showAllDevices();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return calls.load() == 1; }));
+  backend.drives = {device()};
+  auto mounted = volume();
+  mounted.mountPoints = {"/run/media/My drive"};
+  backend.volumes = {mounted};
+  backend.publish();
+  service.openInFiles();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return calls.load() == 2; }));
+  service.showAllDevices();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return calls.load() == 3; }));
 }
