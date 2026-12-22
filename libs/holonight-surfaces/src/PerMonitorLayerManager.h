@@ -42,8 +42,6 @@ class PerMonitorLayerManager : public QObject {
   void surfaceCreated(QQuickView* view, const QString& output_name);
 
  protected:
-  void rebuildSurfaces();
-
   struct MonitorSurface {
     QScreen* screen{};
     std::unique_ptr<Holonight::Wayland::LayerSurfaceHost> host;

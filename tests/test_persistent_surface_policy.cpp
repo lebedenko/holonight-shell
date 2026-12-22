@@ -106,6 +106,33 @@ TEST(PersistentSurfacePolicy, DescribesBarAndBackgroundHostsCompletely) {
   EXPECT_EQ(background.surfaceSpec(screen).input_region_policy, InputRegionPolicy::Empty);
 }
 
+TEST(PersistentSurfaceLifecycle, DesktopMenuToggleKeepsWallpaperHosts) {
+  class TestBackground : public BackgroundManager {
+   public:
+    using BackgroundManager::BackgroundManager;
+    using BackgroundManager::surfaceSpec;
+    int opens = 0;
+
+   protected:
+    bool openHost(LayerSurfaceHost&, const LayerSurfaceSpec&) override {
+      ++opens;
+      return true;
+    }
+  };
+  ConfigService config;
+  TestBackground background(&config);
+  background.start();
+  const int initial = background.opens;
+  ASSERT_GT(initial, 0);
+  for (bool enabled : {true, false, true}) {
+    background.setDesktopMenuEnabled(enabled);
+    QCoreApplication::processEvents();
+    EXPECT_EQ(background.opens, initial);
+    const auto spec = background.surfaceSpec(QGuiApplication::primaryScreen());
+    EXPECT_EQ(spec.initial_properties.value(QStringLiteral("desktopMenuEnabled")).toBool(), enabled);
+  }
+}
+
 TEST(PersistentSurfacePolicy, DescribesClockCountdownAndMprisHostsCompletely) {
   QScreen* screen = QGuiApplication::primaryScreen();
   ASSERT_NE(screen, nullptr);

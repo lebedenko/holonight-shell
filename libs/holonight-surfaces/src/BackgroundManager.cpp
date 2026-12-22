@@ -67,7 +67,19 @@ void BackgroundManager::setDesktopMenuEnabled(bool enabled) {
     return;
   }
   desktop_menu_enabled_ = enabled;
-  rebuildSurfaces();
+  // Keep the wallpaper mapped. Qt and the layer host both restore their input
+  // policies on later commits, so update both along with the QML click handler.
+  using Holonight::Wayland::InputRegionPolicy;
+  for (const auto& [name, surface] : surfaces()) {
+    auto& host = *surface.host;
+    if (auto* view = host.view()) {
+      view->setFlag(Qt::WindowTransparentForInput, !enabled);
+      host.setInputRegion(enabled ? InputRegionPolicy::Default : InputRegionPolicy::Empty);
+    }
+    if (auto* root = host.rootObject()) {
+      root->setProperty("desktopMenuEnabled", enabled);
+    }
+  }
 }
 
 void BackgroundManager::onBackgroundChanged() { refreshAllWallpapers(); }
