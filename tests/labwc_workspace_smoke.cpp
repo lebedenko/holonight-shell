@@ -1,23 +1,31 @@
 #include "IntegrationLoader.h"
 #include "NumberedWorkspaceProvider.h"
+#include "OverviewThumbnails.h"
+#include "WindowCatalog.h"
 
 #include <QFile>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QProcess>
+#include <QQmlEngine>
+#include <QQuickImageProvider>
 #include <QRasterWindow>
 #include <QScreen>
 #include <QTest>
 #include <QTimer>
 
 #include <algorithm>
+#include <array>
 #include <print>
 
 class SmokeWindow final : public QRasterWindow {
+ public:
+  QColor color{Qt::blue};
+
  protected:
   void paintEvent([[maybe_unused]] QPaintEvent* event) override {
     QPainter painter(this);
-    painter.fillRect(QRect(QPoint(), size()), Qt::blue);
+    painter.fillRect(QRect(QPoint(), size()), color);
   }
 };
 
@@ -178,6 +186,7 @@ class WorkspaceSmoke {
 int runHold(QGuiApplication& app) {
   SmokeWindow first;
   SmokeWindow second;
+  second.color = Qt::red;
   first.setTitle("labwc-taskbar-first");
   second.setTitle("labwc-taskbar-second");
   first.resize(320, 200);
@@ -228,17 +237,20 @@ int runMembership(IntegrationLoader& loader) {
   if (!home.startsWith("/tmp/uqc102-tests-") || qEnvironmentVariable("WLR_BACKENDS") != "headless") {
     return 20;
   }
-  const auto configure = [&](const QString& names) {
+  const auto configure = [&](const QString& names, bool restrict_capture = false) {
     QFile file(home + "/labwc/rc.xml");
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
       return false;
     }
     file.write(QString(R"(<labwc_config><desktops><names><name>%1</name></names></desktops>
-      <keyboard>
+      %2<keyboard>
       <keybind key="W-m"><action name="SendToDesktop" to="3"/></keybind>
       <keybind key="W-p"><action name="ToggleOmnipresent"/></keybind>
       </keyboard></labwc_config>)")
                    .arg(names.split(',').join("</name><name>"))
+                   .arg(restrict_capture ? "<privilegedInterfaces><allow>zwlr_foreign_toplevel_manager_v1</allow>"
+                                           "<allow>ext_workspace_manager_v1</allow></privilegedInterfaces>"
+                                         : "")
                    .toUtf8());
     file.close();
     return QProcess::execute("labwc", {"--reconfigure"}) == 0;
@@ -276,6 +288,7 @@ int runMembership(IntegrationLoader& loader) {
   }
   SmokeWindow left;
   SmokeWindow right;
+  right.color = Qt::red;
   for (auto* window : {&left, &right}) {
     window->setTitle("identical");
     window->resize(300, 200);
@@ -296,6 +309,49 @@ int runMembership(IntegrationLoader& loader) {
   if (!key("m") || !QTest::qWaitFor([&] { return occupied("1010") && assigned(third); })) {
     return 25;
   }
+  WindowCatalog catalog;
+  OverviewThumbnails previews;
+  QQmlEngine engine;
+  previews.decorateEngine(engine);
+  const auto sync = [&] {
+    catalog.replace(state.windows);
+    previews.reconcile(OverviewThumbnails::Backend::ForeignIdentifier, [&](const QString& id) {
+      const auto* window = catalog.find(id);
+      return window && window->workspace_id ? catalog.captureIdentifier(id) : QString{};
+    });
+  };
+  sync();
+  if (!QTest::qWaitFor([&] { return previews.active(); })) {
+    return 31;
+  }
+  const auto other = state.windows.first().id == moved ? state.windows.last().id : state.windows.first().id;
+  previews.setWindows({moved, other});
+  const auto image = [&](const QString& id) {
+    const auto url = previews.frameUrl(id, previews.revision());
+    if (url.isEmpty()) {
+      return QImage{};
+    }
+    auto* provider = static_cast<QQuickImageProvider*>(engine.imageProvider(url.host()));
+    return provider->requestImage(url.path().mid(1), nullptr, {});
+  };
+  const auto matches = [&](const QString& id, QColor color) {
+    const auto frame = image(id);
+    return !frame.isNull() && frame.pixelColor(frame.rect().center()) == color;
+  };
+  if (!QTest::qWaitFor([&] { return matches(other, Qt::blue) && matches(moved, Qt::red); })) {
+    qWarning() << "Initial frames" << image(other).size() << image(moved).size();
+    return 32;
+  }
+  right.color = Qt::green;
+  right.update();
+  if (!QTest::qWaitFor([&] { return matches(moved, Qt::green) && matches(other, Qt::blue); })) {
+    return 33;
+  }
+  right.resize(200, 400);
+  if (!QTest::qWaitFor([&] { return image(moved).size() == QSize(160, 320); })) {
+    qWarning() << "Resized frame" << image(moved).size();
+    return 34;
+  }
   // Reconnect with both identical windows already mapped on different workspaces.
   {
     CompositorSnapshot initial;
@@ -313,15 +369,41 @@ int runMembership(IntegrationLoader& loader) {
       return 30;
     }
   }
-  if (!key("p") || !QTest::qWaitFor([&] { return occupied("1000") && assigned(std::nullopt); }) || !key("p") ||
-      !QTest::qWaitFor([&] { return occupied("1010") && assigned(third); })) {
+  if (!key("p") || !QTest::qWaitFor([&] { return occupied("1000") && assigned(std::nullopt); })) {
     return 26;
+  }
+  sync();
+  if (!image(moved).isNull() || !key("p") || !QTest::qWaitFor([&] { return occupied("1010") && assigned(third); })) {
+    return 26;
+  }
+  sync();
+  if (!QTest::qWaitFor([&] { return matches(moved, Qt::green); })) {
+    return 35;
   }
   backend->activateWorkspace(first);
   if (!QTest::qWaitFor([&] { return state.workspaces.first().active; }) ||
       backend->requestWindowCommand(moved, WindowCommand::Activate) != WindowCommandResult::Accepted ||
       !QTest::qWaitFor([&] { return state.workspaces[2].active; })) {
     return 27;
+  }
+  if (!configure("one,two,three,four", true) || !QTest::qWaitFor([&] {
+        return assigned(third) && occupied("1010") && std::ranges::none_of(state.windows, [](const auto& window) {
+                 return window.foreign_toplevel_identifier.has_value();
+               });
+      })) {
+    return 37;
+  }
+  sync();
+  if (!image(moved).isNull() || !image(other).isNull() ||
+      backend->requestWindowCommand(moved, WindowCommand::Minimize) != WindowCommandResult::Accepted ||
+      !QTest::qWaitFor([&] {
+        return assigned(third) &&
+               std::ranges::any_of(state.windows, [&](const auto& w) { return w.id == moved && w.minimized; });
+      }) ||
+      backend->requestWindowCommand(moved, WindowCommand::Restore) != WindowCommandResult::Accepted ||
+      backend->requestWindowCommand(moved, WindowCommand::Activate) != WindowCommandResult::Accepted ||
+      !QTest::qWaitFor([&] { return right.isActive(); })) {
+    return 38;
   }
   if (!configure("one,two,renamed,four") || !QTest::qWaitFor([&] {
         return occupied("1010") && state.workspaces[2].display_name == "renamed" && assigned(third);
@@ -331,11 +413,59 @@ int runMembership(IntegrationLoader& loader) {
       !QTest::qWaitFor([&] { return occupied("1000") && state.workspaces[2].id != third; })) {
     return 28;
   }
+  std::array<SmokeWindow, 7> extra;
+  for (auto& window : extra) {
+    window.resize(120, 80);
+    window.show();
+  }
+  if (!QTest::qWaitFor([&] { return state.windows.size() == 9 && occupied("1000"); })) {
+    return 39;
+  }
+  sync();
+  QStringList order{moved};
+  for (const auto& window : std::as_const(state.windows)) {
+    if (window.id != moved && window.id != other) {
+      order.append(window.id);
+    }
+  }
+  order.append(other);
+  previews.setWindows(order);
+  if (!QTest::qWaitFor([&] {
+        return matches(moved, Qt::green) && image(other).isNull() &&
+               std::ranges::count_if(order, [&](const auto& id) { return !image(id).isNull(); }) == 8;
+      })) {
+    return 40;
+  }
+  order.swapItemsAt(0, 8);
+  previews.setWindows(order);
+  if (!QTest::qWaitFor([&] { return matches(other, Qt::blue) && image(moved).isNull(); })) {
+    return 41;
+  }
+  previews.stop();
+  if (previews.active() || !image(other).isNull()) {
+    return 42;
+  }
+  sync();
+  if (!QTest::qWaitFor([&] { return previews.active(); })) {
+    return 43;
+  }
+  previews.setWindows({moved, other});
+  if (!QTest::qWaitFor([&] { return matches(moved, Qt::green) && matches(other, Qt::blue); })) {
+    return 44;
+  }
+  for (auto& window : extra) {
+    window.close();
+  }
   left.close();
   right.close();
   if (!QTest::qWaitFor([&] { return occupied("0000") && state.windows.isEmpty(); })) {
     return 29;
   }
+  if (!QTest::qWaitFor([&] { return image(moved).isNull() && image(other).isNull(); })) {
+    return 36;
+  }
+  previews.stop();
+  std::println("Live pixels, inactive workspace, repaint, resize and removal passed");
   std::println("Membership: identical windows, native move, pin, activation, rename, removal and recreation passed");
   return 0;
 }

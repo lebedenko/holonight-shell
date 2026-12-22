@@ -372,3 +372,20 @@ TEST(WorkspacePresentation, SharedMembershipPreservesInventoryAndRejectsStaleAss
   EXPECT_FALSE(presentation.overview()["membership"].toBool());
   EXPECT_EQ(presentation.overview()["otherWindows"].toList().size(), 1);
 }
+
+TEST(WindowCatalog, CaptureRequiresUniqueCurrentPair) {
+  WindowCatalog catalog;
+  CompositorWindow first{.id = "a", .title = "same", .foreign_toplevel_identifier = "one"};
+  auto second = first;
+  second.id = "b";
+  catalog.replace({first, second});
+  EXPECT_TRUE(catalog.captureIdentifier("a").isEmpty());
+  second.foreign_toplevel_identifier = "two";
+  catalog.replace({first, second});
+  EXPECT_EQ(catalog.captureIdentifier("a"), "one");
+  EXPECT_EQ(catalog.captureIdentifier("b"), "two");
+  second.foreign_toplevel_identifier.reset();
+  catalog.replace({second});
+  EXPECT_TRUE(catalog.captureIdentifier("a").isEmpty());
+  EXPECT_TRUE(catalog.captureIdentifier("b").isEmpty());
+}

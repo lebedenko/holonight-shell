@@ -607,7 +607,14 @@ OverviewThumbnails::OverviewThumbnails(QObject* parent) : QObject(parent), frame
 
 OverviewThumbnails::~OverviewThumbnails() = default;
 
-void OverviewThumbnails::start(Backend backend, ResolveIdentifier resolve) {
+void OverviewThumbnails::reconcile(Backend backend, ResolveIdentifier resolve) {
+  if (connection_ && connection_->backend_ == backend) {
+    // A restored window can keep its identifier after its old session stopped.
+    std::erase_if(connection_->streams_, [](const auto& entry) { return entry.second->stopped; });
+    connection_->resolve_ = std::move(resolve);
+    connection_->tick();
+    return;
+  }
   stop();
   if (backend != Backend::Unsupported) {
     connection_ = std::make_unique<Connection>(*this, backend, std::move(resolve));

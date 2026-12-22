@@ -37,6 +37,19 @@ class WindowCatalog {
     }
     return nullptr;
   }
+  [[nodiscard]] QString captureIdentifier(const QString& id) const {
+    const auto* target = find(id);
+    if (!target || !target->foreign_toplevel_identifier) {
+      return {};
+    }
+    for (const auto& window : windows_) {
+      if (&window != target &&
+          (window.id == id || window.foreign_toplevel_identifier == target->foreign_toplevel_identifier)) {
+        return {};
+      }
+    }
+    return *target->foreign_toplevel_identifier;
+  }
   [[nodiscard]] WindowCommandResult validate(const QString& identifier, WindowCommand command, bool connected) const {
     if (!connected) {
       return WindowCommandResult::Disconnected;

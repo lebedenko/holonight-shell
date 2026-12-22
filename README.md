@@ -353,10 +353,10 @@ to open the [workspace overview](docs/sdd/workspace-overview.md).
 Use the arrow keys or H/J/K/L to navigate, Tab to switch between workspaces and
 windows, and Enter to activate. Escape or a click outside closes the overview.
 The command-line equivalent is `holonight-shell --toggle-workspace-overview`.
-On Hyprland and Sway, workspace cards show live window previews when the
+On HoloNight Desktop, Hyprland and Sway, workspace cards show live window previews when the
 compositor provides capture. Icons and titles remain available as a fallback.
 On HoloNight Desktop, buttons indicate occupied workspaces and cards group
-window icons by workspace, including minimized windows. Pinned and unresolved
+windows by workspace, including minimized windows. Pinned and unresolved
 windows appear once under Other windows. Standard labwc keeps a global list.
 
 #### Optional Shell shortcuts

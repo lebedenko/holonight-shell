@@ -19,13 +19,13 @@ class OverviewThumbnails final : public QObject {
   Q_PROPERTY(quint32 revision READ revision NOTIFY framesChanged)
 
  public:
-  enum class Backend : std::uint8_t { Unsupported, Hyprland, Sway };
+  enum class Backend : std::uint8_t { Unsupported, Hyprland, ForeignIdentifier };
   using ResolveIdentifier = std::function<QString(const QString&)>;
 
   explicit OverviewThumbnails(QObject* parent = nullptr);
   Q_DISABLE_COPY_MOVE(OverviewThumbnails)
   ~OverviewThumbnails() override;
-  void start(Backend backend, ResolveIdentifier resolve);
+  void reconcile(Backend backend, ResolveIdentifier resolve);
   void stop();
   void decorateEngine(QQmlEngine& engine);
   [[nodiscard]] bool active() const;

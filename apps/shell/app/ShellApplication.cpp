@@ -295,26 +295,41 @@ ShellApplication::~ShellApplication() = default;
 
 void ShellApplication::setupOverviewThumbnails(OverviewThumbnails* thumbnails, WindowSurface* window_surface) {
   window_surface->setOverviewEngineSetup([thumbnails](QQmlEngine& engine) { thumbnails->decorateEngine(engine); });
-  connect(window_surface, &WindowSurface::opened, thumbnails, [this, thumbnails, window_surface] {
-    if (!window_surface->workspaceOverview() || idle_service_->sessionLocked()) {
+  const auto update = [this, thumbnails, window_surface] {
+    using Backend = OverviewThumbnails::Backend;
+    const auto& snapshot = compositor_->snapshot();
+    if (!window_surface->visible() || !window_surface->workspaceOverview() || idle_service_->sessionLocked() ||
+        !snapshot.capabilities.window_workspace_membership) {
+      thumbnails->stop();
       return;
     }
     const auto name = integration_->backendName();
-    auto backend = OverviewThumbnails::Backend::Unsupported;
-    if (name == QLatin1String("hyprland")) {
-      backend = OverviewThumbnails::Backend::Hyprland;
-    } else if (name == QLatin1String("sway")) {
-      backend = OverviewThumbnails::Backend::Sway;
-    }
-    thumbnails->start(backend, [this, backend](const QString& window_id) {
-      const auto* window = compositor_->windowCatalog().find(window_id);
-      if (window == nullptr) {
+    const bool hyprland = name == QLatin1String("hyprland");
+    const bool desktop = name == QLatin1String("labwc");
+    const auto resolve = [this, hyprland, desktop](const QString& id) {
+      const auto& catalog = compositor_->windowCatalog();
+      const auto* window = catalog.find(id);
+      if (!window) {
         return QString{};
       }
-      return backend == OverviewThumbnails::Backend::Hyprland ? window->id
-                                                              : window->foreign_toplevel_identifier.value_or(QString{});
-    });
-  });
+      if (desktop) {
+        const auto& workspaces = compositor_->snapshot().workspaces;
+        if (!window->workspace_id ||
+            std::ranges::find(workspaces, *window->workspace_id, &CompositorWorkspace::id) == workspaces.end()) {
+          return QString{};
+        }
+      }
+      return hyprland ? id : catalog.captureIdentifier(id);
+    };
+    if ((hyprland || name == QLatin1String("sway") || desktop) &&
+        std::ranges::any_of(snapshot.windows, [&](const auto& window) { return !resolve(window.id).isEmpty(); })) {
+      thumbnails->reconcile(hyprland ? Backend::Hyprland : Backend::ForeignIdentifier, resolve);
+    } else {
+      thumbnails->stop();
+    }
+  };
+  connect(window_surface, &WindowSurface::changed, thumbnails, update);
+  connect(compositor_, &CompositorService::revisionChanged, thumbnails, update);
   connect(window_surface, &WindowSurface::dismissed, thumbnails, &OverviewThumbnails::stop);
   connect(idle_service_, &IdleService::sessionLockedChanged, window_surface, [this, thumbnails, window_surface] {
     if (idle_service_->sessionLocked() && window_surface->workspaceOverview()) {
