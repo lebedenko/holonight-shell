@@ -83,6 +83,27 @@ class Sessions(unittest.TestCase):
                 self.assertNotIn('start holonight-shell', log)
                 self.assertIn('--config', log)
 
+    def test_desktop_uses_only_private_labwc(self):
+        private = self.root / 'private/labwc'
+        private.parent.mkdir()
+        launcher = self.bin / 'session'
+        launcher.write_text((SCRIPTS / 'holonight-session').read_text().replace(
+            '/usr/lib/holonight-wm/labwc', str(private)))
+        launcher.chmod(0o755)
+        (self.bin / 'holonight-session-defaults').symlink_to(SCRIPTS / 'holonight-session-defaults')
+        self.assertNotEqual(self.run_script(launcher, 'desktop').returncode, 0)
+        shutil.copy(self.bin / 'labwc', private)
+        for mode in ('uwsm', 'direct'):
+            self.log.write_text('')
+            result = self.run_script(launcher, 'desktop', HOLONIGHT_SESSION_MODE=mode)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            last = self.log.read_text().splitlines()[-1]
+            if mode == 'direct':
+                self.assertEqual(last.strip(), str(private))
+            else:
+                self.assertIn(f'HoloNight-Labwc:HoloNight:labwc -- {private} --config-dir', last)
+                self.assertIn('holonight-session-finalize labwc', last)
+
     def test_labwc_passes_packaged_and_selected_paths_to_startup(self):
         for tool in ('uwsm', 'holonight-appearance-adapter'):
             self.fake(tool, 'if [ "$1" = start ] || [ "$1" = apply ]; then '

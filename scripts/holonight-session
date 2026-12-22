@@ -23,9 +23,9 @@ reconcile_appearance() {
   fi
 }
 
-[[ $# -eq 1 ]] || die "expected compositor hyprland, sway, or labwc"
+[[ $# -eq 1 ]] || die "expected compositor hyprland, sway, labwc, or desktop"
 compositor="$1"
-case "${compositor}" in hyprland|sway|labwc) ;; *) die "expected compositor hyprland, sway, or labwc" ;; esac
+case "${compositor}" in hyprland|sway|labwc|desktop) ;; *) die "expected compositor hyprland, sway, labwc, or desktop" ;; esac
 
 if [[ "${compositor}" == hyprland ]]; then
   executable=Hyprland
@@ -39,6 +39,11 @@ elif [[ "${compositor}" == sway ]]; then
   stale_vars=(HYPRLAND_INSTANCE_SIGNATURE HYPRLAND_CMD LABWC_PID)
 else
   executable=labwc
+  if [[ "$compositor" == desktop ]]; then
+    compositor=labwc
+    executable="/usr/lib/holonight-wm/labwc"
+    [[ -x "$executable" ]] || die "missing executable $executable"
+  fi
   desktop=labwc
   menu_prefix=labwc-
   stale_vars=(HYPRLAND_INSTANCE_SIGNATURE HYPRLAND_CMD SWAYSOCK I3SOCK)
@@ -106,7 +111,7 @@ case "$mode" in
     case "$compositor" in
       hyprland) exec uwsm start -e -D "$identity" -- start-hyprland -- --config "$config" ;;
       sway) exec uwsm start -e -D "$identity" -- sway --config "$config" ;;
-      labwc) exec uwsm start -e -D "$identity" -- labwc --config-dir "$config" --startup 'holonight-session-finalize labwc' ;;
+      labwc) exec uwsm start -e -D "$identity" -- "$executable" --config-dir "$config" --startup 'holonight-session-finalize labwc' ;;
     esac
     ;;
   direct) ;;
