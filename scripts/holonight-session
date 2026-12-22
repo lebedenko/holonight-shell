@@ -23,6 +23,30 @@ reconcile_appearance() {
   fi
 }
 
+prepare_labwc() {
+  labwc_args=(--config-dir "$config")
+  export HOLONIGHT_LABWC_EFFECTIVE_CONFIG=native
+  if ! timeout 5s holonight-appearance-adapter capabilities --json | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+    sys.exit(0 if data.get("protocol_version") == 1 and "labwc-managed-appearance" in data["capabilities"] else 1)
+except (ValueError, TypeError, AttributeError, KeyError):
+    sys.exit(1)'; then
+    warn "adapter lacks labwc-managed-appearance; using native configuration without synchronization"
+    return
+  fi
+  export HOLONIGHT_LABWC_EFFECTIVE_CONFIG="$HOLONIGHT_SESSION_RUN_DIR/rc.xml"
+  if timeout 15s holonight-appearance-adapter labwc-render --appearance "$(resolve_appearance_file)" --json >/dev/null &&
+      [[ -s "$HOLONIGHT_LABWC_EFFECTIVE_CONFIG" ]]; then
+    labwc_args+=(--config "$HOLONIGHT_LABWC_EFFECTIVE_CONFIG")
+    reconcile_appearance
+  else
+    export HOLONIGHT_LABWC_EFFECTIVE_CONFIG=native
+    warn "cannot render $config/rc.xml; using native configuration without synchronization"
+  fi
+}
+
 [[ $# -eq 1 ]] || die "expected compositor hyprland, sway, labwc, or desktop"
 compositor="$1"
 case "${compositor}" in hyprland|sway|labwc|desktop) ;; *) die "expected compositor hyprland, sway, labwc, or desktop" ;; esac
@@ -54,7 +78,7 @@ defaults="@CMAKE_INSTALL_FULL_DATADIR@/holonight/session/holonight-session-defau
 [[ "$defaults" != '@'* ]] || defaults="$script_directory/holonight-session-defaults"
 . "$defaults"
 have_command "${executable}" || die "${executable} was not found in PATH"
-stale_vars+=(HOLONIGHT_LABWC_CONFIG_DIR HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR)
+stale_vars+=(HOLONIGHT_LABWC_CONFIG_DIR HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR HOLONIGHT_LABWC_EFFECTIVE_CONFIG)
 unset "${stale_vars[@]}"
 case "$compositor" in
   hyprland) identity=HoloNight-Hyprland:HoloNight:Hyprland ;;
@@ -97,7 +121,8 @@ case "$mode" in
       if [[ "$defaults" == "$script_directory/holonight-session-defaults" ]]; then
         export HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR="$installation_datadir/session/labwc"
       fi
-      export HOLONIGHT_SESSION_RUN_DIR="$(mktemp -d "$XDG_RUNTIME_DIR/holonight-session-XXXXXX")"
+      HOLONIGHT_SESSION_RUN_DIR="$(mktemp -d "$XDG_RUNTIME_DIR/holonight-session-XXXXXX")" || die "cannot create session directory"
+      export HOLONIGHT_SESSION_RUN_DIR
       export LABWC_UPDATE_ACTIVATION_ENV=0
     else
       export HOLONIGHT_SESSION_RUN_DIR="${config%/*}"
@@ -107,11 +132,11 @@ case "$mode" in
       export HOLONIGHT_CLEAR_STALE_QUICK_STYLE=1
     fi
     unset HOLONIGHT_SESSION_READY
-    reconcile_appearance
+    if [[ "$compositor" == labwc ]]; then prepare_labwc; else reconcile_appearance; fi
     case "$compositor" in
       hyprland) exec uwsm start -e -D "$identity" -- start-hyprland -- --config "$config" ;;
       sway) exec uwsm start -e -D "$identity" -- sway --config "$config" ;;
-      labwc) exec uwsm start -e -D "$identity" -- "$executable" --config-dir "$config" --startup 'holonight-session-finalize labwc' ;;
+      labwc) exec uwsm start -e -D "$identity" -- "$executable" "${labwc_args[@]}" --startup 'holonight-session-finalize labwc' ;;
     esac
     ;;
   direct) ;;

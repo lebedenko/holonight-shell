@@ -106,7 +106,14 @@ class Sessions(unittest.TestCase):
 
     def test_labwc_passes_packaged_and_selected_paths_to_startup(self):
         for tool in ('uwsm', 'holonight-appearance-adapter'):
-            self.fake(tool, 'if [ "$1" = start ] || [ "$1" = apply ]; then '
+            self.fake(tool, """if [ "$1" = capabilities ]; then
+                      echo '{"protocol_version":1,"capabilities":["labwc-managed-appearance"]}'
+                      elif [ "$1" = labwc-render ]; then
+                      cp "$HOLONIGHT_LABWC_CONFIG_DIR/rc.xml" "$HOLONIGHT_LABWC_EFFECTIVE_CONFIG"
+                      elif [ "$1" = start ]; then
+                      case " $* " in *" --config $HOLONIGHT_LABWC_EFFECTIVE_CONFIG "*) ;; *) exit 3 ;; esac
+                      fi
+                      """ + 'if [ "$1" = start ] || [ "$1" = apply ]; then '
                       'printf "%s|%s|%s\\n" "$1" "$HOLONIGHT_LABWC_CONFIG_DIR" '
                       '"$HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR" >> "$TEST_LOG"; fi')
         packaged = SOURCE / 'data/session/labwc'
@@ -126,6 +133,14 @@ class Sessions(unittest.TestCase):
                 self.assertEqual(Path(selected_dir).resolve(), selected)
                 self.assertEqual(Path(packaged_dir).resolve(), packaged)
         self.assertEqual((personal / 'rc.xml').read_text(), custom)
+
+    def test_labwc_legacy_adapter_skips_apply(self):
+        self.fake('holonight-appearance-adapter', 'echo "$1" >> "$TEST_LOG"; echo "{}"')
+        result = self.run_script('holonight-session', 'labwc')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('labwc-managed-appearance', result.stderr)
+        self.assertNotIn('apply', self.log.read_text().splitlines())
+        self.assertNotIn(' --config ', self.log.read_text())
 
     def test_auto_without_uwsm_fails_without_starting_compositor(self):
         (self.bin / 'uwsm').unlink()

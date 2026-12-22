@@ -339,7 +339,10 @@ without replacing the personal configuration with defaults. When the entrypoint
 is absent, Hyprland uses the shipped monitor and keybinding defaults.
 For personal Labwc bindings, use `$XDG_CONFIG_HOME/labwc/rc.xml`. Managed startup
 selects that file as the base when present. Labwc's bundled configuration keeps
-its native keyboard and mouse defaults and the HoloNight theme.
+its native keyboard and mouse defaults. Both managed labwc sessions inherit
+the HoloNight decorations, icon theme and UI font. Override individual fields
+in your XML. Shell watches the selected file and keeps the last valid copy
+during invalid edits. A first personal file takes effect at next login.
 
 The managed Hyprland default `misc.disable_xdg_env_checks = true` acknowledges
 HoloNight's desktop identity before user settings load. Overrides follow the base

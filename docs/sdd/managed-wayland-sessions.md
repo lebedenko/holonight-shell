@@ -46,14 +46,11 @@ runtime wrapper includes that file by reference, preserving relative includes an
 reloads, and appends an `exec` readiness command (never `exec_always`). Shipped
 bindings apply only when no personal entrypoint exists.
 
-labwc uses `$XDG_CONFIG_HOME/labwc` directly when `rc.xml` exists; otherwise it uses
-the installed `holonight/session/labwc` fallback directory. It does not copy or merge
-XML, menus, or theme overrides. Native `labwc --reconfigure` sees atomic replacements
-and menu/theme changes. Entrypoint selection changes take effect at the next login.
-`HOLONIGHT_LABWC_CONFIG_DIR` identifies the selected persistent directory to Appearance;
-finalization locks remain in a separate private runtime directory. HoloNight theme
-selection remains opt-in. A read-only fallback cannot be edited by Appearance: create
-a personal configuration and log in again before synchronizing its title fonts.
+labwc keeps the personal directory when `$XDG_CONFIG_HOME/labwc/rc.xml` exists
+and otherwise uses the installed `holonight/session/labwc` directory. The
+[managed appearance projection](#managed-labwc-appearance) supplies a private
+XML copy. Menus, environment and overrides stay in their original locations.
+Entrypoint selection changes take effect at the next login.
 
 Before startup, existing files in `$XDG_CONFIG_HOME/holonight/session` require explicit
 migration. Merge desired settings into native configuration and move legacy overrides
@@ -214,3 +211,18 @@ retained under the umbrella's ignored `build/managed-session-acceptance/` direct
 The temporary account's sessions and lingering manager were stopped, its credential
 removed and account locked, and the VM returned to the greeter VT. No publication,
 umbrella pin update or installation into the active host desktop was performed.
+
+## Managed labwc appearance
+
+Both selectors use the same launcher. Select the persistent directory once,
+negotiate JSON v1 capability `labwc-managed-appearance` and render before UWSM
+starts. Pass the original directory to `--config-dir` and the private session
+copy to `--config`. Export both paths to Shell and Settings. On failure use the
+native directory alone, skip legacy Apply and report the fallback.
+
+The labwc integration reconciles on startup and debounces source, native menu,
+override and appearance changes. Watch parent directories to reattach after
+atomic replacement. The adapter serializes writes with Settings and reloads
+through UWSM only on changes. Check invalid saves, correction, restart and
+unchanged saves with a disposable home. No runtime selection changes on
+creation of the first personal file.

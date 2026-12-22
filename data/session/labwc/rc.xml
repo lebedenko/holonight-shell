@@ -2,7 +2,6 @@
 <labwc_config>
   <theme>
     <name>HoloNight</name>
-    <icon>hicolor</icon>
   </theme>
   <keyboard>
     <default/>
