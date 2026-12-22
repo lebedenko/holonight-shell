@@ -4,10 +4,13 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QPainter>
+#include <QProcess>
 #include <QRasterWindow>
 #include <QScreen>
+#include <QTest>
 #include <QTimer>
 
+#include <algorithm>
 #include <print>
 
 class SmokeWindow final : public QRasterWindow {
@@ -219,6 +222,124 @@ int runHold(QGuiApplication& app) {
   return QGuiApplication::exec();
 }
 
+// Only run inside the disposable compositor started by labwc-runtime-smoke.sh.
+int runMembership(IntegrationLoader& loader) {
+  const auto home = qEnvironmentVariable("HOME");
+  if (!home.startsWith("/tmp/uqc102-tests-") || qEnvironmentVariable("WLR_BACKENDS") != "headless") {
+    return 20;
+  }
+  const auto configure = [&](const QString& names) {
+    QFile file(home + "/labwc/rc.xml");
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+      return false;
+    }
+    file.write(QString(R"(<labwc_config><desktops><names><name>%1</name></names></desktops>
+      <keyboard>
+      <keybind key="W-m"><action name="SendToDesktop" to="3"/></keybind>
+      <keybind key="W-p"><action name="ToggleOmnipresent"/></keybind>
+      </keyboard></labwc_config>)")
+                   .arg(names.split(',').join("</name><name>"))
+                   .toUtf8());
+    file.close();
+    return QProcess::execute("labwc", {"--reconfigure"}) == 0;
+  };
+  const auto key = [](const QString& name) {
+    return QProcess::execute("wtype", {"-s", "300", "-M", "logo", "-k", name, "-m", "logo"}) == 0;
+  };
+  CompositorSnapshot state;
+  auto backend = loader.createCompositor();
+  QObject::connect(backend.get(), &CompositorBackend::snapshotReady, [&](CompositorSnapshot snapshot) {
+    std::ranges::sort(snapshot.workspaces, {}, &CompositorWorkspace::stable_order);
+    state = std::move(snapshot);
+  });
+  backend->start();
+  const auto occupied = [&](const QString& bits) {
+    if (!state.capabilities.window_workspace_membership || state.capabilities.occupancy ||
+        state.workspaces.size() != bits.size()) {
+      return false;
+    }
+    for (qsizetype i = 0; i < bits.size(); ++i) {
+      if (state.workspaces[i].occupied != (bits[i] == '1')) {
+        return false;
+      }
+    }
+    return true;
+  };
+  if (!configure("one,two,three,four") || !QTest::qWaitFor([&] { return occupied("0000"); })) {
+    return 21;
+  }
+  const auto first = state.workspaces.first().id;
+  const auto third = state.workspaces[2].id;
+  backend->activateWorkspace(first);
+  if (!QTest::qWaitFor([&] { return state.workspaces.first().active; })) {
+    return 22;
+  }
+  SmokeWindow left;
+  SmokeWindow right;
+  for (auto* window : {&left, &right}) {
+    window->setTitle("identical");
+    window->resize(300, 200);
+    window->show();
+    if (!QTest::qWaitFor([&] { return occupied("1000") && state.windows.size() == (window == &left ? 1 : 2); })) {
+      return 23;
+    }
+  }
+  const auto active = std::ranges::find(state.windows, true, &CompositorWindow::activated);
+  if (active == state.windows.end()) {
+    return 24;
+  }
+  const auto moved = active->id;
+  const auto assigned = [&](const std::optional<QString>& id) {
+    const auto it = std::ranges::find(state.windows, moved, &CompositorWindow::id);
+    return it != state.windows.end() && it->workspace_id == id;
+  };
+  if (!key("m") || !QTest::qWaitFor([&] { return occupied("1010") && assigned(third); })) {
+    return 25;
+  }
+  // Reconnect with both identical windows already mapped on different workspaces.
+  {
+    CompositorSnapshot initial;
+    auto late = loader.createCompositor();
+    QObject::connect(late.get(), &CompositorBackend::snapshotReady,
+                     [&](CompositorSnapshot snapshot) { initial = std::move(snapshot); });
+    late->start();
+    if (!QTest::qWaitFor([&] {
+          QSet<QString> ids;
+          for (const auto& window : std::as_const(initial.windows)) {
+            ids.insert(window.workspace_id.value_or(QString{}));
+          }
+          return initial.windows.size() == 2 && ids == QSet<QString>{first, third};
+        })) {
+      return 30;
+    }
+  }
+  if (!key("p") || !QTest::qWaitFor([&] { return occupied("1000") && assigned(std::nullopt); }) || !key("p") ||
+      !QTest::qWaitFor([&] { return occupied("1010") && assigned(third); })) {
+    return 26;
+  }
+  backend->activateWorkspace(first);
+  if (!QTest::qWaitFor([&] { return state.workspaces.first().active; }) ||
+      backend->requestWindowCommand(moved, WindowCommand::Activate) != WindowCommandResult::Accepted ||
+      !QTest::qWaitFor([&] { return state.workspaces[2].active; })) {
+    return 27;
+  }
+  if (!configure("one,two,renamed,four") || !QTest::qWaitFor([&] {
+        return occupied("1010") && state.workspaces[2].display_name == "renamed" && assigned(third);
+      }) ||
+      !configure("one,two") || !QTest::qWaitFor([&] { return occupied("10") && assigned(first); }) ||
+      !configure("one,two,three,four") ||
+      !QTest::qWaitFor([&] { return occupied("1000") && state.workspaces[2].id != third; })) {
+    return 28;
+  }
+  left.close();
+  right.close();
+  if (!QTest::qWaitFor([&] { return occupied("0000") && state.windows.isEmpty(); })) {
+    return 29;
+  }
+  std::println("Membership: identical windows, native move, pin, activation, rename, removal and recreation passed");
+  return 0;
+}
+
 int main(int argc, char* argv[]) {
   QGuiApplication app(argc, argv);
   QGuiApplication::setQuitOnLastWindowClosed(false);
@@ -228,6 +349,9 @@ int main(int argc, char* argv[]) {
   IntegrationLoader loader;
   if (loader.backendName() != "labwc") {
     return 1;
+  }
+  if (QCoreApplication::arguments().contains("--membership")) {
+    return runMembership(loader);
   }
   auto backend = loader.createCompositor();
   if (!backend || (dynamic_cast<NumberedWorkspaceProvider*>(backend.get()) != nullptr)) {

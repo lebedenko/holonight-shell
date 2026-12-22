@@ -57,6 +57,39 @@ done
 "${probe_binary}"
 protocol_probe="${HOLONIGHT_LABWC_PROTOCOL_PROBE:-${probe_binary%/*}/labwc_protocol_smoke}"
 for version in 1 2 3; do "${protocol_probe}" "${version}"; done
+if [[ "${HOLONIGHT_EXPECT_MEMBERSHIP:-0}" == 1 ]] && command -v wtype >/dev/null; then
+  timeout 45 "$probe_binary" --membership
+fi
+if [[ "${HOLONIGHT_EXPECT_MEMBERSHIP:-0}" == 1 ]]; then
+  mkdir -p "$XDG_CONFIG_HOME/holonight"
+  cat >"$XDG_CONFIG_HOME/holonight/appearance.toml" <<'TOML'
+version = 1
+[theme]
+scheme = "holonight-light"
+accent = "blue"
+[typography]
+ui_family = "Inter"
+ui_size = 12
+monospace_family = "JetBrains Mono"
+monospace_size = 12
+title_family = "Audiowide"
+title_size = 10
+display_family = "Rajdhani"
+display_size = 24
+[icons]
+theme = "Adwaita"
+fallback = "Papirus"
+cursor = "Adwaita"
+[layout]
+scale = 1.0
+[shape]
+style = "inherit"
+scale = 1.0
+TOML
+  if command -v wlr-randr >/dev/null; then
+    wlr-randr --output HEADLESS-1 --custom-mode 1920x1080 --scale 1.25
+  fi
+fi
 "${probe_binary}" --hold >"${HOME}/holder.log" 2>&1 &
 holder_pid=$!
 "${shell_binary}" --debug --no-log-file >"${HOME}/shell.log" 2>&1 &
@@ -100,7 +133,7 @@ kill -0 "${shell_pid}"
 "${shell_binary}" --toggle-window-overview
 sleep 0.2
 ! grep -Eq '(WindowOverlay|WindowTaskbar).*Error|ReferenceError|TypeError' "${HOME}/shell.log"
-if [[ "${WLR_HEADLESS_OUTPUTS}" == 2 ]] && command -v wtype >/dev/null; then
+if [[ "${WLR_HEADLESS_OUTPUTS}" == 2 && "${4:-}" != keep-outputs ]] && command -v wtype >/dev/null; then
   primary_output="$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-primary-output")"
   [[ "${primary_output}" =~ ^HEADLESS-[0-9]+$ ]]
   python3 - "${HOME}/labwc/rc.xml" "${primary_output}" <<'PYXML'
@@ -147,18 +180,27 @@ if command -v wtype >/dev/null; then
   [[ "${selected}" == labwc-taskbar-first || "${selected}" == labwc-taskbar-second ]]
   "${shell_binary}" --toggle-workspace-overview
   sleep 0.3
-  wtype -s 300 -k Tab -s 100 -k Right -s 100 -k Return -s 200
+  next_key=Right
+  if [[ "${HOLONIGHT_EXPECT_MEMBERSHIP:-0}" == 1 ]]; then next_key=Down; fi
+  wtype -s 300 -k Tab -s 100 -k "$next_key" -s 100 -k Return -s 200
   [[ "$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-activated")" != "${selected}" ]]
   "${shell_binary}" --toggle-workspace-overview
   sleep 0.3
   selected="$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-activated")"
   wtype -s 300 -k Escape -s 200
   [[ "$(cat "${XDG_RUNTIME_DIR}/labwc-smoke-activated")" == "${selected}" ]]
-  echo 'Workspace overview global window activation and focus restoration passed'
+  echo 'Workspace overview window activation and focus restoration passed'
 else
   "${shell_binary}" --toggle-workspace-overview
 fi
 ! grep -Eq '(WorkspaceOverview|WindowOverlay|WindowTaskbar).*(Error|polish\(\) loop)|ReferenceError|TypeError' "${HOME}/shell.log"
+if [[ "${HOLONIGHT_EXPECT_MEMBERSHIP:-0}" == 1 ]]; then
+  for enabled in true false; do
+    printf '[bar.taskbar]\ndesktop_menu = %s\n' "$enabled" >"$XDG_CONFIG_HOME/holonight/config.toml"
+    sleep 0.5
+    kill -0 "$shell_pid"
+  done
+fi
 # The compositor must survive a development shell restart.
 kill "${shell_pid}"
 wait "${shell_pid}" || true

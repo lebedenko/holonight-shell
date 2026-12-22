@@ -103,16 +103,23 @@ FocusScope {
         }
     }
 
-    onWorkspacesChanged: {
-        if (!selectedWorkspace)
+    onOverviewChanged: {
+        // Reconcile both selections against the same revision, even during a move.
+        const cards = overview.workspaces
+        if (windowNavigation && windowId && overview.membership) {
+            const owner = cards.find(card => card.windows.some(window => window.id === windowId))
+            if (owner)
+                workspaceKey = owner.key
+        }
+        const selected = cards.find(card => card.key === workspaceKey)
+        if (!selected)
             workspaceKey = ""
+        if (!selected?.windows.some(window => window.id === windowId)
+                && !overview.otherWindows.some(window => window.id === windowId))
+            windowId = ""
         previewUpdate.restart()
     }
     onWorkspaceKeyChanged: previewUpdate.restart()
-    onNavigableWindowsChanged: {
-        if (!navigableWindows.some(window => window.id === windowId))
-            windowId = ""
-    }
 
     Component.onCompleted: {
         const initial = workspaces.find(card => card.focused)

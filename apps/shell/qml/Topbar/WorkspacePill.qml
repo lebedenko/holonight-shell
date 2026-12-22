@@ -159,6 +159,7 @@ Item {
             if (focusedInactive) return occupiedFill
             if (urgent)          return occupiedFill
             if (occupied)        return occupiedFill
+            if (root.visualState === "empty" && !CompositorService.hasOccupancy) return "transparent"
             return emptyFill
         }
         readonly property real fillOpacity: {

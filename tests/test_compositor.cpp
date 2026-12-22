@@ -327,3 +327,48 @@ TEST(CompositorService, BindsSharedTerminalUntilRemovalAndRejectsAmbiguity) {
   service.publishSnapshotForTest(snapshot);
   EXPECT_TRUE(service.activeAgent("DP-2").isEmpty());
 }
+
+TEST(WorkspacePresentation, SharedMembershipPreservesInventoryAndRejectsStaleAssignments) {
+  CompositorService service;
+  WorkspacePresentation presentation(&service, nullptr);
+  WindowPresentation tasks(&service, true);
+  tasks.setGrouped(false);
+  CompositorSnapshot snapshot{
+      .connected = true,
+      .capabilities = {.window_listing = true,
+                       .workspace_listing = true,
+                       .workspace_activation = true,
+                       .window_workspace_membership = true},
+      .workspaces = {{.id = "a", .outputs = {"left", "right"}, .occupied = true}, {.id = "b", .occupied = false}},
+      .windows = {{.id = "one", .minimized = true, .operations = {WindowCommand::Activate}, .workspace_id = "a"},
+                  {.id = "two", .operations = {WindowCommand::Activate}}}};
+  service.publishSnapshotForTest(snapshot);
+  ASSERT_TRUE(presentation.overviewAvailable());
+  const auto cards = presentation.overview()["workspaces"].toList();
+  ASSERT_EQ(cards.size(), 2);
+  EXPECT_TRUE(cards[0].toMap()["output"].toString().isEmpty());
+  EXPECT_TRUE(cards[0].toMap()["countKnown"].toBool());
+  EXPECT_EQ(cards[0].toMap()["windows"].toList().size(), 1);
+  EXPECT_TRUE(cards[1].toMap()["empty"].toBool());
+  EXPECT_EQ(presentation.overview()["otherWindows"].toList().size(), 1);
+  EXPECT_EQ(tasks.applications()->rowCount(), 2);
+  EXPECT_FALSE(service.hasOccupancy());
+  auto* model = service.workspaces();
+  const auto state = [&] { return model->data(model->index(0, 0), CompositorWorkspaceModel::VisualStateRole); };
+  EXPECT_EQ(state(), "occupied");
+  snapshot.windows[0].workspace_id = "b";
+  snapshot.workspaces[0].occupied.reset();
+  snapshot.workspaces[1].occupied = true;
+  service.publishSnapshotForTest(snapshot);
+  EXPECT_EQ(state(), "inactive");
+  EXPECT_FALSE(presentation.activateOverviewWindow("one", "a"));
+  const auto unknown = presentation.overview()["workspaces"].toList().first().toMap();
+  EXPECT_FALSE(unknown["countKnown"].toBool());
+  EXPECT_FALSE(unknown["empty"].toBool());
+  snapshot.windows.removeFirst();
+  snapshot.capabilities.window_workspace_membership = false;
+  service.publishSnapshotForTest(snapshot);
+  EXPECT_FALSE(presentation.activateOverviewWindow("one", "b"));
+  EXPECT_FALSE(presentation.overview()["membership"].toBool());
+  EXPECT_EQ(presentation.overview()["otherWindows"].toList().size(), 1);
+}

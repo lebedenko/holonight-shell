@@ -141,7 +141,9 @@ QVariantMap WorkspacePresentation::overview() const {
   QHash<QString, QRectF> workspace_rects;
   auto workspaces = snapshot.workspaces + snapshot.special_workspaces;
   for (const auto& workspace : workspaces) {
-    workspace_rects.insert(workspace.id, output_rects.value(workspace.outputs.value(0)));
+    workspace_rects.insert(
+        workspace.id,
+        output_rects.value(membership && workspace.outputs.size() > 1 ? QString{} : workspace.outputs.value(0)));
   }
 
   for (const auto& window : service_->windowCatalog().windows()) {
@@ -211,7 +213,7 @@ QVariantMap WorkspacePresentation::overviewCard(const CompositorWorkspace& works
       {QStringLiteral("id"), workspace.id},
       {QStringLiteral("slot"), synthetic ? workspace.stable_order : 0},
       {QStringLiteral("name"), workspace.display_name},
-      {QStringLiteral("output"), workspace.outputs.value(0)},
+      {QStringLiteral("output"), membership && workspace.outputs.size() > 1 ? QString{} : workspace.outputs.value(0)},
       {QStringLiteral("active"), workspace.active},
       {QStringLiteral("focused"), workspace.focused},
       {QStringLiteral("actionable"), workspace.can_activate},

@@ -514,7 +514,7 @@ target_link_libraries(test_holonight_labwc_layout PRIVATE
 
 # Live protocol probe, invoked only by the isolated labwc runtime smoke task.
 add_executable(labwc_workspace_smoke labwc_workspace_smoke.cpp)
-target_link_libraries(labwc_workspace_smoke PRIVATE holonight_compositor Qt6::Gui)
+target_link_libraries(labwc_workspace_smoke PRIVATE holonight_compositor Qt6::Gui Qt6::Test)
 add_dependencies(labwc_workspace_smoke holonight_backend_labwc)
 
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
