@@ -1,5 +1,6 @@
 #include "OverviewThumbnails.h"
 
+#include "OverviewBufferFormat.h"
 #include "ext-foreign-toplevel-list-v1-client.h"
 #include "ext-image-capture-source-v1-client.h"
 #include "ext-image-copy-capture-v1-client.h"
@@ -185,7 +186,8 @@ class OverviewThumbnails::Connection {
     }
 
     bool allocateBuffer() {
-      const auto length = static_cast<qint64>(size.width()) * size.height() * 4;
+      const auto stride = overview::rowStride(size.width(), format);
+      const auto length = static_cast<qint64>(stride) * size.height();
       if (length <= 0 || length > kMaxBufferBytes) {
         return false;
       }
@@ -199,7 +201,7 @@ class OverviewThumbnails::Connection {
       if (pixels != MAP_FAILED) {
         bytes = static_cast<size_t>(length);
         auto* pool = wl_shm_create_pool(connection.get().shm_, descriptor, static_cast<int>(bytes));
-        buffer = wl_shm_pool_create_buffer(pool, 0, size.width(), size.height(), size.width() * 4, format);
+        buffer = wl_shm_pool_create_buffer(pool, 0, size.width(), size.height(), stride, format);
         wl_shm_pool_destroy(pool);
         buffer_size = size;
         buffer_format = format;
@@ -229,9 +231,8 @@ class OverviewThumbnails::Connection {
     }
 
     void ready() {
-      const QImage view(
-          static_cast<const uchar*>(pixels), buffer_size.width(), buffer_size.height(), buffer_size.width() * 4,
-          buffer_format == WL_SHM_FORMAT_ARGB8888 ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
+      const QImage view(static_cast<const uchar*>(pixels), buffer_size.width(), buffer_size.height(),
+                        overview::rowStride(buffer_size.width(), buffer_format), overview::imageFormat(buffer_format));
       const auto bounds = QSize(kPreviewEdge, kPreviewEdge);
       auto image = (view.width() > kPreviewEdge || view.height() > kPreviewEdge)
                        ? view.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation)
@@ -512,7 +513,8 @@ const ext_image_copy_capture_session_v1_listener OverviewThumbnails::Connection:
     .shm_format =
         [](void* data, auto*, uint32_t format) {
           auto& stream = *static_cast<Stream*>(data);
-          if (format == WL_SHM_FORMAT_XRGB8888 || (format == WL_SHM_FORMAT_ARGB8888 && !stream.pending_shm)) {
+          if (format == WL_SHM_FORMAT_XRGB8888 ||
+              (!stream.pending_shm && overview::imageFormat(format) != QImage::Format_Invalid)) {
             stream.pending_format = format;
             stream.pending_shm = true;
           }
