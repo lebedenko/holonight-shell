@@ -275,8 +275,15 @@ TEST(QmlSmoke, StorageDriveHeaderRecoversFromFailedPowerOffWithoutCountChange) {
 
 TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
   StorageIconThemes themes;
-  themes.select("StorageFirst", {"removable-devices", "drive-removable-symbolic", "drive-harddisk-symbolic",
-                                 "media-eject-symbolic", "system-shutdown-symbolic", "pan-down-symbolic"});
+  themes.select("StorageFirst", {
+                                    "removable-devices",
+                                    "drive-removable-media-symbolic",
+                                    "drive-removable-symbolic",
+                                    "drive-harddisk-symbolic",
+                                    "media-eject-symbolic",
+                                    "system-shutdown-symbolic",
+                                    "pan-down-symbolic",
+                                });
   QTemporaryDir modules;
   ASSERT_TRUE(modules.isValid());
   ASSERT_TRUE(QDir(modules.path()).mkpath(QStringLiteral("HolonightShell")));
@@ -296,7 +303,8 @@ TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
       QUrl::fromLocalFile(source_root + QStringLiteral("/apps/shell/qml/Popups/Storage/StorageDriveSection.qml")),
       {{QStringLiteral("section"), QStringLiteral("test-drive")}, {QStringLiteral("width"), 480}});
   ASSERT_NE(header, nullptr);
-  EXPECT_EQ(header->property("driveIcon").toString(), "removable-devices");
+  EXPECT_EQ(header->property("driveIcon").toString(), "drive-removable-media-symbolic");
+  ASSERT_TRUE(header->setProperty("collapsed", true));
   EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · Removable");
   services.seedStorage("thumb", -1);
   QCoreApplication::processEvents();
@@ -330,6 +338,7 @@ TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
   EXPECT_EQ(icon->property("name").toString(), "drive-harddisk-symbolic");
   EXPECT_TRUE(icon->property("source").toUrl().isEmpty());
   EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · Hard disk");
+  EXPECT_TRUE(header->property("collapsed").toBool());
 }
 
 // Opt in on desktops with the full storage theme matrix installed.
@@ -369,7 +378,10 @@ TEST(QmlSmoke, DISABLED_StorageInstalledThemes) {
     EXPECT_EQ(ssd, theme.startsWith("HoloNight") ? "drive-ssd-symbolic"
                    : theme.startsWith("breeze")  ? "drive-harddisk-symbolic"
                                                  : "drive-harddisk-solidstate-symbolic");
-    QStringList icons{status, ssd};
+    services.seedStorage();
+    const auto neutral = services.storage().driveIconName("test-drive");
+    EXPECT_TRUE(neutral == "drive-removable-media-symbolic" || neutral == "drive-removable-media");
+    QStringList icons{status, ssd, neutral};
     for (const auto* media : {"thumb", "optical_cd", "flash_sd", "flash_ms", "flash_sm", "flash_cf", "floppy"}) {
       services.seedStorage(media, -1);
       icons.append(services.storage().driveIconName("test-drive"));

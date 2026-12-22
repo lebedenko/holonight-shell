@@ -466,9 +466,12 @@ QString StorageService::driveIconName(const QString& driveId) const {
       icon = firstIcon({"drive-optical-symbolic", "drive-optical", "media-optical-symbolic", "media-optical"});
       break;
     case DeviceKind::Thumb:
-      icon =
-          firstIcon({"drive-removable-symbolic", "drive-removable", "drive-removable-media-usb-pendrive-symbolic",
-                     "drive-removable-media-usb-pendrive", "drive-removable-media", "drive-removable-media-symbolic"});
+      icon = firstIcon({
+          "drive-removable-symbolic",
+          "drive-removable",
+          "drive-removable-media-usb-pendrive-symbolic",
+          "drive-removable-media-usb-pendrive",
+      });
       break;
     case DeviceKind::Sd:
     case DeviceKind::Mmc:
@@ -501,7 +504,10 @@ QString StorageService::driveIconName(const QString& driveId) const {
     case DeviceKind::Unknown:
       break;
   }
-  return icon.isEmpty() ? statusIconName() : icon;
+  if (!icon.isEmpty()) {
+    return icon;
+  }
+  return firstIcon({QStringLiteral("drive-removable-media-symbolic"), QStringLiteral("drive-removable-media")});
 }
 QString StorageService::driveSubtitle(const QString& driveId) const {
   const auto drive = controller_->drives()->find(driveId);

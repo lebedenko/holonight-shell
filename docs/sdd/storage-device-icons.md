@@ -21,8 +21,8 @@ Try exact theme names in order. A non-null QIcon alone can represent a shorter n
 
 | Use | Ordered bases |
 | --- | --- |
-| Status and unknown | removable-devices (base first), device-notifier, drive-removable-media |
-| Thumb | drive-removable, drive-removable-media-usb-pendrive, drive-removable-media (base first) |
+| Status | removable-devices (base first), device-notifier, drive-removable-media |
+| Thumb | drive-removable, drive-removable-media-usb-pendrive, drive-removable-media |
 | SSD | drive-ssd, drive-harddisk-solidstate, drive-harddisk |
 | HDD | drive-harddisk |
 | Optical | drive-optical, media-optical |
@@ -32,7 +32,7 @@ Try exact theme names in order. A non-null QIcon alone can represent a shorter n
 | Other flash including CompactFlash | media-flash |
 | Floppy family | media-floppy |
 
-Exhausted lists return the status icon, ending at drive-removable-media. No theme identity or file path is required. This preserves native HoloNight graphics and lets Breeze omit SSD art.
+Unknown drives, missing records and exhausted device lists try drive-removable-media-symbolic then drive-removable-media. Leave the header icon empty if neither exists. Reserve the notifier for status surfaces. No theme identity or file path is required. This preserves native HoloNight graphics and lets Breeze omit SSD art.
 
 ## Acceptance
 
