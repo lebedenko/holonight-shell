@@ -7,6 +7,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QIcon>
 #include <QProcess>
 #include <QStorageInfo>
 #include <QTimer>
@@ -37,6 +38,16 @@ QString operationError(const StorageResult& result) {
   return StorageService::tr("Storage operation failed: %1")
       .arg(result.errorMessage.isEmpty() ? result.errorName : result.errorMessage);
 }
+QString firstIcon(const QStringList& names) {
+  for (const auto& name : names) {
+    // fromTheme alone can silently shorten a missing name to e.g. "drive".
+    if (QIcon::hasThemeIcon(name)) {
+      return name;
+    }
+  }
+  return {};
+}
+
 QString driveName(const StorageDrive& drive) {
   const auto name = (drive.vendor + ' ' + drive.model).trimmed();
   return name.isEmpty() ? StorageService::tr("Storage device") : name;
@@ -105,10 +116,44 @@ StorageService::DeviceKind StorageService::classifyDevice(const StorageDrive& dr
   if (media.contains(QStringLiteral("thumb"))) {
     return DeviceKind::Thumb;
   }
-  if (has([](const QString& token) { return token == "flash" || token.startsWith("flash_"); })) {
+  static const QHash<QString, DeviceKind> cards = {
+      {"flash_sd", DeviceKind::Sd},           {"flash_sdhc", DeviceKind::Sd},
+      {"flash_sdxc", DeviceKind::Sd},         {"flash_sdio", DeviceKind::Sd},
+      {"flash_sd_combo", DeviceKind::Sd},     {"flash_mmc", DeviceKind::Mmc},
+      {"flash_cf", DeviceKind::CompactFlash}, {"flash_ms", DeviceKind::MemoryStick},
+      {"flash_sm", DeviceKind::SmartMedia},
+  };
+  const auto formats = drive.media.isEmpty() ? drive.mediaCompatibility : QStringList{drive.media};
+  DeviceKind card = DeviceKind::Unknown;
+  bool otherFlash = false;
+  for (const auto& token : formats) {
+    const auto kind = cards.value(token, DeviceKind::Unknown);
+    if (kind != DeviceKind::Unknown) {
+      if (card != DeviceKind::Unknown && card != kind) {
+        return DeviceKind::Flash;
+      }
+      card = kind;
+    } else if (token.startsWith("flash_")) {
+      otherFlash = true;
+    }
+  }
+  // A generic "flash" capability adds no second card family.
+  if (card != DeviceKind::Unknown && !otherFlash) {
+    return card;
+  }
+  if (otherFlash || formats.contains("flash")) {
     return DeviceKind::Flash;
   }
-  if (drive.rotationRate && *drive.rotationRate > 0) {
+  if (formats.contains("floppy_zip")) {
+    return DeviceKind::Zip;
+  }
+  if (formats.contains("floppy_jaz")) {
+    return DeviceKind::Jaz;
+  }
+  if (formats.contains("floppy")) {
+    return DeviceKind::Floppy;
+  }
+  if (drive.rotationRate && (*drive.rotationRate > 0 || *drive.rotationRate == -1)) {
     return DeviceKind::HardDisk;
   }
   if (drive.rotationRate && *drive.rotationRate == 0) {
@@ -406,23 +451,57 @@ QString StorageService::driveLabel(const QString& targetId) const {
   const auto drive = controller_->drives()->find(targetId);
   return drive ? driveName(*drive) : tr("Storage device");
 }
+
+QString StorageService::statusIconName() const {
+  const auto icon = firstIcon({"removable-devices", "removable-devices-symbolic", "device-notifier-symbolic",
+                               "device-notifier", "drive-removable-media-symbolic"});
+  return icon.isEmpty() ? QStringLiteral("drive-removable-media") : icon;
+}
+
 QString StorageService::driveIconName(const QString& driveId) const {
   const auto drive = controller_->drives()->find(driveId);
+  QString icon;
   switch (drive ? classifyDevice(*drive) : DeviceKind::Unknown) {
     case DeviceKind::Optical:
-      return QStringLiteral("media-optical-symbolic");
+      icon = firstIcon({"drive-optical-symbolic", "drive-optical", "media-optical-symbolic", "media-optical"});
+      break;
     case DeviceKind::Thumb:
-      return QStringLiteral("qrc:/HolonightShell/common/usb-stick.svg");
+      icon =
+          firstIcon({"drive-removable-symbolic", "drive-removable", "drive-removable-media-usb-pendrive-symbolic",
+                     "drive-removable-media-usb-pendrive", "drive-removable-media", "drive-removable-media-symbolic"});
+      break;
+    case DeviceKind::Sd:
+    case DeviceKind::Mmc:
+      icon = firstIcon({"media-flash-sd-mmc-symbolic", "media-flash-sd-mmc", "media-flash-symbolic", "media-flash"});
+      break;
+    case DeviceKind::MemoryStick:
+      icon = firstIcon(
+          {"media-flash-memory-stick-symbolic", "media-flash-memory-stick", "media-flash-symbolic", "media-flash"});
+      break;
+    case DeviceKind::SmartMedia:
+      icon = firstIcon(
+          {"media-flash-smart-media", "media-flash-smart-media-symbolic", "media-flash-symbolic", "media-flash"});
+      break;
+    case DeviceKind::CompactFlash:
     case DeviceKind::Flash:
-      return QStringLiteral("media-flash-symbolic");
+      icon = firstIcon({"media-flash-symbolic", "media-flash"});
+      break;
+    case DeviceKind::Floppy:
+    case DeviceKind::Zip:
+    case DeviceKind::Jaz:
+      icon = firstIcon({"media-floppy-symbolic", "media-floppy"});
+      break;
     case DeviceKind::HardDisk:
-      return QStringLiteral("drive-harddisk-symbolic");
+      icon = firstIcon({"drive-harddisk-symbolic", "drive-harddisk"});
+      break;
     case DeviceKind::SolidState:
-      return QStringLiteral("drive-harddisk-solidstate-symbolic");
+      icon = firstIcon({"drive-ssd-symbolic", "drive-ssd", "drive-harddisk-solidstate-symbolic",
+                        "drive-harddisk-solidstate", "drive-harddisk-symbolic", "drive-harddisk"});
+      break;
     case DeviceKind::Unknown:
-      return QStringLiteral("drive-removable-media-symbolic");
+      break;
   }
-  return {};
+  return icon.isEmpty() ? statusIconName() : icon;
 }
 QString StorageService::driveSubtitle(const QString& driveId) const {
   const auto drive = controller_->drives()->find(driveId);
@@ -438,7 +517,32 @@ QString StorageService::driveSubtitle(const QString& driveId) const {
       parts.append(tr("Optical"));
       break;
     case DeviceKind::Thumb:
-      parts.append(tr("USB flash drive"));
+      parts.append(drive->connectionBus.compare("usb", Qt::CaseInsensitive) == 0 ? tr("Flash drive")
+                                                                                 : tr("USB flash drive"));
+      break;
+    case DeviceKind::Sd:
+      parts.append(tr("SD card"));
+      break;
+    case DeviceKind::Mmc:
+      parts.append(tr("MMC card"));
+      break;
+    case DeviceKind::CompactFlash:
+      parts.append(tr("CompactFlash"));
+      break;
+    case DeviceKind::MemoryStick:
+      parts.append(tr("Memory Stick"));
+      break;
+    case DeviceKind::SmartMedia:
+      parts.append(tr("SmartMedia"));
+      break;
+    case DeviceKind::Floppy:
+      parts.append(tr("Floppy disk"));
+      break;
+    case DeviceKind::Zip:
+      parts.append(tr("Zip disk"));
+      break;
+    case DeviceKind::Jaz:
+      parts.append(tr("Jaz disk"));
       break;
     case DeviceKind::Flash:
       parts.append(tr("Flash media"));
@@ -490,7 +594,7 @@ bool StorageService::driveCanPowerOff(const QString& driveId) const {
 void StorageService::appendOpticalDrives(QList<QVariantMap>& rows) const {
   // Optical media may have no usable filesystem (for example an audio CD).
   for (const auto& drive : controller_->drives()->items()) {
-    if (!drive.removable || !drive.mediaPresent || !drive.optical) {
+    if (!drive.removable || !drive.mediaPresent || classifyDevice(drive) != DeviceKind::Optical) {
       continue;
     }
     const bool hasRow =

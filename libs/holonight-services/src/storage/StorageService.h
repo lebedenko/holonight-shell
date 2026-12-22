@@ -50,6 +50,7 @@ class StorageService : public QAbstractListModel {
   [[nodiscard]] bool hasMounted() const;
   [[nodiscard]] QString errorMessage() const { return error_message_; }
   Q_INVOKABLE [[nodiscard]] QString driveLabel(const QString& targetId) const;
+  Q_INVOKABLE [[nodiscard]] QString statusIconName() const;
   Q_INVOKABLE [[nodiscard]] QString driveIconName(const QString& driveId) const;
   Q_INVOKABLE [[nodiscard]] QString driveSubtitle(const QString& driveId) const;
   Q_INVOKABLE [[nodiscard]] QString driveCapacityText(const QString& driveId) const;
@@ -70,7 +71,22 @@ class StorageService : public QAbstractListModel {
   void changed();
 
  private:
-  enum class DeviceKind : std::uint8_t { Optical, Thumb, Flash, HardDisk, SolidState, Unknown };
+  enum class DeviceKind : std::uint8_t {
+    Optical,
+    Thumb,
+    Sd,
+    Mmc,
+    CompactFlash,
+    MemoryStick,
+    SmartMedia,
+    Flash,
+    Floppy,
+    Zip,
+    Jaz,
+    HardDisk,
+    SolidState,
+    Unknown
+  };
   static DeviceKind classifyDevice(const HoloNight::System::StorageDrive& drive);
   struct ErrorEntry {
     HoloNight::System::StorageOperation operation = HoloNight::System::StorageOperation::Mount;

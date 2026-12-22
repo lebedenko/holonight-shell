@@ -3,6 +3,7 @@ import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import QtTest
 import HolonightShell
+import Holonight.Core
 
 TestCase {
     id: root
@@ -245,6 +246,7 @@ TestCase {
         const popup = createTemporaryObject(storage, root, { width: 600, height: 800 })
         verify(popup)
         waitForRendering(popup)
+        compare(findChild(popup, "storageHeader").iconSource, StorageService.statusIconName())
         popup.toggleDriveCollapsed("popup-drive")
         waitForRendering(popup)
         const collapsed = popup.implicitHeight
@@ -255,6 +257,10 @@ TestCase {
         tryVerify(() => popup.implicitHeight > collapsed + 200)
         PopupTestSeed.setStorageVolumeCount(0)
         tryVerify(() => findChild(popup, "storageEmptyState").visible)
+        const icon = findChild(popup, "storageEmptyIcon")
+        compare(icon.name, StorageService.statusIconName())
+        compare(icon.size, 48)
+        compare(icon.resolvedColor, HoloniightPalette.textMuted)
     }
 
     function test_audio_device_insertion_resizes_without_resetting_expansion() {

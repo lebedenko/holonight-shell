@@ -39,6 +39,8 @@ ColumnLayout {
 
     readonly property string driveIcon: {
         StorageService.count;
+        void HolonightTheme.iconTheme;
+        void HolonightTheme.fallbackIconTheme;
         return StorageService.driveIconName(root.section);
     }
     readonly property string driveSubtitle: {
@@ -57,8 +59,7 @@ ColumnLayout {
         HnIcon {
             id: driveIcon
             objectName: "storageDriveIcon"
-            source: root.driveIcon.startsWith("qrc:") ? root.driveIcon : ""
-            name: root.driveIcon.startsWith("qrc:") ? "" : root.driveIcon
+            name: root.driveIcon
             size: 22
             normalColor: HoloniightPalette.textSecondary
             visible: !driveIcon.hasError
@@ -66,7 +67,11 @@ ColumnLayout {
             Layout.preferredHeight: 22
         }
         HnIcon {
-            name: "drive-removable-media-symbolic"
+            name: {
+                void HolonightTheme.iconTheme;
+                void HolonightTheme.fallbackIconTheme;
+                return StorageService.statusIconName();
+            }
             size: 22
             normalColor: HoloniightPalette.textSecondary
             visible: driveIcon.hasError

@@ -5,6 +5,7 @@
 #include "FakeQmlServices.h"
 #include "GeneratedQmlFiles.h"
 #include "PowerProfilesService.h"
+#include "StorageIconThemes.h"
 #include "TrayModel.h"
 #include "WeatherIconBridge.h"
 #include "WifiNetworkModel.h"
@@ -19,7 +20,10 @@
 #include <QFile>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStringListModel>
 #include <QTemporaryDir>
@@ -27,6 +31,7 @@
 #include <QUrl>
 #include <QtQml/qqml.h>
 
+#include <cstdlib>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -269,6 +274,9 @@ TEST(QmlSmoke, StorageDriveHeaderRecoversFromFailedPowerOffWithoutCountChange) {
 }
 
 TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
+  StorageIconThemes themes;
+  themes.select("StorageFirst", {"removable-devices", "drive-removable-symbolic", "drive-harddisk-symbolic",
+                                 "media-eject-symbolic", "system-shutdown-symbolic", "pan-down-symbolic"});
   QTemporaryDir modules;
   ASSERT_TRUE(modules.isValid());
   ASSERT_TRUE(QDir(modules.path()).mkpath(QStringLiteral("HolonightShell")));
@@ -288,16 +296,16 @@ TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
       QUrl::fromLocalFile(source_root + QStringLiteral("/apps/shell/qml/Popups/Storage/StorageDriveSection.qml")),
       {{QStringLiteral("section"), QStringLiteral("test-drive")}, {QStringLiteral("width"), 480}});
   ASSERT_NE(header, nullptr);
-  EXPECT_EQ(header->property("driveIcon").toString(), "drive-removable-media-symbolic");
+  EXPECT_EQ(header->property("driveIcon").toString(), "removable-devices");
   EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · Removable");
-  services.seedStorage("thumb", 0);
+  services.seedStorage("thumb", -1);
   QCoreApplication::processEvents();
   EXPECT_EQ(services.storage().count(), 1);
-  EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · USB flash drive");
+  EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · Flash drive");
   auto* icon = header->findChild<QObject*>("storageDriveIcon");
   ASSERT_NE(icon, nullptr);
-  EXPECT_EQ(icon->property("source").toUrl(), QUrl("qrc:/HolonightShell/common/usb-stick.svg"));
-  EXPECT_TRUE(icon->property("name").toString().isEmpty());
+  EXPECT_TRUE(icon->property("source").toUrl().isEmpty());
+  EXPECT_EQ(icon->property("name").toString(), "drive-removable-symbolic");
   EXPECT_EQ(icon->property("rendering").toInt(), 1);
   EXPECT_EQ(icon->property("resolvedColor"), icon->property("normalColor"));
   ASSERT_TRUE(QTest::qWaitFor([&] {
@@ -306,12 +314,97 @@ TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
         images, [](auto* image) { return image->inherits("QQuickImage") && image->property("status").toInt() == 1; });
   }));
   EXPECT_FALSE(icon->property("hasError").toBool());
+  // A direct QIcon change in the fixture bypasses the desktop settings notification.
+  auto* theme = engine.singletonInstance<QObject*>("Holonight.Core", "HolonightTheme");
+  ASSERT_NE(theme, nullptr);
+  themes.select("StorageSecond", {"drive-removable-media", "drive-harddisk-symbolic"});
+  ASSERT_TRUE(QMetaObject::invokeMethod(theme, "themeChanged"));
+  EXPECT_EQ(icon->property("name").toString(), "drive-removable-media");
+  QIcon::setFallbackThemeName("StorageFirst");
+  ASSERT_TRUE(QMetaObject::invokeMethod(theme, "themeChanged"));
+  EXPECT_EQ(icon->property("name").toString(), "drive-removable-symbolic");
+  EXPECT_FALSE(icon->property("hasError").toBool());
   services.seedStorage({}, 7200);
   QCoreApplication::processEvents();
   EXPECT_EQ(services.storage().count(), 1);
   EXPECT_EQ(icon->property("name").toString(), "drive-harddisk-symbolic");
   EXPECT_TRUE(icon->property("source").toUrl().isEmpty());
   EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · Hard disk");
+}
+
+// Opt in on desktops with the full storage theme matrix installed.
+TEST(QmlSmoke, DISABLED_StorageInstalledThemes) {
+  const auto original = QIcon::themeName();
+  const auto fallback = QIcon::fallbackThemeName();
+  const auto restore = qScopeGuard([&] {
+    QIcon::setThemeName(original);
+    QIcon::setFallbackThemeName(fallback);
+  });
+  FakeQmlServices services;
+  ASSERT_TRUE(services.registerSingletons());
+  QQmlEngine engine;
+  engine.addImportPath(QStringLiteral(HOLONIGHT_RUNTIME_QML_PATH));
+  QQmlComponent component(&engine);
+  component.setData("import QtQuick\nimport Holonight.Core\nHnIcon { normalColor: '#45acde' }", QUrl());
+  ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+  QQuickWindow window;
+  window.setColor(Qt::transparent);
+  window.resize(48, 48);
+  std::unique_ptr<QQuickItem> item(qobject_cast<QQuickItem*>(component.create()));
+  ASSERT_NE(item, nullptr);
+  item->setParentItem(window.contentItem());
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+  QIcon::setFallbackThemeName("hicolor");
+  for (const QString theme : {"HoloNight", "HoloNight-Dark", "Papirus", "Papirus-Dark", "Papirus-Light", "breeze",
+                              "breeze-dark", "Adwaita"}) {
+    SCOPED_TRACE(theme.toStdString());
+    QIcon::setThemeName(theme);
+    const auto status = services.storage().statusIconName();
+    EXPECT_EQ(status, theme.startsWith("HoloNight") ? "removable-devices"
+                      : theme == "Adwaita"          ? "drive-removable-media-symbolic"
+                                                    : "device-notifier-symbolic");
+    services.seedStorage({}, 0);
+    const auto ssd = services.storage().driveIconName("test-drive");
+    EXPECT_EQ(ssd, theme.startsWith("HoloNight") ? "drive-ssd-symbolic"
+                   : theme.startsWith("breeze")  ? "drive-harddisk-symbolic"
+                                                 : "drive-harddisk-solidstate-symbolic");
+    QStringList icons{status, ssd};
+    for (const auto* media : {"thumb", "optical_cd", "flash_sd", "flash_ms", "flash_sm", "flash_cf", "floppy"}) {
+      services.seedStorage(media, -1);
+      icons.append(services.storage().driveIconName("test-drive"));
+    }
+    icons.removeDuplicates();
+    for (const auto& name : icons) {
+      SCOPED_TRACE(name.toStdString());
+      item->setProperty("name", name);
+      for (const int size : {22, 24, 32, 48}) {
+        SCOPED_TRACE(size);
+        item->setProperty("size", size);
+        QCoreApplication::processEvents();
+        ASSERT_FALSE(item->property("hasError").toBool());
+        const auto image = window.grabWindow();
+        ASSERT_FALSE(image.isNull());
+        bool visible = false;
+        bool tinted = false;
+        const auto foreground = item->property("normalColor").value<QColor>();
+        for (int y = 0; y < image.height(); ++y) {
+          for (int x = 0; x < image.width(); ++x) {
+            const auto pixel = image.pixelColor(x, y);
+            visible |= pixel.alpha() > 64;
+            // Thin antialiased strokes can have no opaque pixels. Allow premultiplication rounding.
+            tinted |= pixel.alpha() > 96 && std::abs(pixel.red() - foreground.red()) <= 2 &&
+                      std::abs(pixel.green() - foreground.green()) <= 2 &&
+                      std::abs(pixel.blue() - foreground.blue()) <= 2;
+          }
+        }
+        EXPECT_TRUE(visible);
+        if (theme.startsWith("HoloNight") && (name == status || name == ssd || name == "drive-removable-symbolic")) {
+          EXPECT_TRUE(tinted);
+        }
+      }
+    }
+  }
 }
 
 TEST(QmlSmoke, LoadsTopbarTrayAndStatusComponentsWithFakeServices) {

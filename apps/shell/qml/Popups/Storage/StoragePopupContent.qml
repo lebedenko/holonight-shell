@@ -17,6 +17,11 @@ PopupContentLayout {
 
     // {driveId: true} for collapsed drives; absent/false = expanded (default).
     property var collapsedDriveIds: ({})
+    readonly property string statusIcon: {
+        void HolonightTheme.iconTheme;
+        void HolonightTheme.fallbackIconTheme;
+        return StorageService.statusIconName();
+    }
 
     function toggleDriveCollapsed(driveId) {
         const next = Object.assign({}, root.collapsedDriveIds);
@@ -33,7 +38,8 @@ PopupContentLayout {
             extraPreferredWidth: 32
             title: qsTr("Removable Storage")
             subtitle: StorageService.deviceCount === 1 ? qsTr("1 device connected") : qsTr("%1 devices connected").arg(StorageService.deviceCount)
-            iconSource: "drive-removable-media-symbolic"
+            objectName: "storageHeader"
+            iconSource: root.statusIcon
         }
     }
 
@@ -45,10 +51,11 @@ PopupContentLayout {
         descriptionText: qsTr("External drives and USB devices will appear here")
 
         graphicContent: Component {
-            ExternalIcon {
-                iconName: "drive-removable-media-symbolic"
-                iconSize: 48
-                tintColor: HoloniightPalette.textMuted
+            HnIcon {
+                objectName: "storageEmptyIcon"
+                name: root.statusIcon
+                size: 48
+                normalColor: HoloniightPalette.textMuted
             }
         }
     }

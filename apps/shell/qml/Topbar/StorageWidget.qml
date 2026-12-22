@@ -7,7 +7,11 @@ StatusSlot {
 
     available: StorageService.deviceCount > 0
     popupId: "storage"
-    iconName: "drive-removable-media"
+    iconName: {
+        void HolonightTheme.iconTheme;
+        void HolonightTheme.fallbackIconTheme;
+        return StorageService.statusIconName();
+    }
     trackedCount: StorageService.available ? StorageService.deviceCount : -1
     onCountTransition: pulseAttention()
     tooltipTitle: qsTr("Storage")
