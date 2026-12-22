@@ -60,8 +60,9 @@ one, except for Weather, which uses `weather.show_in_bar`, and Spacer, which
 cannot be disabled. The example shows the default order. Unknown and duplicate
 IDs are logged and skipped. Missing IDs follow in default order.
 
-Set `fill_width` to `active_window`, `taskbar` (labwc), or `spacer`. If the chosen
-section is hidden or unavailable, Spacer expands in its saved position. A
+Set `fill_width` to `active_window`, `taskbar` (labwc), or `spacer`. Hyprland
+uses Active Window for a saved Taskbar preference. If the resulting section
+is hidden or unavailable, Spacer expands in its saved position. A
 non-filling window section uses up to 320 logical units. Disabling all sections
 keeps the bar's screen reservation.
 

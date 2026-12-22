@@ -53,6 +53,24 @@ TEST_F(ConfigServiceTest, DefaultValuesMatchStructDefaults) {
   EXPECT_TRUE(svc.widgets().definitions.isEmpty());
 }
 
+TEST_F(ConfigServiceTest, HyprlandKeepsActiveWindowFillWithSharedTaskbarPreference) {
+  writeTempConfig(config_path, "[bar]\nfill_width='taskbar'\n");
+  ConfigService svc;
+  BarLayoutPresentation hyprland(&svc, u"hyprland");
+  BarLayoutPresentation labwc(&svc, u"labwc");
+  EXPECT_EQ(hyprland.fillWidth(), "active_window");
+  EXPECT_EQ(labwc.fillWidth(), "taskbar");
+  EXPECT_EQ(svc.bar().fill_width, "taskbar");
+
+  writeTempConfig(config_path, "[bar]\nfill_width='spacer'\n");
+  ASSERT_TRUE(QMetaObject::invokeMethod(&svc, "parseFile", Qt::DirectConnection));
+  EXPECT_EQ(hyprland.fillWidth(), "spacer");
+  writeTempConfig(config_path, "[bar]\nfill_width='taskbar'\n");
+  ASSERT_TRUE(QMetaObject::invokeMethod(&svc, "parseFile", Qt::DirectConnection));
+  EXPECT_EQ(hyprland.fillWidth(), "active_window");
+  EXPECT_EQ(labwc.fillWidth(), "taskbar");
+}
+
 TEST_F(ConfigServiceTest, BarLayoutPublishesOnlyValidChanges) {
   ConfigService svc;
   BarLayoutPresentation presentation(&svc);

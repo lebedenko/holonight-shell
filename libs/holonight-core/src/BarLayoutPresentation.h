@@ -16,7 +16,8 @@ class BarLayoutPresentation final : public QObject {
   Q_PROPERTY(QStringList disabledStatuses READ disabledStatuses NOTIFY changed)
 
  public:
-  explicit BarLayoutPresentation(ConfigService* config = nullptr) : QObject(config) {
+  explicit BarLayoutPresentation(ConfigService* config = nullptr, QStringView backend = {})
+      : QObject(config), hyprland_(backend == u"hyprland") {
     if (config) {
       layout_ = config->bar();
       connect(config, &ConfigService::barChanged, this, [this, config] {
@@ -26,7 +27,13 @@ class BarLayoutPresentation final : public QObject {
     }
   }
   [[nodiscard]] QStringList order() const { return layout_.order; }
-  [[nodiscard]] QString fillWidth() const { return layout_.fill_width; }
+  [[nodiscard]] QString fillWidth() const {
+    // A shared labwc taskbar preference should keep the Hyprland bar joined.
+    if (hyprland_ && layout_.fill_width == QStringLiteral("taskbar")) {
+      return QStringLiteral("active_window");
+    }
+    return layout_.fill_width;
+  }
   [[nodiscard]] QStringList disabled() const { return layout_.disabled; }
 
   [[nodiscard]] QStringList statusOrder() const { return layout_.status_order; }
@@ -36,5 +43,6 @@ class BarLayoutPresentation final : public QObject {
   void changed();
 
  private:
+  const bool hyprland_;
   HoloNight::ShellConfig::BarLayoutConfig layout_;
 };

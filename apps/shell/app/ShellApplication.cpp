@@ -348,7 +348,7 @@ void ShellApplication::registerQmlTypes() {
           integration_->integration()->windowPresentationPolicy() == WindowPresentationPolicy::TaskManagement,
       this);
   reg(windows, "WindowPresentation");
-  reg(new BarLayoutPresentation(config_service_), "BarLayoutPresentation");
+  reg(new BarLayoutPresentation(config_service_, integration_->backendName()), "BarLayoutPresentation");
   const auto configure_windows = [this, windows] {
     const auto& cfg = config_service_->taskbar();
     windows->configure(cfg.enabled, cfg.grouped, cfg.overview_access, cfg.desktop_menu);

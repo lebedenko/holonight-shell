@@ -57,6 +57,27 @@ TestCase {
         return JSON.stringify(bounds)
     }
 
+    function test_active_window_joins_statuses_without_taskbar() {
+        try {
+            CompositorTestSeed.setWindow(true, "TEST-1", "Editor", "example")
+            TopbarTestSeed.setWeatherHasData(false)
+            bar.disabled = ["player"]
+            tryVerify(() => !bar.sections.weather.visible)
+            const active = bar.sections.active_window
+            const status = bar.sections.statuses
+            verify(!bar.sections.taskbar.visible && !bar.sections.spacer.visible)
+            verify(active.width > 320)
+            compare(active.sectionGeometry.right, -active.slantCut)
+            compare(status.sectionGeometry.left, -status.slantCut)
+            compare(status.x, active.x + active.width - active.slantCut)
+        } finally {
+            bar.disabled = []
+            CompositorTestSeed.reset()
+            TopbarTestSeed.setWeatherHasData(true)
+            tryVerify(() => bar.sections.weather.implicitWidth > 0)
+        }
+    }
+
     function test_conditional_neighbors() {
         const service = "org.mpris.MediaPlayer2.bar"
         const tray = bar.sections.systemtray
