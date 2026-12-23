@@ -121,9 +121,8 @@ PopupContentLayout {
 
     WifiNetworkList {
         Layout.fillWidth: true
-        onPasswordRequested: (row, ssid) => {
-            passwordDialog.row = row;
-            passwordDialog.ssid = ssid;
+        onPasswordRequested: target => {
+            passwordDialog.network = target;
             passwordDialog.open();
         }
     }
@@ -172,8 +171,8 @@ PopupContentLayout {
 
         parent: root
         anchors.centerIn: parent
-        onAccepted: (row, password) => {
-            return NetworkService.connectNetworkWithPassword(row, password);
+        onAccepted: (target, password) => {
+            return NetworkService.connectNetworkWithPassword(target, password);
         }
     }
 

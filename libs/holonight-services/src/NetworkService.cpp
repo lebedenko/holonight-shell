@@ -217,17 +217,25 @@ void NetworkService::connectNetwork(int row) {
   setLastError(QStringLiteral("Password required"));
 }
 
-void NetworkService::connectNetworkWithPassword(int row, const QString& password) {
+void NetworkService::connectNetworkWithPassword(const QVariantMap& target, const QString& password) {
   clearLastError();
   if (backend_ == nullptr) {
     return;
   }
-  const std::optional<WifiNetwork> network = wifi_networks_->networkAt(row);
-  if (!network.has_value()) {
-    setLastError(QStringLiteral("Wi-Fi network is no longer available"));
-    return;
+  const auto ssid = target.value("ssid").toString();
+  const auto ap = target.value("accessPointPath").toString();
+  const auto device = target.value("devicePath").toString();
+  if (target.value("secured").toBool() && !ap.isEmpty() && !device.isEmpty()) {
+    for (int row = 0; row < wifi_networks_->rowCount(); ++row) {
+      const auto network = wifi_networks_->networkAt(row);
+      if (network && network->ssid == ssid && network->access_point_path == ap && network->device_path == device &&
+          network->secured && !network->known && !network->connected) {
+        backend_->activateWithPassword(*network, password);
+        return;
+      }
+    }
   }
-  backend_->activateWithPassword(*network, password);
+  setLastError(QStringLiteral("Wi-Fi network is no longer available"));
 }
 
 void NetworkService::disconnectActive() {

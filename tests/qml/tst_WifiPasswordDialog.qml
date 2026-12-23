@@ -15,8 +15,7 @@ TestCase {
 
     WifiPasswordDialog {
       parent: root
-      ssid: "Secured Wi-Fi"
-      row: 4
+      network: ({ ssid: "Secured Wi-Fi", secured: true, accessPointPath: "/ap/4", devicePath: "/dev/1" })
     }
   }
 
@@ -37,18 +36,18 @@ TestCase {
     dialog.close()
   }
 
-  function test_submit_validates_and_emits_row_and_password() {
+  function test_submit_validates_and_emits_target_and_password() {
     const dialog = createTemporaryObject(dialogComponent, root)
     verify(dialog)
 
-    const spy = signalSpy.createObject(dialog, { "target": dialog, "signalName": "accepted" })
+    const spy = createTemporaryObject(signalSpy, root, { "target": dialog, "signalName": "accepted" })
     dialog.passwordText = "correct horse"
     const connectButton = findChild(dialog, "connectButton")
     compare(connectButton.enabled, true)
     connectButton.clicked()
 
     compare(spy.count, 1)
-    compare(spy.signalArguments[0][0], 4)
+    compare(spy.signalArguments[0][0], dialog.network)
     compare(spy.signalArguments[0][1], "correct horse")
     compare(dialog.passwordText, "")
   }
@@ -57,7 +56,7 @@ TestCase {
     const dialog = createTemporaryObject(dialogComponent, root)
     verify(dialog)
 
-    const spy = signalSpy.createObject(dialog, { "target": dialog, "signalName": "accepted" })
+    const spy = createTemporaryObject(signalSpy, root, { "target": dialog, "signalName": "accepted" })
     dialog.passwordText = "discard me"
     dialog.open()
     tryCompare(dialog, "opened", true)

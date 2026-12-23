@@ -10,7 +10,7 @@ Item {
   Layout.fillWidth: true
   implicitHeight: listView.visible ? listView.contentHeight : emptyLabel.implicitHeight + 32
 
-  signal passwordRequested(int row, string ssid)
+  signal passwordRequested(var target)
 
   ListView {
     id: listView
@@ -23,7 +23,7 @@ Item {
 
     delegate: WifiNetworkDelegate {
       networkCount: listView.count
-      onPasswordRequested: (row, ssid) => root.passwordRequested(row, ssid)
+      onPasswordRequested: target => root.passwordRequested(target)
     }
   }
 

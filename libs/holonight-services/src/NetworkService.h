@@ -104,7 +104,7 @@ class NetworkService : public QObject {
   Q_INVOKABLE void rescanWifi();
   Q_INVOKABLE void setWifiEnabled(bool enabled);
   Q_INVOKABLE void connectNetwork(int row);
-  Q_INVOKABLE void connectNetworkWithPassword(int row, const QString& password);
+  Q_INVOKABLE void connectNetworkWithPassword(const QVariantMap& target, const QString& password);
   Q_INVOKABLE void disconnectActive();
   Q_INVOKABLE void openNetworkSettings();
   Q_INVOKABLE void clearLastError();

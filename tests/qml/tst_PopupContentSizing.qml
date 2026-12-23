@@ -129,7 +129,7 @@ TestCase {
     function test_password_entry_survives_popup_resize() {
         const popup = createTemporaryObject(network, root, { width: 600, height: 700 })
         verify(popup)
-        popup.passwordPrompt.ssid = "A long network name for the password prompt"
+        popup.passwordPrompt.network = { ssid: "A long network name for the password prompt" }
         popup.passwordPrompt.open()
         popup.passwordPrompt.passwordText = "test passphrase"
         popup.width = 320

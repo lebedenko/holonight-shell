@@ -103,6 +103,7 @@ class FakeNetworkManagerBackend final : public NetworkManagerBackend {
   }
   void activateWithPassword(const WifiNetwork& network, const QString& password) override {
     password_count++;
+    last_ap = network.access_point_path;
     last_ssid = network.ssid;
     last_password = password;
   }
@@ -122,6 +123,7 @@ class FakeNetworkManagerBackend final : public NetworkManagerBackend {
   int disconnect_count{0};
   bool last_wifi_enabled{false};
   QString last_ssid;
+  QString last_ap;
   QString last_password;
   QString last_active_path;
 };
@@ -463,6 +465,45 @@ TEST(NetworkService, GuardsAndClearsActiveDiagnosticSignals) {
   EXPECT_EQ(link_speed_changed.count(), 2);
 }
 
+TEST(NetworkService, PasswordFollowsAccessPointAcrossScansAndRejectsStaleTargets) {
+  auto backend = std::make_unique<FakeNetworkManagerBackend>();
+  auto* manager = backend.get();
+  WifiNetwork original{.ssid = "Cafe", .secured = true, .access_point_path = "/ap/1", .device_path = "/dev/1"};
+  const QVariantMap target{{"ssid", "Cafe"}, {"secured", true}, {"accessPointPath", "/ap/1"}, {"devicePath", "/dev/1"}};
+  manager->state.networks = {original};
+  NetworkService service(std::make_unique<FakeNetworkDbusClient>(), std::move(backend));
+  service.start();
+
+  auto duplicate = original;
+  duplicate.access_point_path = "/ap/2";
+  original.strength = 90;
+  manager->state.networks = {duplicate, original};
+  manager->refresh();
+  service.connectNetworkWithPassword(target, "secret");
+  EXPECT_EQ(manager->password_count, 1);
+  EXPECT_EQ(manager->last_ap, "/ap/1");
+
+  const auto reject = [&](const QList<WifiNetwork>& networks) {
+    manager->state.networks = networks;
+    manager->refresh();
+    service.connectNetworkWithPassword(target, "secret");
+    EXPECT_FALSE(service.lastError().isEmpty());
+    EXPECT_EQ(manager->password_count, 1);
+  };
+  reject({});
+  reject({duplicate});
+  for (auto field : {&WifiNetwork::ssid, &WifiNetwork::device_path}) {
+    auto changed = original;
+    changed.*field = "replacement";
+    reject({changed});
+  }
+  for (auto field : {&WifiNetwork::secured, &WifiNetwork::known, &WifiNetwork::connected}) {
+    auto changed = original;
+    changed.*field = !(original.*field);
+    reject({changed});
+  }
+}
+
 TEST(NetworkService, RoutesPopupActionsToBackend) {
   auto backend = std::make_unique<FakeNetworkManagerBackend>();
   auto* backend_ptr = backend.get();
@@ -505,7 +546,9 @@ TEST(NetworkService, RoutesPopupActionsToBackend) {
   service.connectNetwork(1);
   service.connectNetwork(2);
   EXPECT_EQ(service.lastError(), QStringLiteral("Password required"));
-  service.connectNetworkWithPassword(2, QStringLiteral("secret123"));
+  service.connectNetworkWithPassword(
+      {{"ssid", "Secured"}, {"secured", true}, {"accessPointPath", "/ap/secured"}, {"devicePath", "/dev/wlan0"}},
+      QStringLiteral("secret123"));
   service.disconnectActive();
 
   EXPECT_EQ(backend_ptr->scan_count, 1);

@@ -22,6 +22,8 @@ TestCase {
       height: 128
       model: ListModel {
         ListElement {
+          accessPointPath: "/ap/1"
+          devicePath: "/dev/1"
           ssid: "First"
           strength: 80
           secured: true
@@ -29,6 +31,8 @@ TestCase {
           connected: false
         }
         ListElement {
+          accessPointPath: "/ap/1"
+          devicePath: "/dev/1"
           ssid: "Second"
           strength: 60
           secured: true
@@ -52,6 +56,8 @@ TestCase {
       height: 192
       model: ListModel {
         ListElement {
+          accessPointPath: "/ap/1"
+          devicePath: "/dev/1"
           ssid: "Weak"
           strength: 25
           secured: true
@@ -59,6 +65,8 @@ TestCase {
           connected: false
         }
         ListElement {
+          accessPointPath: "/ap/1"
+          devicePath: "/dev/1"
           ssid: "Medium"
           strength: 55
           secured: true
@@ -66,6 +74,8 @@ TestCase {
           connected: false
         }
         ListElement {
+          accessPointPath: "/ap/1"
+          devicePath: "/dev/1"
           ssid: "Strong"
           strength: 87
           secured: true
@@ -162,8 +172,7 @@ TestCase {
                                        { "target": delegate, "signalName": "passwordRequested" })
     delegate.clicked()
     compare(spy.count, 1)
-    compare(spy.signalArguments[0][0], 0)
-    compare(spy.signalArguments[0][1], "Weak")
+    compare(spy.signalArguments[0][0], { ssid: "Weak", secured: true, accessPointPath: "/ap/1", devicePath: "/dev/1" })
   }
 
   Component {

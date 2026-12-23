@@ -7,11 +7,10 @@ import Holonight.Controls
 Controls.Popup {
     id: root
 
-    property string ssid: ""
-    property int row: -1
+    property var network: ({})
     property string passwordText: ""
 
-    signal accepted(int row, string password)
+    signal accepted(var target, string password)
 
     modal: true
     focus: true
@@ -56,7 +55,7 @@ Controls.Popup {
 
             HnLabel {
                 Layout.fillWidth: true
-                rawText: root.ssid
+                rawText: root.network.ssid || ""
                 role: HnTypographyRole.Subheading
                 color: HoloniightPalette.textPrimary
                 font.bold: true
@@ -109,7 +108,7 @@ Controls.Popup {
                     text: qsTr("Connect")
                     enabled: root.passwordText.length > 0
                     onClicked: {
-                        root.accepted(root.row, root.passwordText);
+                        root.accepted(root.network, root.passwordText);
                         root.passwordText = "";
                         root.close();
                     }
