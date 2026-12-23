@@ -5,7 +5,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QIcon>
 #include <QJsonDocument>
 #include <QQmlAbstractUrlInterceptor>
 #include <QQmlContext>
@@ -191,7 +190,7 @@ class Setup : public QObject {
  public slots:
   void applicationAvailable() {
     holonight::configureQuickControls();
-    installProfileIcons();
+    installProfileIcons(modules_dir_);
     qmlRegisterType<AuthenticationUiFixture>("Holonight.Authentication.Test", 1, 0, "AuthenticationUiFixture");
     services_ = std::make_unique<FakeQmlServices>();
     const QString config = config_dir_.filePath("holonight");
@@ -225,25 +224,6 @@ class Setup : public QObject {
   }
 
  private:
-  void installProfileIcons() const {
-    const QString theme = QStringLiteral("ProfileTest");
-    const QDir root(modules_dir_.filePath(theme));
-    const QByteArray index = "[Icon Theme]\nName=ProfileTest\nInherits=" + QIcon::themeName().toUtf8() +
-                             "\nDirectories=status\n[status]\nSize=24\nType=Scalable\nContext=Status\n";
-    if (!modules_dir_.isValid() || !root.mkpath("status") || !writeFile(root.filePath("index.theme"), index)) {
-      qFatal("Failed to create power profile icon theme");
-    }
-    for (const auto* profile : {"power-saver", "balanced", "performance"}) {
-      const QString path = root.filePath(QStringLiteral("status/power-profile-%1-symbolic.svg").arg(profile));
-      if (!writeFile(path, "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'>"
-                           "<rect width='20' height='20'/></svg>")) {
-        qFatal("Failed to create %s", qPrintable(path));
-      }
-    }
-    QIcon::setThemeSearchPaths(QStringList{modules_dir_.path()} + QIcon::themeSearchPaths());
-    QIcon::setThemeName(theme);
-  }
-
 #ifndef HOLONIGHT_COMPILED_ACCEPTANCE
   ShellSourceInterceptor source_interceptor_;
 #endif

@@ -432,6 +432,12 @@ TEST(QmlSmoke, LoadsTopbarTrayAndStatusComponentsWithFakeServices) {
       writeFile(modules.filePath(QStringLiteral("Holonight/Components/qmldir")), componentsQmldir(source_root)));
   EXPECT_EQ(qmlFilesFromModuleEntries(holonightQmlModuleEntries(source_root)), discoveredQmlFiles(source_root));
 
+  const auto restore_icons = qScopeGuard([theme = QIcon::themeName(), paths = QIcon::themeSearchPaths()] {
+    QIcon::setThemeSearchPaths(paths);
+    QIcon::setThemeName(theme);
+  });
+  installProfileIcons(modules);
+
   FakeQmlServices services;
   ASSERT_TRUE(services.registerSingletons());
 

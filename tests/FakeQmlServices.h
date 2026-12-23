@@ -37,6 +37,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QPointF>
 #include <QPointer>
 #include <QQmlComponent>
@@ -1521,6 +1522,26 @@ inline bool writeFile(const QString& path, const QByteArray& content) {
   }
   file.write(content);
   return true;
+}
+
+inline void installProfileIcons(const QTemporaryDir& modules) {
+  const QString theme = QStringLiteral("ProfileTest");
+  const QDir root(modules.filePath(theme));
+  const QByteArray index = "[Icon Theme]\nName=ProfileTest\nInherits=" + QIcon::themeName().toUtf8() +
+                           "\nDirectories=status\n[status]\nSize=24\nType=Scalable\nContext=Status\n";
+  if (!modules.isValid() || !root.mkpath("status") || !writeFile(root.filePath("index.theme"), index)) {
+    qFatal("Failed to create power profile icon theme");
+  }
+  for (const auto* profile : {"power-saver", "balanced", "performance"}) {
+    const QString path = root.filePath(QStringLiteral("status/power-profile-%1-symbolic.svg").arg(profile));
+    if (!writeFile(path,
+                   "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'>"
+                   "<rect width='20' height='20'/></svg>")) {
+      qFatal("Failed to create %s", qPrintable(path));
+    }
+  }
+  QIcon::setThemeSearchPaths(QStringList{modules.path()} + QIcon::themeSearchPaths());
+  QIcon::setThemeName(theme);
 }
 
 inline QByteArray shellQmldir(const QString& source_root) {
