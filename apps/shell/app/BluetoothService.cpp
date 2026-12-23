@@ -161,9 +161,12 @@ BluetoothService::BluetoothService(BluetoothBackend* backend, QObject* parent, N
             emit changed();
           });
   connect(controller_.get(), &BluetoothController::agentRequested, this, [this](const BluetoothAgentRequest& request) {
+    const auto device = controller_->devices()->find(request.deviceId);
     interaction_ = {
         {"id", request.requestId},
         {"deviceId", request.deviceId},
+        {"deviceName", device ? label(*device) : QString{}},
+        {"deviceAddress", device ? device->address : QString{}},
         {"kind", interactionName(request.interaction)},
         {"code", request.code},
         {"service", serviceName(request.serviceUuid)},

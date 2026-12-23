@@ -10,6 +10,12 @@ import QtQuick.Shapes
 PopupContentLayout {
     id: root
 
+    readonly property rect dropdownBounds: {
+        const menu = selector.popup;
+        if (!menu || !menu.visible || !menu.parent)
+            return Qt.rect(0, 0, 0, 0);
+        return menu.parent.mapToItem(null, Qt.rect(menu.x, menu.y, menu.width, menu.height));
+    }
     property string expandedId: ""
     property string adapterId: BluetoothService.selectedId
 
@@ -106,7 +112,9 @@ PopupContentLayout {
         dynamicRoles: true
     }
     function focusInitialControl(): void {
-        if (root.visible && root.headerItem && !BluetoothService.interaction.id)
+        if (BluetoothService.interaction.id)
+            pairing.focusRequest();
+        else if (root.visible && root.headerItem)
             root.headerItem.focusControl();
     }
     onVisibleChanged: if (visible)
@@ -133,6 +141,7 @@ PopupContentLayout {
     }
 
     Controls.ComboBox {
+        id: selector
         objectName: "bluetoothAdapterSelector"
         Layout.fillWidth: true
         visible: BluetoothService.adapters.length > 1
@@ -167,6 +176,7 @@ PopupContentLayout {
     }
 
     BluetoothPairing {
+        id: pairing
         Layout.fillWidth: true
         objectName: "bluetoothPairing"
         controller: BluetoothService

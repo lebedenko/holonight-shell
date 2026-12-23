@@ -51,7 +51,9 @@ Item {
     readonly property rect panelBounds: Qt.rect(frameX, 0, frameWidth, frameHeight)
     // A Controls.Popup lives on the window overlay, outside the panel's clipped body.
     readonly property HeadsetPopupContent headsetContent: loadedContent as HeadsetPopupContent
-    readonly property rect dropdownBounds: headsetContent ? headsetContent.dropdownBounds : Qt.rect(0, 0, 0, 0)
+    readonly property BluetoothPopupContent bluetoothContent: loadedContent as BluetoothPopupContent
+    readonly property rect dropdownBounds: headsetContent ? headsetContent.dropdownBounds
+                                           : bluetoothContent ? bluetoothContent.dropdownBounds : Qt.rect(0, 0, 0, 0)
     property bool geometryReady: false
     readonly property int contentPadding: PopupMetrics.contentInset
     readonly property Item loadedContent: contentLoader.status === Loader.Ready ? contentLoader.item as Item : null

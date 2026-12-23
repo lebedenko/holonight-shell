@@ -10,6 +10,10 @@ ColumnLayout {
     readonly property string kind: request.kind || ""
     readonly property bool inputNeeded: kind === "pin-entry" || kind === "passkey-entry"
     readonly property bool displayOnly: kind === "pin-display" || kind === "passkey-display"
+    function focusRequest(): void {
+        if (visible)
+            (inputNeeded ? input : displayOnly ? cancelButton : acceptButton).forceActiveFocus();
+    }
     visible: !!request.id
     spacing: 8
 
@@ -20,7 +24,20 @@ ColumnLayout {
     }
     HnLabel {
         Layout.fillWidth: true
-        wrapMode: Text.WordWrap
+        objectName: "bluetoothPairingIdentity"
+        role: HnTypographyRole.Body
+        wrapMode: Text.Wrap
+        rawText: {
+            const name = root.request.deviceName;
+            const address = root.request.deviceAddress;
+            if (name && address && name !== address)
+                return qsTr("%1 (%2)").arg(name).arg(address);
+            return name || address || root.request.deviceId || "";
+        }
+    }
+    HnLabel {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
         rawText: root.inputNeeded ? qsTr("Enter the code from your device") : root.displayOnly ? qsTr("Type this code on your device, then press Enter") : root.kind === "confirmation" ? qsTr("Does this code match the one on your device?") : root.kind === "service-authorization" ? qsTr("Allow service: %1?").arg(root.request.service || "") : qsTr("Allow this device to pair?")
     }
     HnLabel {
@@ -51,12 +68,7 @@ ColumnLayout {
         target: root.controller
         function onPairingRequested() {
             input.clear();
-            if (root.inputNeeded)
-                input.forceActiveFocus();
-            else if (!root.displayOnly)
-                acceptButton.forceActiveFocus();
-            else
-                cancelButton.forceActiveFocus();
+            Qt.callLater(root.focusRequest);
         }
     }
     RowLayout {

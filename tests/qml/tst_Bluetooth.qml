@@ -75,6 +75,14 @@ TestCase {
         compare(button.enabled, false);
     }
 
+    function test_incomingPairingFocus() {
+        BluetoothTestSeed.pairing();
+        const popup = createTemporaryObject(popupComponent, testCase);
+        tryCompare(findChild(popup, "bluetoothPairingAccept"), "activeFocus", true);
+        compare(findChild(popup, "bluetoothPairingIdentity").rawText, "Phone");
+        BluetoothService.cancelPairing();
+    }
+
     function test_adapterEscapePreservesSelection() {
         const popup = createTemporaryObject(popupComponent, testCase);
         waitForRendering(popup);
@@ -83,6 +91,7 @@ TestCase {
         const original = selector.currentIndex;
         keyClick(Qt.Key_Space);
         tryCompare(selector.popup, "opened", true);
+        tryVerify(() => popup.dropdownBounds.width > 0 && popup.dropdownBounds.height > 0);
         keyClick(original === 0 ? Qt.Key_Down : Qt.Key_Up);
         verify(original >= 0);
         verify(selector.highlightedIndex !== original);
@@ -90,6 +99,13 @@ TestCase {
         tryCompare(selector.popup, "visible", false);
         compare(selector.currentIndex, original);
         compare(BluetoothService.selectedId, "adapter");
+        compare(popup.dropdownBounds, Qt.rect(0, 0, 0, 0));
+        keyClick(Qt.Key_Space);
+        tryCompare(selector.popup, "opened", true);
+        keyClick(original === 0 ? Qt.Key_Down : Qt.Key_Up);
+        keyClick(Qt.Key_Return);
+        tryCompare(BluetoothService, "selectedId", "other");
+        tryCompare(popup, "dropdownBounds", Qt.rect(0, 0, 0, 0));
     }
 
     function test_expansionActionsAndAdapterChange() {

@@ -803,7 +803,7 @@ Bluetooth controls use the installed `HoloNightSystem::Bluetooth` client and Blu
 The bar widget opens connection and pairing controls; Bluetooth Settings opens the
 independent Settings page. Opening the popup scans; closing releases this client's
 scan after two seconds. Stop scan persists until Start or reopening. Dismissal
-cancels pairing. Default-agent conflicts appear as diagnostics; Blueman may coexist.
+cancels pairing. Pairing prompts show the requesting device’s name and address when available, even on another adapter. Default-agent conflicts appear as diagnostics; Blueman may coexist.
 
 Connected and paired Bluetooth rows expand into a bordered card containing their
 connection action; nearby devices keep an inline Pair button. Discovery grows the

@@ -131,6 +131,20 @@ TEST(BluetoothPresentation, ScanOwnershipFollowsSelectionAndVisibility) {
   ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 4; }));
   EXPECT_EQ(backend.calls.last().operation, BluetoothOperation::StopDiscovery);
 }
+TEST(BluetoothPresentation, IncomingRequestUsesDeviceOutsideSelectedAdapter) {
+  BluetoothFake backend;
+  backend.devices.first().adapterId = "off";
+  backend.devices.first().address = "AA:BB";
+  BluetoothService service(&backend, nullptr);
+  ASSERT_EQ(service.selectedId(), "on");
+  emit backend.agentRequested({.requestId = "one", .deviceId = "keyboard"});
+  EXPECT_EQ(service.interaction().value("deviceName").toString(), "Keyboard");
+  EXPECT_EQ(service.interaction().value("deviceAddress").toString(), "AA:BB");
+  emit backend.agentRequested({.requestId = "two", .deviceId = "unknown"});
+  EXPECT_EQ(service.interaction().value("deviceId").toString(), "unknown");
+  EXPECT_TRUE(service.interaction().value("deviceName").toString().isEmpty());
+}
+
 TEST(BluetoothPresentation, DismissalCancelsPairingAndNeverTrustsIncomingAuthorization) {
   BluetoothFake backend;
   BluetoothService adapter(&backend, nullptr);
