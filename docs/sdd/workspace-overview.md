@@ -2,7 +2,7 @@
 
 Super+Shift+Tab in the supplied Hyprland, Sway and Labwc session configs opens the workspace overview. The equivalent control command is `holonight-shell --toggle-workspace-overview`. The separate window switcher keeps `--toggle-window-overview`.
 
-The overview uses one transient layer surface on the focused output and lists workspaces across outputs. Labwc identifies the focused output when its active window reports a single output. The shell uses the primary output when the compositor cannot identify the focused output. Arrow keys or H/J/K/L move the selection, Tab switches between workspaces and windows, Enter activates, and Escape or an outside click closes the overlay. Clicking a workspace or window activates it directly.
+The overview uses one transient layer surface and lists workspaces across outputs. On HoloNight Desktop, Launcher, Window overview and Workspace overview open on the monitor under the pointer when invoked by shortcut. If the compositor lacks the pointer query, Shell uses the focused output. Labwc identifies the focused output when its active window reports a single output. The shell uses the primary output when the compositor cannot identify the focused output. Arrow keys or H/J/K/L move the selection, Tab switches between workspaces and windows, Enter activates, and Escape or an outside click closes the overlay. Clicking a workspace or window activates it directly.
 
 Numbered backends provide the IDs mapped to their numeric slots. The shell fills gaps from 1 through 10 and keeps additional reported workspaces. Named backends keep compositor order. Hyprland and Sway cards scale validated logical rectangles against the workspace's output. Missing rectangles use equal-sized tiles. The selected workspace also has a list for small or overlapping windows, including windows in Sway tabbed or stacked containers. Windows with unknown membership have their own section. On standard labwc all windows use a global grid and workspace buttons leave unknown occupancy blank.
 
@@ -18,7 +18,8 @@ snapshot layout. See the [umbrella contract and dependency order](../../../docs/
 separate layout while the overview is open and unlocked. A card preserves the
 aspect ratio of the whole desktop, including gaps. Output and window coordinates
 are already logical. Each monitor clips a copy of the full window at the same
-desktop position. Only miniature delegates follow compositor stacking so a
+desktop position. Each monitor with no intersecting window preview shows
+its own Empty label. A spanning window occupies both monitors. Only miniature delegates follow compositor stacking so a
 click or drag targets the top exposed window. The selected workspace list
 retains catalog order for keyboard navigation and access to covered windows.
 

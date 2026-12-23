@@ -90,6 +90,7 @@ using namespace HoloNight::ShellConfig;
 #include <chrono>
 #include <cstdio>
 #include <holonight/wayland/layershellcontext.h>
+#include <holonight_system/compositor/OutputArrangement.h>
 #include <utility>
 #include <wayland-client-core.h>
 
@@ -391,9 +392,28 @@ void ShellApplication::registerQmlTypes() {
     }
   });
   connect(window_surface, &WindowSurface::dismissed, windows, &WindowPresentation::endOverview);
-  connect(control_server_, &ControlServer::toggleWorkspaceOverviewRequested, this, [this, window_surface] {
+  // Qt only knows the last pointer position over our own surfaces. Ask the
+  // compositor at shortcut time, keeping the focused-output fallback elsewhere.
+  auto* outputs = OutputArrangement::create(this);
+  const auto pointer_shortcut = [this, outputs](auto signal, auto toggle) {
+    connect(control_server_, signal, this, [this, outputs, toggle] {
+      if (!outputs || !outputs->available()) {
+        toggle(resolveOsdMonitor());
+        return;
+      }
+      outputs->requestPointerOutput([this, toggle](const QString& connector) {
+        if (idle_service_->sessionLocked()) return;
+        const bool present = std::ranges::any_of(QGuiApplication::screens(),
+                                                 [&](const QScreen* screen) { return screen->name() == connector; });
+        toggle(present ? connector : resolveOsdMonitor());
+      });
+    });
+  };
+  pointer_shortcut(&ControlServer::toggleLauncherRequested,
+                   [this](const QString& monitor) { launcher_surface_->toggle(monitor); });
+  pointer_shortcut(&ControlServer::toggleWorkspaceOverviewRequested, [this, window_surface](const QString& monitor) {
     if (workspace_presentation_->overviewAvailable() && !idle_service_->sessionLocked()) {
-      window_surface->toggleWorkspaceOverview(resolveOsdMonitor());
+      window_surface->toggleWorkspaceOverview(monitor);
     }
   });
   connect(workspace_presentation_, &WorkspacePresentation::revisionChanged, window_surface, [this, window_surface] {
@@ -402,9 +422,9 @@ void ShellApplication::registerQmlTypes() {
       window_surface->hide();
     }
   });
-  connect(control_server_, &ControlServer::toggleWindowOverviewRequested, this, [this, windows, window_surface] {
+  pointer_shortcut(&ControlServer::toggleWindowOverviewRequested, [windows, window_surface](const QString& monitor) {
     if (windows->overviewAccess()) {
-      window_surface->toggle(resolveOsdMonitor());
+      window_surface->toggle(monitor);
     }
   });
   reg(workspace_presentation_, "WorkspacePresentation");
@@ -506,8 +526,6 @@ void ShellApplication::startServices() {
   connect(idle_service_, &IdleService::idleChanged, screen_saver_adaptor_, &ScreenSaverAdaptor::onIdleChanged);
   connect(idle_service_, &IdleService::idleChanged, weather_, &WeatherService::onIdleChanged);
   connect(idle_service_, &IdleService::idleChanged, calendar_service_, &CalendarService::onIdleChanged);
-  connect(control_server_, &ControlServer::toggleLauncherRequested, this,
-          [this] { launcher_surface_->toggle(resolveOsdMonitor()); });
   connect(control_server_, &ControlServer::toggleClipboardRequested, this,
           [this] { launcher_surface_->toggleClipboard(resolveOsdMonitor()); });
   connect(control_server_, &ControlServer::openSidebarRequested, this, [this](const QString& tab_id) {

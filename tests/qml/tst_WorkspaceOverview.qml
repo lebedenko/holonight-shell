@@ -132,6 +132,45 @@ TestCase {
         verify(!WindowSurface.visible)
     }
 
+    function test_emptyLabelPerMonitor() {
+        const view = open(true, false)
+        CompositorTestSeed.moveFixture()
+        CompositorTestSeed.spatialFixture(false, true)
+        const empty = (workspace, output) => findChild(view, "workspaceEmpty-" + workspace + "-" + output)
+        // The first window ends exactly where the lower output starts.
+        verify(!empty(1, 0).visible)
+        verify(empty(1, 1).visible)
+        verify(empty(2, 0).visible)
+        verify(empty(2, 1).visible)
+        CompositorTestSeed.spatialFixture(false)
+        // With horizontal outputs the same window spans both.
+        verify(!empty(1, 0).visible)
+        verify(!empty(1, 1).visible)
+    }
+
+    function test_monitorOutlines() {
+        const view = open(true, false)
+        view.width = 2048
+        view.height = 1280
+        CompositorTestSeed.moveFixture(false, 4)
+        CompositorTestSeed.spatialFixture(false, true)
+        const top = findChild(view, "workspaceMonitor-1-0")
+        const bottom = findChild(view, "workspaceMonitor-1-1")
+        verify(waitForRendering(top))
+        for (const monitor of [top, bottom]) {
+            const diagram = monitor.parent.parent
+            const start = monitor.mapToItem(diagram, 0, 0)
+            const end = monitor.mapToItem(diagram, monitor.width, monitor.height)
+            verify(start.x >= 0 && start.y >= 0)
+            verify(end.x <= diagram.width && end.y <= diagram.height)
+            const previews = monitor.childAt(monitor.width / 2, monitor.height / 2)
+            verify(previews.clip)
+            verify(previews.x >= 1 && previews.y >= 1)
+            verify(previews.x + previews.width <= monitor.width - 1)
+            verify(previews.y + previews.height <= monitor.height - 1)
+        }
+    }
+
     function test_spanningAndRestacking_data() {
         return [{ tag: "overlap", raised: false }, { tag: "raised", raised: true }]
     }
@@ -156,7 +195,8 @@ TestCase {
         const right = findChild(overview, "workspaceMonitor-1-1")
         verify(waitForRendering(left))
         verify(right.x > left.x + left.width)
-        compare(right.childAt(right.width * 0.1, right.height * 0.2).window.id, "first")
+        const previews = right.childAt(right.width / 2, right.height / 2)
+        compare(previews.childAt(right.width * 0.1, right.height * 0.2).window.id, "first")
         compare(left.parent.childAt(left.width * 1.1, left.height / 2), null)
         mouseClick(left, left.width / 2, left.height / 2)
         compare(CompositorTestSeed.activatedWindow(), data.raised ? "first" : "second")

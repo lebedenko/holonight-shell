@@ -592,23 +592,17 @@ FocusScope {
                                             color: HoloniightPalette.surfaceRaised
                                             clip: true
 
-                                            Text {
-                                                anchors.centerIn: parent
-                                                visible: card.modelData.empty && card.windows.length === 0
-                                                text: qsTr("Empty")
-                                                color: HoloniightPalette.textPrimary
-                                                opacity: 0.65
-                                            }
-
                                             Item {
                                                 id: arrangement
                                                 readonly property real availableHeight: card.symbolic.length
                                                     ? diagram.height * 0.64 : diagram.height
                                                 readonly property real aspect: root.desktop.aspect ?? card.modelData.aspect
-                                                width: Math.min(diagram.width, availableHeight * aspect)
+                                                // Leave room for rounding at the diagram clip, including fractional scales.
+                                                readonly property int inset: card.placements ? 1 : 0
+                                                width: Math.max(0, Math.min(diagram.width - 2 * inset, (availableHeight - 2 * inset) * aspect))
                                                 height: width / aspect
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                y: (availableHeight - height) / 2
+                                                x: Math.round((diagram.width - width) / 2)
+                                                y: Math.round((availableHeight - height) / 2)
 
                                                 Repeater {
                                                     model: root.desktop.monitors?.length ?? 1
@@ -626,30 +620,50 @@ FocusScope {
                                                         readonly property bool destination: root.dragging && card.targeted && root.drop?.index === index
                                                         border.width: destination ? HnMetrics.focusBorderWidth : card.placements ? 1 : 0
                                                         border.color: destination ? HoloniightPalette.borderFocus : HoloniightPalette.borderPassive
-                                                        clip: true
+                                                        // Clip the previews independently. A maximized or spanning
+                                                        // window must never paint over the monitor outline.
+                                                        Item {
+                                                            id: monitorClip
+                                                            anchors.fill: parent
+                                                            anchors.margins: monitor.border.width
+                                                            clip: true
 
-                                                        Repeater {
-                                                            model: card.spatial.length
-                                                            delegate: WindowTile {
-                                                                required property int index
-                                                                window: card.spatial[index]
-                                                                readonly property var placement: card.placements?.[window.id]
-                                                                readonly property rect frame: placement?.rect ?? window.rect
-                                                                x: frame.x * arrangement.width - monitor.x
-                                                                y: frame.y * arrangement.height - monitor.y
-                                                                width: frame.width * arrangement.width
-                                                                height: frame.height * arrangement.height
-                                                                visible: x < monitor.width && x + width > 0
-                                                                    && y < monitor.height && y + height > 0
-                                                                exposed: x + width <= monitor.width && x + width - 70 >= 0
-                                                                    && y >= 0 && y + 36 <= monitor.height
-                                                                    && !card.spatial.slice(index + 1).some(other => {
-                                                                        const r = card.placements?.[other.id]?.rect ?? other.rect
-                                                                        return r.x < frame.right && r.right > frame.right - 70 / arrangement.width
-                                                                            && r.y < frame.y + 36 / arrangement.height && r.bottom > frame.y
-                                                                    })
-                                                                preview: visible
-                                                                Accessible.ignored: !!placement
+                                                            Text {
+                                                                objectName: "workspaceEmpty-" + card.modelData.id + "-" + monitor.index
+                                                                anchors.centerIn: parent
+                                                                visible: card.placements ? !card.spatial.some(window => {
+                                                                    const r = card.placements[window.id].rect
+                                                                    const m = monitor.region
+                                                                    return r.x < m.right && r.right > m.x && r.y < m.bottom && r.bottom > m.y
+                                                                }) : card.modelData.empty && card.windows.length === 0
+                                                                text: qsTr("Empty")
+                                                                color: HoloniightPalette.textPrimary
+                                                                opacity: 0.65
+                                                            }
+
+                                                            Repeater {
+                                                                model: card.spatial.length
+                                                                delegate: WindowTile {
+                                                                    required property int index
+                                                                    window: card.spatial[index]
+                                                                    readonly property var placement: card.placements?.[window.id]
+                                                                    readonly property rect frame: placement?.rect ?? window.rect
+                                                                    x: frame.x * arrangement.width - monitor.x - monitorClip.x
+                                                                    y: frame.y * arrangement.height - monitor.y - monitorClip.y
+                                                                    width: frame.width * arrangement.width
+                                                                    height: frame.height * arrangement.height
+                                                                    visible: x < monitorClip.width && x + width > 0
+                                                                        && y < monitorClip.height && y + height > 0
+                                                                    exposed: x + width <= monitorClip.width && x + width - 70 >= 0
+                                                                        && y >= 0 && y + 36 <= monitorClip.height
+                                                                        && !card.spatial.slice(index + 1).some(other => {
+                                                                            const r = card.placements?.[other.id]?.rect ?? other.rect
+                                                                            return r.x < frame.right && r.right > frame.right - 70 / arrangement.width
+                                                                                && r.y < frame.y + 36 / arrangement.height && r.bottom > frame.y
+                                                                        })
+                                                                    preview: visible
+                                                                    Accessible.ignored: !!placement
+                                                                }
                                                             }
                                                         }
                                                     }
