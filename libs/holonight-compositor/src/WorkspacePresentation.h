@@ -8,6 +8,7 @@ class WorkspacePresentation final : public QObject {
   QML_SINGLETON
   Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
   Q_PROPERTY(QVariantMap overview READ overview NOTIFY revisionChanged)
+  Q_PROPERTY(QVariantMap desktopLayout READ desktopLayout NOTIFY desktopLayoutChanged)
   Q_PROPERTY(bool sectionVisible READ sectionVisible NOTIFY revisionChanged)
   Q_PROPERTY(bool useNumericWorkspacePresentation READ useNumericWorkspacePresentation NOTIFY revisionChanged)
   Q_PROPERTY(int workspaceDisplayCount READ workspaceDisplayCount WRITE setWorkspaceDisplayCount NOTIFY
@@ -15,6 +16,8 @@ class WorkspacePresentation final : public QObject {
  public:
   WorkspacePresentation(CompositorService* service, NumberedWorkspaceProvider* provider, QObject* parent = nullptr);
   [[nodiscard]] bool overviewAvailable() const;
+  void setLayoutSubscribed(bool subscribed);
+  [[nodiscard]] QVariantMap desktopLayout() const;
   [[nodiscard]] QVariantMap overview() const;
   Q_INVOKABLE bool activateOverviewWorkspace(const QString& workspace_id, int slot);
   Q_INVOKABLE quint32 moveOverviewWindow(const QString& id, const QString& source, const QString& destination);
@@ -40,6 +43,7 @@ class WorkspacePresentation final : public QObject {
   Q_INVOKABLE [[nodiscard]] int lastUrgentNumericWorkspaceBefore(int slot) const;
  Q_SIGNALS:
   void revisionChanged();
+  void desktopLayoutChanged();
   void moveRejected(quint32 serial);
   void workspaceDisplayCountChanged();
 

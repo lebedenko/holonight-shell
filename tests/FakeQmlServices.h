@@ -23,6 +23,7 @@
 #include "WeatherIconBridge.h"
 #include "WifiNetworkModel.h"
 #include "WindowPresentation.h"
+#include "WorkspaceLayoutProvider.h"
 #include "WorkspacePresentation.h"
 #include "WorkspaceWindowMover.h"
 
@@ -1905,10 +1906,13 @@ class FakeWindowSurface : public QObject {
   QStringList choices_;
 };
 
-class TestWindowCommandBackend : public CompositorBackend, public WorkspaceWindowMover {
+class TestWindowCommandBackend : public CompositorBackend, public WorkspaceWindowMover, public WorkspaceLayoutProvider {
   Q_OBJECT
-  Q_INTERFACES(WorkspaceWindowMover)
+  Q_INTERFACES(WorkspaceWindowMover WorkspaceLayoutProvider)
  public:
+  WorkspaceLayout layout;
+  WorkspaceLayout workspaceLayout() const override { return layout; }
+  void setLayoutSubscribed(bool) override {}
   bool workspaceMovesAvailable() const override { return true; }
   quint32 requestWorkspaceMove(const QString& id, const QString& source, const QString& destination) override {
     request = {id, source, destination};
@@ -1956,7 +1960,20 @@ class CompositorTestSeed : public QObject {
     }
     service_.publishSnapshotForTest(std::move(snapshot));
   }
+  Q_INVOKABLE void spatialFixture(bool raised, bool vertical = false) {
+    auto& backend = dynamic_cast<TestWindowCommandBackend&>(*service_.backend());
+    backend.layout.outputs = {{-500, -100, 400, 300}, vertical ? QRectF(-500, 300, 400, 600) : QRectF(0, 0, 500, 400)};
+    backend.layout.windows = {{"first", "1", {-600, -100, 1000, 400}},
+                              {"second", "1", {-400, 0, 300, 200}},
+                              {"missing", "1", {0, 0, 10, 10}},
+                              {"first", "2", {0, 0, 20, 20}}};
+    if (raised) {
+      backend.layout.windows.swapItemsAt(0, 1);
+    }
+    emit backend.layoutEvents.changed();
+  }
   Q_INVOKABLE void seedWorkspaceOverview(bool membership, bool first = true, bool reversed = false) {
+    dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).layout = {};
     dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).activated_id.clear();
     dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).request.clear();
     CompositorSnapshot snapshot{

@@ -1,5 +1,8 @@
 #include "WorkspacePresentation.h"
 
+#include "CompositorBackend.h"
+#include "WorkspaceLayoutProvider.h"
+
 #include <QGuiApplication>
 #include <QScreen>
 
@@ -9,6 +12,11 @@
 WorkspacePresentation::WorkspacePresentation(CompositorService* service, NumberedWorkspaceProvider* provider,
                                              QObject* parent)
     : QObject(parent), service_(service), provider_(provider) {
+  if (auto* provider = qobject_cast<WorkspaceLayoutProvider*>(service_->backend())) {
+    connect(&provider->layoutEvents, &WorkspaceLayoutEvents::changed, this,
+            &WorkspacePresentation::desktopLayoutChanged);
+    connect(this, &WorkspacePresentation::revisionChanged, this, &WorkspacePresentation::desktopLayoutChanged);
+  }
   connect(service_, &CompositorService::moveRejected, this, &WorkspacePresentation::moveRejected);
   connect(service_, &CompositorService::revisionChanged, this, [this] {
     const auto state = provider_ && service_->connected() ? provider_->numberedWorkspaces() : NumberedWorkspaceState{};
@@ -127,6 +135,53 @@ QVariantList WorkspacePresentation::numberedSlots(int start, int count) const {
 bool WorkspacePresentation::overviewAvailable() const {
   return service_->connected() && service_->canListWorkspaces() && service_->canActivateWorkspaces() &&
          service_->canListWindows();
+}
+
+void WorkspacePresentation::setLayoutSubscribed(bool subscribed) {
+  if (auto* provider = qobject_cast<WorkspaceLayoutProvider*>(service_->backend())) {
+    provider->setLayoutSubscribed(subscribed && overviewAvailable());
+  }
+}
+
+QVariantMap WorkspacePresentation::desktopLayout() const {
+  const auto* provider = qobject_cast<WorkspaceLayoutProvider*>(service_->backend());
+  if (!provider || !overviewAvailable() || !service_->snapshot().capabilities.window_workspace_membership) {
+    return {};
+  }
+  const auto layout = provider->workspaceLayout();
+  QRectF bounds;
+  for (const auto& output : layout.outputs) {
+    if (output.isValid()) {
+      bounds |= output;
+    }
+  }
+  if (!bounds.isValid()) {
+    return {};
+  }
+  const auto normalize = [bounds](const QRectF& rect) {
+    return QRectF((rect.x() - bounds.x()) / bounds.width(), (rect.y() - bounds.y()) / bounds.height(),
+                  rect.width() / bounds.width(), rect.height() / bounds.height());
+  };
+  QVariantList monitors;
+  for (const auto& output : layout.outputs) {
+    if (output.isValid()) {
+      monitors.append(normalize(output));
+    }
+  }
+  QVariantMap placements;
+  for (const auto& placement : layout.windows) {
+    const auto* window = service_->windowCatalog().find(placement.window_id);
+    if (!window || window->minimized || window->workspace_id != placement.workspace_id || !placement.rect.isValid() ||
+        !std::ranges::any_of(layout.outputs, [&](const QRectF& output) { return output.intersects(placement.rect); })) {
+      continue;
+    }
+    // Preserve the full source rectangle. Each monitor clips its own portion.
+    placements.insert(window->id, QVariantMap{{QStringLiteral("rect"), normalize(placement.rect)},
+                                              {QStringLiteral("stack"), placements.size()}});
+  }
+  return {{QStringLiteral("aspect"), bounds.width() / bounds.height()},
+          {QStringLiteral("monitors"), monitors},
+          {QStringLiteral("placements"), placements}};
 }
 
 QVariantMap WorkspacePresentation::overview() const {

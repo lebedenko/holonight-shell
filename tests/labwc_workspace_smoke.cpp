@@ -2,6 +2,7 @@
 #include "NumberedWorkspaceProvider.h"
 #include "OverviewThumbnails.h"
 #include "WindowCatalog.h"
+#include "WorkspaceLayoutProvider.h"
 #include "WorkspaceWindowMover.h"
 
 #include <QFile>
@@ -12,6 +13,7 @@
 #include <QQuickImageProvider>
 #include <QRasterWindow>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QTest>
 #include <QTimer>
 
@@ -255,6 +257,11 @@ int runMembership(IntegrationLoader& loader) {
     file.write(QString(R"(<labwc_config><desktops><names><name>%1</name></names></desktops>
       %2<keyboard>
       <keybind key="W-m"><action name="SendToDesktop" to="3"/></keybind>
+      <keybind key="W-e"><action name="ToggleSnapToEdge" direction="left"/></keybind>
+      <keybind key="W-b"><action name="ToggleAlwaysOnBottom"/></keybind>
+      <keybind key="W-t"><action name="ToggleAlwaysOnTop"/></keybind>
+      <keybind key="W-l"><action name="Lower"/></keybind>
+      <keybind key="W-r"><action name="Raise"/></keybind>
       <keybind key="W-p"><action name="ToggleOmnipresent"/></keybind>
       </keyboard></labwc_config>)")
                    .arg(names.split(',').join("</name><name>"))
@@ -310,6 +317,43 @@ int runMembership(IntegrationLoader& loader) {
     return 24;
   }
   const auto moved = active->id;
+  auto* spatial = qobject_cast<WorkspaceLayoutProvider*>(backend.get());
+  if (!spatial || !spatial->workspaceLayout().outputs.isEmpty()) {
+    return 51;
+  }
+  spatial->setLayoutSubscribed(true);
+  const auto stacked = [&](bool raised) {
+    return QTest::qWaitFor([&] {
+      const auto layout = spatial->workspaceLayout();
+      return layout.outputs.size() == QGuiApplication::screens().size() && layout.windows.size() == 2 &&
+             layout.windows.at(raised ? 1 : 0).window_id == moved;
+    });
+  };
+  if (!stacked(true) || !key("l") || !stacked(false) || !key("r") || !stacked(true) || !key("b") || !stacked(false) ||
+      !key("t") || !stacked(true) || !key("t")) {
+    return 52;
+  }
+  if (!key("e") || !QTest::qWaitFor([&] { return right.width() > 300 && right.height() > 200; }) || !key("e") ||
+      !QTest::qWaitFor([&] { return right.size() == QSize(300, 200); })) {
+    return 53;
+  }
+  SmokeWindow dialog;
+  dialog.setTransientParent(&right);
+  dialog.setModality(Qt::WindowModal);
+  dialog.setTitle("modal");
+  dialog.resize(180, 120);
+  dialog.show();
+  if (!QTest::qWaitFor([&] {
+        const auto layout = spatial->workspaceLayout();
+        return layout.windows.size() == 3 && layout.windows.last().rect.size() == dialog.size() &&
+               layout.windows.at(1).window_id == moved;
+      })) {
+    return 54;
+  }
+  dialog.close();
+  if (!stacked(true) || !QTest::qWaitFor([&] { return right.isActive(); })) {
+    return 55;
+  }
   const auto assigned = [&](const std::optional<QString>& id) {
     const auto it = std::ranges::find(state.windows, moved, &CompositorWindow::id);
     return it != state.windows.end() && it->workspace_id == id;
@@ -380,8 +424,18 @@ int runMembership(IntegrationLoader& loader) {
   if (!QTest::qWaitFor([&] { return matches(moved, Qt::green) && matches(other, Qt::blue); })) {
     return 33;
   }
+  for (int step = 0; step < 20; ++step) {
+    right.resize(300 - step * 5, 200 + step * 10);
+    QTest::qWait(16);
+  }
   right.resize(200, 400);
-  if (!QTest::qWaitFor([&] { return image(moved).size() == QSize(160, 320); })) {
+  if (!QTest::qWaitFor([&] {
+        const auto layout = spatial->workspaceLayout();
+        return image(moved).size() == QSize(160, 320) && std::ranges::any_of(layout.windows, [&](const auto& entry) {
+                 return entry.window_id == moved && entry.workspace_id == third &&
+                        entry.rect.size() == QSizeF(200, 400);
+               });
+      })) {
     qWarning() << "Resized frame" << image(moved).size();
     return 34;
   }
@@ -391,18 +445,26 @@ int runMembership(IntegrationLoader& loader) {
     auto late = loader.createCompositor();
     QObject::connect(late.get(), &CompositorBackend::snapshotReady,
                      [&](CompositorSnapshot snapshot) { initial = std::move(snapshot); });
+    auto* late_layout = qobject_cast<WorkspaceLayoutProvider*>(late.get());
+    if (!late_layout) {
+      return 30;
+    }
+    late_layout->setLayoutSubscribed(true);
     late->start();
     if (!QTest::qWaitFor([&] {
           QSet<QString> ids;
           for (const auto& window : std::as_const(initial.windows)) {
             ids.insert(window.workspace_id.value_or(QString{}));
           }
-          return initial.windows.size() == 2 && ids == QSet<QString>{first, third};
+          return late_layout->workspaceLayout().windows.size() == 2 && initial.windows.size() == 2 &&
+                 ids == QSet<QString>{first, third};
         })) {
       return 30;
     }
   }
-  if (!key("p") || !QTest::qWaitFor([&] { return occupied("1000") && assigned(std::nullopt); })) {
+  if (!key("p") || !QTest::qWaitFor([&] {
+        return spatial->workspaceLayout().windows.size() == 1 && occupied("1000") && assigned(std::nullopt);
+      })) {
     return 26;
   }
   sync();
@@ -420,8 +482,10 @@ int runMembership(IntegrationLoader& loader) {
       !QTest::qWaitFor([&] { return state.workspaces[2].active; })) {
     return 27;
   }
-  if (!configure("one,two,three,denied", Access::NoManagement) ||
-      !QTest::qWaitFor([&] { return occupied("1010") && state.workspaces.last().display_name == "denied"; })) {
+  if (!configure("one,two,three,denied", Access::NoManagement) || !QTest::qWaitFor([&] {
+        return spatial->workspaceLayout().outputs.isEmpty() && occupied("1010") &&
+               state.workspaces.last().display_name == "denied";
+      })) {
     return 49;
   }
   const auto denied = mover->requestWorkspaceMove(moved, third, first);
@@ -429,7 +493,8 @@ int runMembership(IntegrationLoader& loader) {
     return 50;
   }
   if (!configure("one,two,three,four", Access::NoCapture) || !QTest::qWaitFor([&] {
-        return assigned(third) && occupied("1010") && state.workspaces.last().display_name == "four" &&
+        return spatial->workspaceLayout().windows.size() == 2 && assigned(third) && occupied("1010") &&
+               state.workspaces.last().display_name == "four" &&
                std::ranges::none_of(state.windows,
                                     [](const auto& window) { return window.foreign_toplevel_identifier.has_value(); });
       })) {
@@ -515,6 +580,20 @@ int runMembership(IntegrationLoader& loader) {
     return 36;
   }
   previews.stop();
+  if (spatial->workspaceLayout().outputs.size() == 2 && !QStandardPaths::findExecutable("wlr-randr").isEmpty()) {
+    const QStringList topology{"--output",    "HEADLESS-1", "--custom-mode", "1920x1080",  "--scale",       "1.25",
+                               "--pos",       "0,0",        "--output",      "HEADLESS-2", "--custom-mode", "1280x720",
+                               "--transform", "90",         "--pos",         "-800,-200"};
+    if (QProcess::execute("wlr-randr", topology) != 0 || !QTest::qWaitFor([&] {
+          const auto layout = spatial->workspaceLayout();
+          return layout.windows.isEmpty() && layout.outputs.size() == 2 &&
+                 layout.outputs.contains(QRectF(0, 0, 1536, 864)) &&
+                 layout.outputs.contains(QRectF(-800, -200, 720, 1280));
+        })) {
+      return 56;
+    }
+  }
+  std::println("Layout v4 stacking, modal, tiling, resize, reconnect and permission checks passed");
   std::println(
       "Exact non-following moves, stale rejection, live pixels, inactive workspace, repaint, resize and removal "
       "passed");

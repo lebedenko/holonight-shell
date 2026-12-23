@@ -9,6 +9,7 @@ FocusScope {
 
     focus: true
     readonly property var overview: WorkspacePresentation.overview
+    readonly property var desktop: WorkspacePresentation.desktopLayout
     readonly property var workspaces: overview.workspaces
     readonly property var selectedWorkspace: workspaces.find(card => card.key === workspaceKey)
     readonly property var windowRows: overview.membership
@@ -365,8 +366,14 @@ FocusScope {
                                 readonly property bool targeted: candidate && modelData.id === root.destinationId
                                 readonly property bool selected: root.workspaceKey === modelData.key
                                 readonly property var windows: modelData.windows
-                                readonly property var spatial: windows.filter(window => window.rect.width > 0)
-                                readonly property var symbolic: windows.filter(window => window.rect.width <= 0)
+                                readonly property var placements: root.desktop.placements
+                                // childAt() follows child order even when z changes.
+                                readonly property var spatial: placements
+                                    ? windows.filter(window => !!placements[window.id])
+                                        .sort((a, b) => placements[a.id].stack - placements[b.id].stack)
+                                    : windows.filter(window => window.rect.width > 0)
+                                readonly property var symbolic: windows.filter(window => placements
+                                    ? !placements[window.id] : window.rect.width <= 0)
                                 Component.onCompleted: previewUpdate.restart()
 
                                 x: (index % workspaceGrid.columns) * (width + workspaceGrid.spacing)
@@ -452,21 +459,46 @@ FocusScope {
                                             id: arrangement
                                             readonly property real availableHeight: card.symbolic.length
                                                 ? diagram.height * 0.64 : diagram.height
-                                            width: Math.min(diagram.width, availableHeight * card.modelData.aspect)
-                                            height: width / card.modelData.aspect
+                                            readonly property real aspect: root.desktop.aspect ?? card.modelData.aspect
+                                            width: Math.min(diagram.width, availableHeight * aspect)
+                                            height: width / aspect
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             y: (availableHeight - height) / 2
 
                                             Repeater {
-                                                model: card.spatial
-                                                delegate: WindowTile {
-                                                    required property var modelData
-                                                    window: modelData
-                                                    preview: true
-                                                    x: modelData.rect.x * arrangement.width
-                                                    y: modelData.rect.y * arrangement.height
-                                                    width: modelData.rect.width * arrangement.width
-                                                    height: modelData.rect.height * arrangement.height
+                                                model: root.desktop.monitors?.length ?? 1
+                                                delegate: Rectangle {
+                                                    id: monitor
+                                                    required property int index
+                                                    objectName: "workspaceMonitor-" + card.modelData.id + "-" + index
+                                                    readonly property rect region: root.desktop.monitors?.[index] ?? Qt.rect(0, 0, 1, 1)
+                                                    // Round shared clip edges together to keep the one-unit outline intact.
+                                                    x: Math.round(region.x * arrangement.width)
+                                                    y: Math.round(region.y * arrangement.height)
+                                                    width: Math.round(region.right * arrangement.width) - x
+                                                    height: Math.round(region.bottom * arrangement.height) - y
+                                                    color: "transparent"
+                                                    border.width: card.placements ? 1 : 0
+                                                    border.color: HoloniightPalette.borderPassive
+                                                    clip: true
+
+                                                    Repeater {
+                                                        model: card.spatial.length
+                                                        delegate: WindowTile {
+                                                            required property int index
+                                                            window: card.spatial[index]
+                                                            readonly property var placement: card.placements?.[window.id]
+                                                            readonly property rect frame: placement?.rect ?? window.rect
+                                                            x: frame.x * arrangement.width - monitor.x
+                                                            y: frame.y * arrangement.height - monitor.y
+                                                            width: frame.width * arrangement.width
+                                                            height: frame.height * arrangement.height
+                                                            visible: x < monitor.width && x + width > 0
+                                                                && y < monitor.height && y + height > 0
+                                                            preview: visible
+                                                            Accessible.ignored: !!placement
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -475,7 +507,7 @@ FocusScope {
                                             id: symbols
                                             anchors.bottom: parent.bottom
                                             width: diagram.width
-                                            height: card.spatial.length ? diagram.height - arrangement.availableHeight : diagram.height
+                                            height: card.placements || card.spatial.length ? diagram.height - arrangement.availableHeight : diagram.height
                                             columns: Math.max(1, Math.ceil(Math.sqrt(card.symbolic.length)))
                                             spacing: 2
                                             readonly property int rowsNeeded: Math.max(1, Math.ceil(card.symbolic.length / columns))

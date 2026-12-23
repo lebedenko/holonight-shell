@@ -12,6 +12,21 @@ Build the shell and its integration plugins against the provider revision that p
 `CompositorWindow::foreign_toplevel_identifier`. Integration interface 5.0 guards the
 snapshot layout. See the [umbrella contract and dependency order](../../../docs/initiatives/workspace-overview.md).
 
+## Spatial cards in HoloNight Desktop
+
+[Membership v4](../../../docs/sdd/workspace-spatial-layout.md) supplies a
+separate layout while the overview is open and unlocked. A card preserves the
+aspect ratio of the whole desktop, including gaps. Output and window coordinates
+are already logical. Each monitor clips a copy of the full window at the same
+desktop position. Only miniature delegates follow compositor stacking so a
+click or drag targets the top exposed window. The selected workspace list
+retains catalog order for keyboard navigation and access to covered windows.
+
+Minimized windows and windows without visible geometry use the symbolic strip.
+Pinned windows stay in the separate list. If capture is unavailable, the icon
+and title still occupy the reported rectangle. Layout changes leave capture
+requests and selection intact.
+
 ## Move a window in HoloNight Desktop
 
 With membership v3, drag a preview or a window in the selected workspace list

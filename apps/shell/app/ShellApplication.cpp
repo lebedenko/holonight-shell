@@ -298,8 +298,10 @@ void ShellApplication::setupOverviewThumbnails(OverviewThumbnails* thumbnails, W
   const auto update = [this, thumbnails, window_surface] {
     using Backend = OverviewThumbnails::Backend;
     const auto& snapshot = compositor_->snapshot();
-    if (!window_surface->visible() || !window_surface->workspaceOverview() || idle_service_->sessionLocked() ||
-        !snapshot.capabilities.window_workspace_membership) {
+    const bool active = window_surface->visible() && window_surface->workspaceOverview() &&
+                        !idle_service_->sessionLocked() && snapshot.capabilities.window_workspace_membership;
+    workspace_presentation_->setLayoutSubscribed(active);
+    if (!active) {
       thumbnails->stop();
       return;
     }
@@ -330,9 +332,13 @@ void ShellApplication::setupOverviewThumbnails(OverviewThumbnails* thumbnails, W
   };
   connect(window_surface, &WindowSurface::changed, thumbnails, update);
   connect(compositor_, &CompositorService::revisionChanged, thumbnails, update);
-  connect(window_surface, &WindowSurface::dismissed, thumbnails, &OverviewThumbnails::stop);
+  connect(window_surface, &WindowSurface::dismissed, thumbnails, [this, thumbnails] {
+    workspace_presentation_->setLayoutSubscribed(false);
+    thumbnails->stop();
+  });
   connect(idle_service_, &IdleService::sessionLockedChanged, window_surface, [this, thumbnails, window_surface] {
     if (idle_service_->sessionLocked() && window_surface->workspaceOverview()) {
+      workspace_presentation_->setLayoutSubscribed(false);
       thumbnails->stop();
       window_surface->hide();
     }

@@ -71,6 +71,36 @@ TestCase {
         verify(!WindowSurface.visible)
     }
 
+    function test_spanningAndRestacking_data() {
+        return [{ tag: "overlap", raised: false }, { tag: "raised", raised: true }]
+    }
+
+    function test_spanningAndRestacking(data) {
+        const overview = open(true, false)
+        CompositorTestSeed.moveFixture()
+        keyClick(Qt.Key_Tab)
+        const revision = WorkspacePresentation.revision
+        CompositorTestSeed.spatialFixture(false, true)
+        compare(overview.desktop.aspect, 0.4)
+        compare(overview.desktop.monitors[1].y, 0.4)
+        CompositorTestSeed.spatialFixture(data.raised)
+        compare(WorkspacePresentation.revision, revision)
+        compare(overview.windowId, "first")
+        compare(overview.windowRows[0].id, "first")
+        compare(overview.desktop.aspect, 2)
+        compare(overview.desktop.placements.first.rect.x, -0.1)
+        compare(overview.desktop.placements.first.rect.width, 1)
+        verify(!overview.desktop.placements.missing)
+        const left = findChild(overview, "workspaceMonitor-1-0")
+        const right = findChild(overview, "workspaceMonitor-1-1")
+        verify(waitForRendering(left))
+        verify(right.x > left.x + left.width)
+        compare(right.childAt(right.width * 0.1, right.height * 0.2).window.id, "first")
+        compare(left.parent.childAt(left.width * 1.1, left.height / 2), null)
+        mouseClick(left, left.width / 2, left.height / 2)
+        compare(CompositorTestSeed.activatedWindow(), data.raised ? "first" : "second")
+    }
+
     function test_labwcUsesGlobalWindowsWithoutOccupancy() {
         const overview = open(false, false)
         compare(overview.workspaces.length, 1)
