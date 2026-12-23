@@ -353,6 +353,11 @@ to open the [workspace overview](docs/sdd/workspace-overview.md).
 Use the arrow keys or H/J/K/L to navigate, Tab to switch between workspaces and
 windows, and Enter to activate. Escape or a click outside closes the overview.
 The command-line equivalent is `holonight-shell --toggle-workspace-overview`.
+
+On HoloNight Desktop with membership v3, drag a preview or list entry to
+another workspace. With a window selected, press M, choose a workspace with
+the arrows or H/J/K/L, then press Enter to move or Escape to cancel. The
+overview stays open and the active desktop stays in place.
 On HoloNight Desktop, Hyprland and Sway, workspace cards show live window previews when the
 compositor provides capture. Icons and titles remain available as a fallback.
 On HoloNight Desktop, buttons indicate occupied workspaces and cards group

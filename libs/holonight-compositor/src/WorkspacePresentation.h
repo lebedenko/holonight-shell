@@ -17,6 +17,7 @@ class WorkspacePresentation final : public QObject {
   [[nodiscard]] bool overviewAvailable() const;
   [[nodiscard]] QVariantMap overview() const;
   Q_INVOKABLE bool activateOverviewWorkspace(const QString& workspace_id, int slot);
+  Q_INVOKABLE quint32 moveOverviewWindow(const QString& id, const QString& source, const QString& destination);
   Q_INVOKABLE bool activateOverviewWindow(const QString& window_id, const QString& workspace_id);
   [[nodiscard]] int revision() const { return service_->revision(); }
   [[nodiscard]] bool useNumericWorkspacePresentation() const { return eligible_; }
@@ -39,6 +40,7 @@ class WorkspacePresentation final : public QObject {
   Q_INVOKABLE [[nodiscard]] int lastUrgentNumericWorkspaceBefore(int slot) const;
  Q_SIGNALS:
   void revisionChanged();
+  void moveRejected(quint32 serial);
   void workspaceDisplayCountChanged();
 
  private:

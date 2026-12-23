@@ -66,6 +66,8 @@ class CompositorService final : public QObject {
   [[nodiscard]] WindowActivationResult requestWindowActivation(const WindowActivationRequest& request);
   QAbstractItemModel* toplevels() { return &toplevel_model_; }
   [[nodiscard]] bool canListWindows() const { return snapshot_.capabilities.window_listing; }
+  [[nodiscard]] bool canMoveWindows() const;
+  quint32 moveWindow(const QString& id, const QString& source, const QString& destination);
   Q_INVOKABLE int commandWindow(const QString& identifier, int command);
   bool bindAgent(const QString& session_id, const QString& provider, const QString& icon,
                  const WindowActivationRequest& request);
@@ -79,6 +81,7 @@ class CompositorService final : public QObject {
 
  Q_SIGNALS:
   void revisionChanged();
+  void moveRejected(quint32 serial);
   void workspaceActivationRequested(const QString& _t1);
 
  private:

@@ -1,6 +1,7 @@
 #include "CompositorService.h"
 
 #include "CompositorBackend.h"
+#include "WorkspaceWindowMover.h"
 
 #include <algorithm>
 
@@ -8,6 +9,9 @@ CompositorService::CompositorService(QObject* parent) : CompositorService({}, pa
 CompositorService::CompositorService(std::unique_ptr<CompositorBackend> backend, QObject* parent)
     : QObject(parent), workspace_model_(this), toplevel_model_(this), backend_(std::move(backend)) {
   if (backend_) {
+    if (auto* mover = qobject_cast<WorkspaceWindowMover*>(backend_.get())) {
+      connect(&mover->moveEvents, &WorkspaceMoveEvents::rejected, this, &CompositorService::moveRejected);
+    }
     connect(backend_.get(), &CompositorBackend::snapshotReady, this, &CompositorService::publishSnapshot);
   }
 }
@@ -69,6 +73,21 @@ WindowActivationResult CompositorService::requestWindowActivation(const WindowAc
   }
   return backend_->requestWindowActivation(request);
 }
+bool CompositorService::canMoveWindows() const {
+  const auto* mover = qobject_cast<WorkspaceWindowMover*>(backend_.get());
+  return connected() && snapshot_.capabilities.window_workspace_membership && mover && mover->workspaceMovesAvailable();
+}
+
+quint32 CompositorService::moveWindow(const QString& id, const QString& source, const QString& destination) {
+  const auto* window = window_catalog_.find(id);
+  if (!canMoveWindows() || !window || window->workspace_id != source || source.isEmpty() || destination.isEmpty() ||
+      source == destination || !std::ranges::contains(snapshot_.workspaces, source, &CompositorWorkspace::id) ||
+      !std::ranges::contains(snapshot_.workspaces, destination, &CompositorWorkspace::id)) {
+    return 0;
+  }
+  return qobject_cast<WorkspaceWindowMover*>(backend_.get())->requestWorkspaceMove(id, source, destination);
+}
+
 int CompositorService::commandWindow(const QString& identifier, int command) {
   if (command < static_cast<int>(WindowCommand::Activate) || command > static_cast<int>(WindowCommand::Close)) {
     return static_cast<int>(WindowCommandResult::Unsupported);

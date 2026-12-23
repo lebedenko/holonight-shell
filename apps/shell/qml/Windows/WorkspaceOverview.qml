@@ -19,6 +19,75 @@ FocusScope {
     property string windowId: ""
     property bool windowNavigation: false
 
+    // Keep the selection intact until the compositor commits a new owner.
+    property var movingWindow: null
+    property string destinationId: ""
+    property double pendingSerial: 0
+    property bool dragging: false
+    readonly property var selectedWindow: navigableWindows.find(window => window.id === windowId)
+
+    function cancelMove(): void {
+        confirmation.stop()
+        pendingSerial = 0
+        dragging = false
+        movingWindow = null
+        destinationId = ""
+        pointer.sourceWindow = null
+    }
+
+    function submitMove(): void {
+        if (!movingWindow || pendingSerial || !destinationId || destinationId === movingWindow.workspaceId)
+            return
+        dragging = false
+        pendingSerial = WorkspacePresentation.moveOverviewWindow(movingWindow.id, movingWindow.workspaceId, destinationId)
+        if (pendingSerial)
+            confirmation.restart()
+        else
+            cancelMove()
+    }
+
+    function reconcileMove(cards: var): void {
+        const source = cards.find(card => card.id === movingWindow.workspaceId)
+        const target = cards.find(card => card.id === destinationId)
+        if (pendingSerial && target?.windows.some(window => window.id === movingWindow.id)) {
+            workspaceKey = target.key
+            windowId = movingWindow.id
+            windowNavigation = true
+            cancelMove()
+            Qt.callLater(() => reveal(workspaceRepeater.itemAt(workspaces.findIndex(card => card.key === workspaceKey))))
+        } else if (!source?.windows.some(window => window.id === movingWindow.id && window.movable)
+                   || (destinationId && !target)) {
+            cancelMove()
+        }
+    }
+
+    Timer {
+        id: confirmation
+        interval: 2000
+        onTriggered: {
+            root.cancelMove()
+            feedback.restart()
+        }
+    }
+
+    Timer {
+        id: feedback
+        interval: 2000
+    }
+
+    Connections {
+        target: WorkspacePresentation
+        function onMoveRejected(serial: double) {
+            if (serial === root.pendingSerial)
+                root.cancelMove()
+        }
+    }
+
+    Connections {
+        target: WindowSurface
+        function onDismissed() { root.cancelMove() }
+    }
+
     function requestVisiblePreviews(): void {
         if (!OverviewThumbnails.active)
             return
@@ -33,8 +102,12 @@ FocusScope {
                 continue
             const workspace = workspaces[i]
             const ids = workspace.key === workspaceKey ? preferred : others
-            for (const window of workspace.windows)
-                ids.push(window.id)
+            for (const window of workspace.windows) {
+                if (window.movable && window.id === windowId && workspace.key === workspaceKey)
+                    preferred.unshift(window.id)
+                else
+                    ids.push(window.id)
+            }
         }
         OverviewThumbnails.setWindows(preferred.concat(others))
     }
@@ -57,12 +130,12 @@ FocusScope {
     }
 
     function activateWorkspace(card: var): void {
-        if (card?.actionable && WorkspacePresentation.activateOverviewWorkspace(card.id, card.slot))
+        if (!movingWindow && card?.actionable && WorkspacePresentation.activateOverviewWorkspace(card.id, card.slot))
             WindowSurface.hide()
     }
 
     function activateWindow(window: var): void {
-        if (window && WorkspacePresentation.activateOverviewWindow(window.id, window.workspaceId))
+        if (!movingWindow && window && WorkspacePresentation.activateOverviewWindow(window.id, window.workspaceId))
             WindowSurface.hide()
     }
 
@@ -75,14 +148,15 @@ FocusScope {
     }
 
     function move(dx: int, dy: int): void {
-        const items = windowNavigation ? navigableWindows : workspaces
+        const browseWindows = windowNavigation && !movingWindow
+        const items = browseWindows ? navigableWindows : workspaces
         if (items.length === 0)
             return
 
-        const index = windowNavigation
+        const index = browseWindows
             ? items.findIndex(window => window.id === windowId)
-            : items.findIndex(card => card.key === workspaceKey)
-        const columns = windowNavigation ? windowsGrid.columns : workspaceGrid.columns
+            : items.findIndex(card => movingWindow ? card.id === destinationId : card.key === workspaceKey)
+        const columns = browseWindows ? windowsGrid.columns : workspaceGrid.columns
         let next = 0
         if (index >= 0) {
             const rowStart = Math.floor(index / columns) * columns
@@ -93,12 +167,15 @@ FocusScope {
                 next = index
         }
 
-        if (windowNavigation) {
+        if (browseWindows) {
             windowId = items[next].id
             reveal(next < windowRows.length ? windowRepeater.itemAt(next)
                                             : otherRepeater.itemAt(next - windowRows.length))
         } else {
-            chooseWorkspace(items[next].key)
+            if (movingWindow)
+                destinationId = items[next].id
+            else
+                chooseWorkspace(items[next].key)
             reveal(workspaceRepeater.itemAt(next))
         }
     }
@@ -106,6 +183,11 @@ FocusScope {
     onOverviewChanged: {
         // Reconcile both selections against the same revision, even during a move.
         const cards = overview.workspaces
+        if (movingWindow)
+            reconcileMove(cards)
+        else if (pointer?.sourceWindow && !cards.some(card => card.id === pointer.sourceWindow.workspaceId
+                 && card.windows.some(window => window.id === pointer.sourceWindow.id && window.movable)))
+            pointer.sourceWindow = null
         if (windowNavigation && windowId && overview.membership) {
             const owner = cards.find(card => card.windows.some(window => window.id === windowId))
             if (owner)
@@ -120,6 +202,10 @@ FocusScope {
         previewUpdate.restart()
     }
     onWorkspaceKeyChanged: previewUpdate.restart()
+    onWindowIdChanged: {
+        if (selectedWindow?.movable)
+            previewUpdate.restart()
+    }
 
     Component.onCompleted: {
         const initial = workspaces.find(card => card.focused)
@@ -131,12 +217,29 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        if ((pendingSerial || pointer.sourceWindow) && event.key !== Qt.Key_Escape) {
+            event.accepted = true
+            return
+        }
         switch (event.key) {
         case Qt.Key_Escape:
-            WindowSurface.hide()
+            if (movingWindow || pointer.sourceWindow)
+                cancelMove()
+            else
+                WindowSurface.hide()
+            break
+        case Qt.Key_M:
+            if (!movingWindow && windowNavigation && selectedWindow?.movable) {
+                feedback.stop()
+                movingWindow = selectedWindow
+                destinationId = movingWindow.workspaceId
+                reveal(workspaceRepeater.itemAt(workspaces.findIndex(card => card.id === destinationId)))
+            }
             break
         case Qt.Key_Tab:
         case Qt.Key_Backtab:
+            if (movingWindow)
+                break
             windowNavigation = !windowNavigation
             if (windowNavigation && !windowId)
                 move(0, 0)
@@ -161,8 +264,10 @@ FocusScope {
             break
         case Qt.Key_Return:
         case Qt.Key_Enter:
-            if (windowNavigation)
-                activateWindow(navigableWindows.find(window => window.id === windowId))
+            if (movingWindow)
+                submitMove()
+            else if (windowNavigation)
+                activateWindow(selectedWindow)
             else
                 activateWorkspace(selectedWorkspace)
             break
@@ -215,6 +320,7 @@ FocusScope {
 
             Flickable {
                 id: scroller
+                objectName: "workspaceScroller"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredHeight: contentHeight
@@ -253,6 +359,10 @@ FocusScope {
                                 id: card
                                 required property int index
                                 required property var modelData
+                                objectName: "workspaceCard-" + modelData.id
+                                readonly property bool candidate: !!root.movingWindow && !!modelData.id
+                                    && modelData.id !== root.movingWindow.workspaceId
+                                readonly property bool targeted: candidate && modelData.id === root.destinationId
                                 readonly property bool selected: root.workspaceKey === modelData.key
                                 readonly property var windows: modelData.windows
                                 readonly property var spatial: windows.filter(window => window.rect.width > 0)
@@ -265,8 +375,9 @@ FocusScope {
                                 height: workspaceGrid.cellHeight
                                 radius: 10
                                 color: selected ? HoloniightPalette.surfaceRaised : HoloniightPalette.surface
-                                border.width: selected && !root.windowNavigation ? 2 : 1
-                                border.color: selected && !root.windowNavigation
+                                border.width: targeted ? HnMetrics.focusBorderWidth : selected && !root.windowNavigation ? 2 : 1
+                                border.color: targeted ? HoloniightPalette.borderFocus
+                                    : candidate || (selected && !root.windowNavigation)
                                     ? HoloniightPalette.borderActive : HoloniightPalette.borderPassive
 
                                 Accessible.role: Accessible.Button
@@ -396,6 +507,7 @@ FocusScope {
 
                     Item {
                         id: windowsGrid
+                        objectName: "workspaceWindowList"
                         Layout.fillWidth: true
                         visible: root.windowRows.length > 0
                         readonly property int spacing: 6
@@ -449,12 +561,117 @@ FocusScope {
 
             Text {
                 Layout.fillWidth: true
-                text: qsTr("Tab  Switch between workspaces and windows   ·   Enter  Activate   ·   Esc  Close")
+                text: root.pendingSerial ? qsTr("Moving window…")
+                    : root.dragging ? qsTr("Drop on another workspace   ·   Esc  Cancel")
+                    : root.movingWindow ? qsTr("Arrows or H/J/K/L  Choose workspace   ·   Enter  Move   ·   Esc  Cancel")
+                    : feedback.running ? qsTr("The compositor did not confirm the move.")
+                    : root.windowNavigation && root.selectedWindow?.movable
+                    ? qsTr("Tab  Workspaces   ·   M  Move window   ·   Enter  Activate   ·   Esc  Close")
+                    : qsTr("Tab  Switch between workspaces and windows   ·   Enter  Activate   ·   Esc  Close")
                 wrapMode: Text.WordWrap
                 color: HoloniightPalette.textPrimary
                 opacity: 0.74
                 font.pixelSize: 11
             }
+        }
+    }
+
+    // Hold the grab outside the repeaters so a snapshot refresh can rebuild tiles.
+    MouseArea {
+        id: pointer
+        anchors.fill: parent
+        enabled: root.overview.membership && root.workspaces.some(card => card.windows.some(window => window.movable))
+        property var sourceWindow: null
+        property point origin
+        preventStealing: true
+
+        function tileAt(xPos: real, yPos: real): var {
+            const pos = mapToItem(scroller, xPos, yPos)
+            if (!scroller.contains(pos))
+                return null
+            let item = scroller.contentItem
+            while (item) {
+                const local = mapToItem(item, xPos, yPos)
+                item = item.childAt(local.x, local.y)
+                if (item instanceof WindowTile)
+                    return (item as WindowTile).window
+            }
+            return null
+        }
+
+        function updateTarget(): void {
+            const pos = mapToItem(workspaceGrid, mouseX, mouseY)
+            const card = workspaceGrid.childAt(pos.x, pos.y)
+            const index = card ? root.workspaces.findIndex((workspace, i) => workspaceRepeater.itemAt(i) === card) : -1
+            const id = root.workspaces[index]?.id ?? ""
+            root.destinationId = scroller.contains(mapToItem(scroller, mouseX, mouseY))
+                && id !== sourceWindow.workspaceId ? id : ""
+        }
+
+        onPressed: mouse => {
+            const window = tileAt(mouse.x, mouse.y)
+            if (!window?.movable || root.movingWindow) {
+                mouse.accepted = false
+                return
+            }
+            sourceWindow = window
+            origin = Qt.point(mouse.x, mouse.y)
+        }
+        onPositionChanged: mouse => {
+            if (!sourceWindow)
+                return
+            if (!root.dragging && Math.abs(mouse.x - origin.x) + Math.abs(mouse.y - origin.y)
+                    >= Application.styleHints.startDragDistance) {
+                feedback.stop()
+                root.movingWindow = sourceWindow
+                root.dragging = true
+            }
+            if (root.dragging)
+                updateTarget()
+        }
+        onCanceled: { if (sourceWindow) root.cancelMove() }
+        onReleased: mouse => {
+            if (!sourceWindow)
+                return
+            if (root.dragging) {
+                updateTarget()
+                if (root.destinationId)
+                    root.submitMove()
+                else
+                    root.cancelMove()
+            } else if (tileAt(mouse.x, mouse.y)?.id === sourceWindow.id) {
+                root.activateWindow(sourceWindow)
+            }
+            sourceWindow = null
+        }
+
+        Timer {
+            interval: 16
+            repeat: true
+            running: root.dragging
+            onTriggered: {
+                const pos = pointer.mapToItem(scroller, pointer.mouseX, pointer.mouseY)
+                if (pos.x < 0 || pos.x > scroller.width)
+                    return
+                const delta = pos.y < 36 ? -12 : pos.y > scroller.height - 36 ? 12 : 0
+                if (delta) {
+                    scroller.contentY = Math.max(0, Math.min(scroller.contentY + delta, scroller.contentHeight - scroller.height))
+                    pointer.updateTarget()
+                }
+            }
+        }
+    }
+
+    Loader {
+        active: root.dragging
+        x: pointer.mouseX + 12
+        y: pointer.mouseY + 12
+        width: 150
+        height: 90
+        sourceComponent: WindowTile {
+            window: root.movingWindow ?? ({ id: "", appId: "", title: "" })
+            preview: true
+            enabled: false
         }
     }
 
@@ -469,8 +686,9 @@ FocusScope {
         clip: true
         radius: 5
         color: HoloniightPalette.surface
-        border.width: selected ? 2 : 1
-        border.color: selected ? HoloniightPalette.borderActive : HoloniightPalette.borderPassive
+        readonly property bool sourceTile: root.movingWindow?.id === window.id
+        border.width: sourceTile || (selected && !root.movingWindow) ? 2 : 1
+        border.color: sourceTile ? HoloniightPalette.primary : selected && !root.movingWindow ? HoloniightPalette.borderActive : HoloniightPalette.borderPassive
 
         Accessible.role: Accessible.Button
         Accessible.name: title
@@ -484,7 +702,7 @@ FocusScope {
         Image {
             id: thumbnail
             anchors.fill: parent
-            anchors.margins: 1
+            anchors.margins: tile.border.width
             source: tile.preview ? OverviewThumbnails.frameUrl(tile.window.id, OverviewThumbnails.revision) : ""
             cache: false
             fillMode: Image.PreserveAspectFit

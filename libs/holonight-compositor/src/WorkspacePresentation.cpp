@@ -9,6 +9,7 @@
 WorkspacePresentation::WorkspacePresentation(CompositorService* service, NumberedWorkspaceProvider* provider,
                                              QObject* parent)
     : QObject(parent), service_(service), provider_(provider) {
+  connect(service_, &CompositorService::moveRejected, this, &WorkspacePresentation::moveRejected);
   connect(service_, &CompositorService::revisionChanged, this, [this] {
     const auto state = provider_ && service_->connected() ? provider_->numberedWorkspaces() : NumberedWorkspaceState{};
     eligible_ = state.eligible;
@@ -131,6 +132,7 @@ bool WorkspacePresentation::overviewAvailable() const {
 QVariantMap WorkspacePresentation::overview() const {
   const auto& snapshot = service_->snapshot();
   const bool membership = snapshot.capabilities.window_workspace_membership;
+  const bool movable = overviewAvailable() && service_->canMoveWindows() && snapshot.workspaces.size() > 1;
   QHash<QString, QRectF> output_rects;
   for (const auto* screen : QGuiApplication::screens()) {
     output_rects.insert(screen->name(), screen->geometry());
@@ -164,6 +166,7 @@ QVariantMap WorkspacePresentation::overview() const {
         {QStringLiteral("appId"), window.app_id},
         {QStringLiteral("rect"), normalized},
         {QStringLiteral("workspaceId"), workspace_id},
+        {QStringLiteral("movable"), movable && !workspace_id.isEmpty() && workspace_rects.contains(workspace_id)},
     };
     if (workspace_rects.contains(workspace_id)) {
       by_workspace[workspace_id].append(entry);
@@ -238,6 +241,11 @@ bool WorkspacePresentation::activateOverviewWorkspace(const QString& workspace_i
     return true;
   }
   return service_->tryActivateWorkspace(workspace_id);
+}
+
+quint32 WorkspacePresentation::moveOverviewWindow(const QString& id, const QString& source,
+                                                  const QString& destination) {
+  return overviewAvailable() ? service_->moveWindow(id, source, destination) : 0;
 }
 
 bool WorkspacePresentation::activateOverviewWindow(const QString& window_id, const QString& workspace_id) {

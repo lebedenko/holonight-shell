@@ -12,6 +12,22 @@ Build the shell and its integration plugins against the provider revision that p
 `CompositorWindow::foreign_toplevel_identifier`. Integration interface 5.0 guards the
 snapshot layout. See the [umbrella contract and dependency order](../../../docs/initiatives/workspace-overview.md).
 
+## Move a window in HoloNight Desktop
+
+With membership v3, drag a preview or a window in the selected workspace list
+onto another card. Empty cards accept drops. Hold the pointer near the top or
+bottom to scroll. Escape or dropping outside a destination cancels the drag.
+A click below the platform drag threshold still activates the window.
+
+For keyboard moves, press Tab to select windows, choose one, press M, then
+use arrows or H/J/K/L and press Enter. Escape cancels targeting. The source
+uses the primary outline, the destination uses the focus ring, and Active
+labels the current desktop. Pinned and unresolved windows cannot move.
+
+The overview stays open and selects the moved window once the compositor
+confirms its new workspace. The active desktop and window state are preserved.
+Capture permission is optional. See the [M4 contract](../../../docs/sdd/workspace-window-moves.md).
+
 ## Live previews
 
 On Hyprland, the shell joins the full address from `hyprland-toplevel-mapping-v1` to

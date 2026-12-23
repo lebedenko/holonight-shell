@@ -86,6 +86,129 @@ TestCase {
         verify(!WindowSurface.visible)
     }
 
+    function startMove() {
+        const overview = open(true, false)
+        CompositorTestSeed.moveFixture()
+        keyClick(Qt.Key_Tab)
+        keyClick(Qt.Key_M)
+        keyClick(Qt.Key_L)
+        compare(overview.destinationId, "2")
+        compare(overview.selectedWorkspace.id, "1")
+        return overview
+    }
+
+    function test_keyboardMoveWaitsForMembership() {
+        const overview = startMove()
+        keyClick(Qt.Key_Return)
+        const serial = overview.pendingSerial
+        verify(serial > 0)
+        compare(CompositorTestSeed.moveRequest(), ["first", "1", "2"])
+        keyClick(Qt.Key_Return)
+        compare(overview.pendingSerial, serial)
+        verify(overview.workspaces[1].empty)
+        CompositorTestSeed.moveFixture(true)
+        compare(overview.pendingSerial, 0)
+        compare(overview.selectedWorkspace.id, "2")
+        compare(overview.windowId, "first")
+        verify(overview.workspaces[0].active)
+        compare(CompositorTestSeed.activatedWindow(), "")
+        verify(WindowSurface.visible)
+    }
+
+    function test_cancelRejectAndDisconnect() {
+        const overview = startMove()
+        keyClick(Qt.Key_Escape)
+        verify(!overview.movingWindow)
+        compare(overview.windowId, "first")
+        verify(WindowSurface.visible)
+        keyClick(Qt.Key_M)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Return)
+        CompositorTestSeed.rejectMove(overview.pendingSerial)
+        compare(overview.pendingSerial, 0)
+        keyClick(Qt.Key_M)
+        keyClick(Qt.Key_Right)
+        keyClick(Qt.Key_Return)
+        verify(overview.pendingSerial > 0)
+        CompositorTestSeed.reset()
+        compare(overview.pendingSerial, 0)
+    }
+
+    function test_dragToEmptyCard() {
+        const overview = open(true, false)
+        CompositorTestSeed.moveFixture()
+        const tile = findChild(overview, "workspaceWindowTile-first")
+        const card = findChild(overview, "workspaceCard-2")
+        verify(waitForRendering(tile))
+        const start = tile.mapToItem(overview, tile.width / 2, tile.height / 2)
+        const end = card.mapToItem(overview, card.width / 2, card.height / 2)
+        mousePress(overview, start.x, start.y)
+        mouseMove(overview, start.x + 1, start.y)
+        verify(!overview.dragging)
+        mouseMove(overview, end.x, end.y)
+        verify(overview.dragging)
+        CompositorTestSeed.moveFixture()
+        mouseRelease(overview, end.x, end.y)
+        compare(CompositorTestSeed.moveRequest(), ["first", "1", "2"])
+        verify(overview.pendingSerial > 0)
+        WindowSurface.hide()
+        compare(overview.pendingSerial, 0)
+    }
+
+    function test_dragListCancelAndClick() {
+        const overview = open(true, false)
+        CompositorTestSeed.moveFixture()
+        const list = findChild(overview, "workspaceWindowList")
+        const tile = findChild(list, "workspaceWindowTile-first")
+        verify(waitForRendering(tile))
+        const pos = tile.mapToItem(overview, tile.width / 2, tile.height / 2)
+        for (const escape of [false, true]) {
+            mousePress(overview, pos.x, pos.y)
+            mouseMove(overview, 2, 2)
+            verify(overview.dragging)
+            if (escape)
+                keyClick(Qt.Key_Escape)
+            mouseRelease(overview, 2, 2)
+            verify(!overview.movingWindow)
+            verify(WindowSurface.visible)
+            compare(CompositorTestSeed.moveRequest(), [])
+        }
+        mouseClick(tile)
+        compare(CompositorTestSeed.activatedWindow(), "first")
+    }
+
+    function test_scrollAndSourceClosure() {
+        const overview = open(true, false)
+        CompositorTestSeed.moveFixture(false, 30)
+        const scroller = findChild(overview, "workspaceScroller")
+        const tile = findChild(findChild(overview, "workspaceCard-1"), "workspaceWindowTile-first")
+        verify(waitForRendering(tile))
+        const start = tile.mapToItem(overview, tile.width / 2, tile.height / 2)
+        const edge = scroller.mapToItem(overview, 80, scroller.height - 2)
+        mousePress(overview, start.x, start.y)
+        mouseMove(overview, edge.x, edge.y)
+        tryVerify(() => scroller.contentY > 0)
+        CompositorTestSeed.seedWorkspaceOverview(true, false)
+        verify(!overview.dragging)
+        mouseRelease(overview, edge.x, edge.y)
+        compare(CompositorTestSeed.moveRequest(), [])
+    }
+
+    function test_timeoutAndStaleTargets() {
+        const overview = startMove()
+        verify(!WorkspacePresentation.moveOverviewWindow("first", "2", "1"))
+        verify(!WorkspacePresentation.moveOverviewWindow("first", "1", "missing"))
+        keyClick(Qt.Key_Return)
+        verify(overview.pendingSerial)
+        tryCompare(overview, "pendingSerial", 0, 3000)
+        compare(overview.selectedWorkspace.id, "1")
+        compare(overview.windowId, "first")
+        keyClick(Qt.Key_M)
+        keyClick(Qt.Key_Right)
+        CompositorTestSeed.moveFixture(false, 1)
+        verify(!overview.movingWindow)
+    }
+
     function test_outsideClickAndEscapeDismiss() {
         const overview = open(false, false)
         mouseClick(overview, 1, 1)

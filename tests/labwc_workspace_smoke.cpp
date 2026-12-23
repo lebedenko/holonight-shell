@@ -2,6 +2,7 @@
 #include "NumberedWorkspaceProvider.h"
 #include "OverviewThumbnails.h"
 #include "WindowCatalog.h"
+#include "WorkspaceWindowMover.h"
 
 #include <QFile>
 #include <QGuiApplication>
@@ -237,10 +238,19 @@ int runMembership(IntegrationLoader& loader) {
   if (!home.startsWith("/tmp/uqc102-tests-") || qEnvironmentVariable("WLR_BACKENDS") != "headless") {
     return 20;
   }
-  const auto configure = [&](const QString& names, bool restrict_capture = false) {
+  enum class Access { Full, NoCapture, NoManagement };
+  const auto configure = [&](const QString& names, Access access = Access::Full) {
     QFile file(home + "/labwc/rc.xml");
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
       return false;
+    }
+    QString permissions;
+    if (access != Access::Full) {
+      permissions = "<privilegedInterfaces><allow>ext_workspace_manager_v1</allow>";
+      if (access == Access::NoCapture) {
+        permissions += "<allow>zwlr_foreign_toplevel_manager_v1</allow>";
+      }
+      permissions += "</privilegedInterfaces>";
     }
     file.write(QString(R"(<labwc_config><desktops><names><name>%1</name></names></desktops>
       %2<keyboard>
@@ -248,9 +258,7 @@ int runMembership(IntegrationLoader& loader) {
       <keybind key="W-p"><action name="ToggleOmnipresent"/></keybind>
       </keyboard></labwc_config>)")
                    .arg(names.split(',').join("</name><name>"))
-                   .arg(restrict_capture ? "<privilegedInterfaces><allow>zwlr_foreign_toplevel_manager_v1</allow>"
-                                           "<allow>ext_workspace_manager_v1</allow></privilegedInterfaces>"
-                                         : "")
+                   .arg(permissions)
                    .toUtf8());
     file.close();
     return QProcess::execute("labwc", {"--reconfigure"}) == 0;
@@ -342,6 +350,31 @@ int runMembership(IntegrationLoader& loader) {
     qWarning() << "Initial frames" << image(other).size() << image(moved).size();
     return 32;
   }
+  auto* mover = qobject_cast<WorkspaceWindowMover*>(backend.get());
+  const auto second = state.workspaces[1].id;
+  if (!mover || !mover->workspaceMovesAvailable() || mover->requestWorkspaceMove(moved, first, second) ||
+      mover->requestWorkspaceMove(moved, third, third) || mover->requestWorkspaceMove("missing", third, first)) {
+    return 45;
+  }
+  // Both submissions see the same snapshot. Only the first is valid at execution.
+  quint32 rejected = 0;
+  QObject::connect(&mover->moveEvents, &WorkspaceMoveEvents::rejected, &engine,
+                   [&](quint32 serial) { rejected = serial; });
+  const auto accepted = mover->requestWorkspaceMove(moved, third, second);
+  const auto stale = mover->requestWorkspaceMove(moved, third, first);
+  if (!accepted || !stale || !QTest::qWaitFor([&] {
+        return rejected == stale && assigned(second) && occupied("1100") && state.workspaces[2].active;
+      })) {
+    return 46;
+  }
+  sync();
+  if (!mover->requestWorkspaceMove(moved, second, third) ||
+      !QTest::qWaitFor([&] { return assigned(third) && occupied("1010") && state.workspaces[2].active; }) ||
+      backend->requestWindowCommand(moved, WindowCommand::Activate) != WindowCommandResult::Accepted ||
+      !QTest::qWaitFor([&] { return right.isActive(); })) {
+    return 47;
+  }
+  sync();
   right.color = Qt::green;
   right.update();
   if (!QTest::qWaitFor([&] { return matches(moved, Qt::green) && matches(other, Qt::blue); })) {
@@ -373,7 +406,8 @@ int runMembership(IntegrationLoader& loader) {
     return 26;
   }
   sync();
-  if (!image(moved).isNull() || !key("p") || !QTest::qWaitFor([&] { return occupied("1010") && assigned(third); })) {
+  if (mover->requestWorkspaceMove(moved, third, first) || !image(moved).isNull() || !key("p") ||
+      !QTest::qWaitFor([&] { return occupied("1010") && assigned(third); })) {
     return 26;
   }
   sync();
@@ -386,10 +420,18 @@ int runMembership(IntegrationLoader& loader) {
       !QTest::qWaitFor([&] { return state.workspaces[2].active; })) {
     return 27;
   }
-  if (!configure("one,two,three,four", true) || !QTest::qWaitFor([&] {
-        return assigned(third) && occupied("1010") && std::ranges::none_of(state.windows, [](const auto& window) {
-                 return window.foreign_toplevel_identifier.has_value();
-               });
+  if (!configure("one,two,three,denied", Access::NoManagement) ||
+      !QTest::qWaitFor([&] { return occupied("1010") && state.workspaces.last().display_name == "denied"; })) {
+    return 49;
+  }
+  const auto denied = mover->requestWorkspaceMove(moved, third, first);
+  if (!denied || !QTest::qWaitFor([&] { return rejected == denied && assigned(third); })) {
+    return 50;
+  }
+  if (!configure("one,two,three,four", Access::NoCapture) || !QTest::qWaitFor([&] {
+        return assigned(third) && occupied("1010") && state.workspaces.last().display_name == "four" &&
+               std::ranges::none_of(state.windows,
+                                    [](const auto& window) { return window.foreign_toplevel_identifier.has_value(); });
       })) {
     return 37;
   }
@@ -400,6 +442,11 @@ int runMembership(IntegrationLoader& loader) {
         return assigned(third) &&
                std::ranges::any_of(state.windows, [&](const auto& w) { return w.id == moved && w.minimized; });
       }) ||
+      !mover->requestWorkspaceMove(moved, third, first) || !QTest::qWaitFor([&] {
+        return assigned(first) && occupied("1000") && state.workspaces[2].active &&
+               std::ranges::any_of(state.windows, [&](const auto& w) { return w.id == moved && w.minimized; });
+      }) ||
+      !mover->requestWorkspaceMove(moved, first, third) || !QTest::qWaitFor([&] { return assigned(third); }) ||
       backend->requestWindowCommand(moved, WindowCommand::Restore) != WindowCommandResult::Accepted ||
       backend->requestWindowCommand(moved, WindowCommand::Activate) != WindowCommandResult::Accepted ||
       !QTest::qWaitFor([&] { return right.isActive(); })) {
@@ -412,6 +459,9 @@ int runMembership(IntegrationLoader& loader) {
       !configure("one,two,three,four") ||
       !QTest::qWaitFor([&] { return occupied("1000") && state.workspaces[2].id != third; })) {
     return 28;
+  }
+  if (mover->requestWorkspaceMove(moved, first, third)) {
+    return 48;
   }
   std::array<SmokeWindow, 7> extra;
   for (auto& window : extra) {
@@ -465,7 +515,9 @@ int runMembership(IntegrationLoader& loader) {
     return 36;
   }
   previews.stop();
-  std::println("Live pixels, inactive workspace, repaint, resize and removal passed");
+  std::println(
+      "Exact non-following moves, stale rejection, live pixels, inactive workspace, repaint, resize and removal "
+      "passed");
   std::println("Membership: identical windows, native move, pin, activation, rename, removal and recreation passed");
   return 0;
 }

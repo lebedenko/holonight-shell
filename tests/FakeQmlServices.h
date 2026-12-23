@@ -24,6 +24,7 @@
 #include "WifiNetworkModel.h"
 #include "WindowPresentation.h"
 #include "WorkspacePresentation.h"
+#include "WorkspaceWindowMover.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -1904,8 +1905,17 @@ class FakeWindowSurface : public QObject {
   QStringList choices_;
 };
 
-class TestWindowCommandBackend : public CompositorBackend {
+class TestWindowCommandBackend : public CompositorBackend, public WorkspaceWindowMover {
+  Q_OBJECT
+  Q_INTERFACES(WorkspaceWindowMover)
  public:
+  bool workspaceMovesAvailable() const override { return true; }
+  quint32 requestWorkspaceMove(const QString& id, const QString& source, const QString& destination) override {
+    request = {id, source, destination};
+    return ++serial;
+  }
+  quint32 serial{0};
+  QStringList request;
   void start() override {}
   void activateWorkspace([[maybe_unused]] const QString& workspace_id) override {}
   WindowCommandResult requestWindowCommand(const QString& window_id, WindowCommand command) override {
@@ -1926,8 +1936,29 @@ class CompositorTestSeed : public QObject {
   Q_INVOKABLE [[nodiscard]] QString activatedWindow() const {
     return dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).activated_id;
   }
+  Q_INVOKABLE QStringList moveRequest() const {
+    return dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).request;
+  }
+  Q_INVOKABLE void rejectMove(quint32 serial) {
+    emit dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).moveEvents.rejected(serial);
+  }
+  Q_INVOKABLE void moveFixture(bool confirmed = false, int count = 2) {
+    auto snapshot = service_.snapshot();
+    snapshot.workspaces.resize(1);
+    for (int i = 2; i <= count; ++i) {
+      snapshot.workspaces.append({.id = QString::number(i),
+                                  .display_name = QString::number(i),
+                                  .stable_order = i,
+                                  .occupied = confirmed && i == 2});
+    }
+    if (confirmed) {
+      snapshot.windows.first().workspace_id = "2";
+    }
+    service_.publishSnapshotForTest(std::move(snapshot));
+  }
   Q_INVOKABLE void seedWorkspaceOverview(bool membership, bool first = true, bool reversed = false) {
     dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).activated_id.clear();
+    dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).request.clear();
     CompositorSnapshot snapshot{
         .connected = true,
         .capabilities = {.window_listing = true,
