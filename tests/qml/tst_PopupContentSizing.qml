@@ -17,6 +17,7 @@ TestCase {
     Component { id: network; NetworkPopupContent {} }
     Component { id: battery; BatteryPopupContent {} }
     Component { id: storage; StoragePopupContent {} }
+    Component { id: storageRow; StorageVolumeCard {} }
     Component { id: weather; WeatherPopupContent {} }
     Component { id: currentWeather; WeatherCurrentSection {} }
 
@@ -241,26 +242,161 @@ TestCase {
         tryVerify(() => popup.implicitHeight < single)
     }
 
-    function test_storage_collapsed_volumes_leave_only_the_header() {
+    function test_storage_mounted_capacity() {
+        const volume = {
+            driveId: "jetflash", targetId: "esd-usb", mounted: true, mountPath: "/run/media/ESD-USB",
+            supportsRemoval: true, totalBytes: 34000000000, usedBytes: 7000000000, freeBytes: 27000000000
+        }
+        const row = createTemporaryObject(storageRow, root, {
+            width: 480, device: true, title: "JetFlash Transcend 64GB", subtitle: "ESD-USB · USB · Flash drive",
+            volume: volume
+        })
+        waitForRendering(row)
+        const bar = findChild(row, "storageCapacity-jetflash")
+        verify(bar.visible)
+        compare(bar.children[1].rawText, "7 GB used of 34 GB")
+        compare(bar.fillColor, HoloniightPalette.primary)
+        row.volume = Object.assign({}, volume, { freeBytes: 2000000000, usedBytes: 32000000000 })
+        compare(bar.fillColor, HoloniightPalette.warning)
+        row.volume = Object.assign({}, volume, { freeBytes: 1000000000, usedBytes: 33000000000 })
+        compare(bar.fillColor, HoloniightPalette.error)
+        row.volume = Object.assign({}, volume, { totalBytes: -1, freeBytes: -1 })
+        verify(!bar.visible)
+        verify(row.caption.includes("Mounted"))
+        verify(!row.caption.includes(volume.mountPath))
+        const body = findChild(row, "storageBody-jetflash")
+        verify(body.enabled)
+        compare(body.parent.Controls.ToolTip.text, volume.mountPath)
+    }
+
+    function test_storage_combined_volume_and_hotplug() {
         PopupTestSeed.setStorageVolumeCount(1)
-        const popup = createTemporaryObject(storage, root, { width: 600, height: 800 })
-        verify(popup)
+        const popup = createTemporaryObject(storage, root, { width: 480, height: 300 })
         waitForRendering(popup)
+        compare(popup.implicitWidth, 480)
+        compare(popup.footerItem, null)
         compare(findChild(popup, "storageHeader").iconSource, StorageService.statusIconName())
-        popup.toggleDriveCollapsed("popup-drive")
+        const body = findChild(popup, "storageBody-popup-drive")
+        verify(body.enabled)
+        verify(body.height >= 64)
+        verify(body.Accessible.name.includes("Volume 0"))
+        verify(!findChild(popup, "storageChevron-popup-drive").visible)
+        verify(!findChild(popup, "storageBody-popup-volume-0"))
+        const icon = findChild(popup, "storageDriveIcon")
+        compare(icon.size, 32)
+        compare(icon.parent.width, 36)
+        const remove = findChild(popup, "storageRemove-popup-drive")
+        verify(remove.visible && remove.enabled)
+        body.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Tab)
+        tryVerify(() => remove.visualFocus)
+        mouseClick(body)
+        tryVerify(() => !body.enabled && !remove.enabled)
+        compare(StorageService.driveVolumes("popup-drive")[0].operationText, "Mounting…")
+        PopupTestSeed.failStorage()
+        tryVerify(() => body.enabled && remove.enabled)
+        const retry = findChild(popup, "storageRetry-popup-drive")
+        tryVerify(() => retry.visible && retry.width > 0)
         waitForRendering(popup)
-        const collapsed = popup.implicitHeight
-        PopupTestSeed.setStorageVolumeCount(6)
-        waitForRendering(popup)
-        fuzzyCompare(popup.implicitHeight, collapsed, 1)
-        popup.toggleDriveCollapsed("popup-drive")
-        tryVerify(() => popup.implicitHeight > collapsed + 200)
+        mouseClick(retry)
+        tryVerify(() => !body.enabled && !remove.enabled)
+        PopupTestSeed.failStorage()
+        tryVerify(() => body.enabled)
+        PopupTestSeed.setStorageVolumeCount(1, false, false, 1, "Long name ".repeat(25), true)
+        tryVerify(() => findChild(popup, "storageTitle-popup-drive").truncated)
+        verify(!body.enabled)
+        verify(body.Accessible.name.includes("Locked"))
+        verify(remove.enabled)
         PopupTestSeed.setStorageVolumeCount(0)
         tryVerify(() => findChild(popup, "storageEmptyState").visible)
-        const icon = findChild(popup, "storageEmptyIcon")
-        compare(icon.name, StorageService.statusIconName())
-        compare(icon.size, 48)
-        compare(icon.resolvedColor, HoloniightPalette.textMuted)
+        const empty = findChild(popup, "storageEmptyIcon")
+        compare(empty.name, StorageService.statusIconName())
+        compare(empty.size, 48)
+        compare(empty.resolvedColor, HoloniightPalette.textMuted)
+    }
+
+    function test_storage_mount_updates_open_group() {
+        PopupTestSeed.setStorageVolumeCount(3)
+        const popup = createTemporaryObject(storage, root, { width: 480, height: 480 })
+        waitForRendering(popup)
+        const drive = findChild(popup, "storageBody-popup-drive")
+        const icon = findChild(drive, "storageDriveIcon")
+        compare(icon.resolvedColor, HoloniightPalette.textSecondary)
+        mouseClick(drive)
+        waitForRendering(popup)
+
+        const row = findChild(popup, "storageBody-popup-volume-1")
+        const unmount = findChild(popup, "storageRemove-popup-volume-1")
+        verify(!unmount.visible)
+        mouseClick(row)
+        tryVerify(() => !row.enabled)
+        waitForRendering(popup)
+        PopupTestSeed.finishStorageMount()
+        PopupTestSeed.setStorageVolumeCount(3, false, false, 1, "USB SSD", false, 1)
+        tryVerify(() => row.enabled && unmount.visible && unmount.enabled)
+        compare(row.parent.Controls.ToolTip.text, "/run/media/volume")
+        verify(!findChild(popup, "storageRemove-popup-volume-0").visible)
+        compare(icon.resolvedColor, HoloniightPalette.primary)
+
+        mouseClick(drive)
+        tryVerify(() => !findChild(popup, "storageBody-popup-volume-1"))
+        compare(icon.resolvedColor, HoloniightPalette.primary)
+        PopupTestSeed.setStorageVolumeCount(3)
+        tryCompare(icon, "resolvedColor", HoloniightPalette.textSecondary)
+        PopupTestSeed.setStorageVolumeCount(1, true)
+        tryCompare(icon, "resolvedColor", HoloniightPalette.primary)
+        PopupTestSeed.setStorageVolumeCount(1)
+        tryCompare(icon, "resolvedColor", HoloniightPalette.textSecondary)
+    }
+
+    function test_storage_groups_scroll_and_isolate_actions() {
+        PopupTestSeed.setStorageVolumeCount(12, false, true, 6)
+        const popup = createTemporaryObject(storage, root, { width: 480, height: 260 })
+        waitForRendering(popup)
+        const collapsed = popup.implicitHeight
+        PopupTestSeed.setStorageVolumeCount(24, false, true, 12)
+        waitForRendering(popup)
+        fuzzyCompare(popup.implicitHeight, collapsed, 1)
+        PopupTestSeed.setStorageVolumeCount(12, false, true, 6)
+        waitForRendering(popup)
+        const first = findChild(popup, "storageBody-popup-drive-0")
+        const second = findChild(popup, "storageBody-popup-drive-1")
+        const arrow = findChild(popup, "storageChevron-popup-drive-0")
+        compare(arrow.name, "chevron-right")
+        verify(!findChild(popup, "storageBody-popup-volume-0"))
+        mouseClick(findChild(popup, "storageRemove-popup-drive-0"))
+        tryCompare(arrow, "name", "chevron-right")
+        compare(StorageService.driveOperationText("popup-drive-0"), "Powering off…")
+        PopupTestSeed.failStorage()
+        tryVerify(() => !StorageService.driveOperationText("popup-drive-0"))
+        mouseClick(arrow)
+        tryCompare(arrow, "name", "chevron-down")
+        tryVerify(() => popup.implicitHeight > collapsed + 200 && popup.viewportItem.interactive)
+        verify(!findChild(popup, "storageRemove-popup-volume-0").visible)
+        second.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Return)
+        tryVerify(() => popup.viewportItem.contentY > 0)
+        verify(findChild(popup, "storageBody-popup-volume-6"))
+        PopupTestSeed.setStorageVolumeCount(12, true, true, 6)
+        tryVerify(() => findChild(popup, "storageRemove-popup-volume-6").visible)
+        compare(arrow.name, "chevron-down")
+        const partition = findChild(popup, "storageBody-popup-volume-0")
+        partition.forceActiveFocus(Qt.TabFocusReason)
+        waitForRendering(popup)
+        const unmount = findChild(popup, "storageRemove-popup-volume-0")
+        compare(unmount.Accessible.name, "Unmount Volume 0")
+        mouseClick(unmount)
+        tryCompare(unmount, "enabled", false)
+        compare(StorageService.driveVolumes("popup-drive-0")[0].operationText, "Unmounting…")
+        PopupTestSeed.failStorage()
+        tryVerify(() => unmount.enabled)
+        first.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        tryCompare(arrow, "name", "chevron-right")
+        verify(findChild(popup, "storageBody-popup-volume-6"))
+        popup.visible = false
+        popup.visible = true
+        tryVerify(() => !findChild(popup, "storageBody-popup-volume-6"))
     }
 
     function test_audio_device_insertion_resizes_without_resetting_expansion() {

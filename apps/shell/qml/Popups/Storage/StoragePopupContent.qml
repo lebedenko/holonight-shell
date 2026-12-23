@@ -1,36 +1,36 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls as Controls
 import Holonight.Core
 import Holonight.Controls
 import Holonight.Components
 import HolonightShell
-import "../Status/PopupMetrics.js" as PopupMetrics
 
-// REQ-F-007: drive-grouped popup, each drive a collapsible header (StorageDriveSection) over
-// its StorageVolumeCard rows. REQ-F-020: transient empty-state, shown instead of closing the
-// popup when the last device disappears while it is open.
 PopupContentLayout {
     id: root
-    naturalWidth: footerItem ? footerItem.implicitWidth : 0
+    naturalWidth: 480
+    contentSpacing: 4
 
-    // {driveId: true} for collapsed drives; absent/false = expanded (default).
-    property var collapsedDriveIds: ({})
+    property var expandedDriveIds: ({})
+    onVisibleChanged: {
+        if (!visible)
+            expandedDriveIds = {};
+    }
+
     readonly property string statusIcon: {
         void HolonightTheme.iconTheme;
         void HolonightTheme.fallbackIconTheme;
         return StorageService.statusIconName();
     }
 
-    function toggleDriveCollapsed(driveId) {
-        const next = Object.assign({}, root.collapsedDriveIds);
+    function toggleDrive(driveId) {
+        const next = Object.assign({}, root.expandedDriveIds);
         if (next[driveId]) {
             delete next[driveId];
         } else {
             next[driveId] = true;
         }
-        root.collapsedDriveIds = next;
+        root.expandedDriveIds = next;
     }
 
     header: Component {
@@ -60,43 +60,21 @@ PopupContentLayout {
         }
     }
 
-    ListView {
-        id: devices
-        Layout.fillWidth: true
-        visible: StorageService.deviceCount > 0
-        clip: true
-        spacing: 0
-        interactive: false
-        implicitHeight: contentHeight
-        model: StorageService
-        section.property: "driveId"
-        section.delegate: StorageDriveSection {
-            width: devices.width
-            collapsed: !!root.collapsedDriveIds[section]
-            onToggleCollapsed: root.toggleDriveCollapsed(section)
+    Repeater {
+        model: StorageService.driveIds
+        delegate: StorageDriveSection {
+            required property string modelData
+            section: modelData
+            collapsed: !root.expandedDriveIds[section]
+            onToggleCollapsed: root.toggleDrive(section)
+            onRevealRequested: item => {
+                const view = root.viewportItem;
+                const top = item.mapToItem(view.contentItem, 0, 0).y;
+                if (top < view.contentY)
+                    view.contentY = top;
+                else if (top + item.height > view.contentY + view.height)
+                    view.contentY = top + item.height - view.height;
+            }
         }
-        delegate: StorageVolumeCard {
-            id: volumeCard
-            width: devices.width
-            visible: !root.collapsedDriveIds[driveId]
-            height: visible ? implicitHeight + 8 : 0
-        }
-    }
-
-    footer: Component { RowLayout {
-        id: actions
-        Layout.fillWidth: true
-        spacing: PopupMetrics.rowGap
-
-        Controls.Button {
-            text: qsTr("Open in Files")
-            onClicked: StorageService.openInFiles()
-        }
-        Controls.Button {
-            text: qsTr("Show All Devices")
-            onClicked: StorageService.showAllDevices()
-        }
-        Item { Layout.fillWidth: true }
-    }
     }
 }

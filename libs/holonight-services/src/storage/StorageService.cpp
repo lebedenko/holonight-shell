@@ -186,13 +186,15 @@ StorageService::StorageService(StorageController* controller, QObject* parent)
         sendSafeToRemoveNotification(removal_label.isEmpty() ? driveLabel(result.targetId) : removal_label);
       }
       if (result.operation == StorageOperation::Mount && pending_open_after_mount_.remove(result.targetId)) {
-        launchFiles({result.mountPath}, result.targetId);
+        launchFiles(result.mountPath, result.targetId);
       }
     } else {
-      pending_open_after_mount_.remove(result.targetId);
+      const bool open_after_mount = pending_open_after_mount_.remove(result.targetId);
       const auto generation = ++next_error_generation_;
-      last_errors_.insert(result.targetId,
-                          {.operation = result.operation, .message = operationError(result), .generation = generation});
+      last_errors_.insert(result.targetId, {.operation = result.operation,
+                                            .message = operationError(result),
+                                            .generation = generation,
+                                            .retry_open = open_after_mount});
       const auto targetId = result.targetId;
       QTimer::singleShot(kErrorExpiryMs, this, [this, targetId, generation] {
         const auto iterator = last_errors_.constFind(targetId);
@@ -233,24 +235,43 @@ QHash<int, QByteArray> StorageService::roleNames() const {
       {static_cast<int>(Role::ErrorText), "errorText"},
   };
 }
-int StorageService::deviceCount() const {
-  QSet<QString> ids;
+QStringList StorageService::driveIds() const {
+  QStringList ids;
   for (const auto& row : rows_) {
-    ids.insert(row.value("driveId").toString());
+    const auto id = row.value("driveId").toString();
+    if (!ids.contains(id)) {
+      ids.append(id);
+    }
   }
-  return static_cast<int>(ids.size());
+  return ids;
+}
+QVariantList StorageService::driveVolumes(const QString& driveId) const {
+  QVariantList volumes;
+  for (const auto& row : rows_) {
+    if (row.value("driveId").toString() == driveId) {
+      volumes.append(row);
+    }
+  }
+  return volumes;
 }
 bool StorageService::hasMounted() const {
   return std::ranges::any_of(rows_, [](const auto& row) { return row.value("mounted").toBool(); });
 }
 void StorageService::refresh() {
   QList<QVariantMap> rows;
+  QSet<QString> busy_drives;
+  for (const auto& volume : controller_->volumes()->items()) {
+    if (controller_->busy(volume.id) || in_flight_ops_.contains(volume.id) || launching_files_.contains(volume.id)) {
+      busy_drives.insert(volume.driveId);
+    }
+  }
   for (const auto& volume : controller_->volumes()->items()) {
     const auto drive = controller_->drives()->find(volume.driveId);
     if (!drive || !drive->removable || !drive->mediaPresent || !StorageFilter::eligible(volume)) {
       continue;
     }
-    const bool busy = controller_->busy(volume.id) || controller_->busy(drive->id);
+    const bool busy =
+        busy_drives.contains(drive->id) || controller_->busy(drive->id) || in_flight_ops_.contains(drive->id);
     qint64 used_bytes = 0;
     qint64 total_bytes = 0;
     qint64 free_bytes = 0;
@@ -266,10 +287,13 @@ void StorageService::refresh() {
         {"name", volumeName(volume)},
         {"driveName", driveName(*drive)},
         {"mounted", !volume.mountPoints.isEmpty()},
+        {"locked", volume.locked},
+        {"mountPath", volume.mountPoints.join(", ")},
         {"busy", busy},
         {"stateText", volumeState(volume, busy)},
         {"canMount", volume.canMount && !volume.locked && !busy},
         {"canUnmount", volume.canUnmount && !busy},
+        {"supportsRemoval", drive->canEject || drive->canPowerOff},
         {"canEject", drive->canEject && !busy},
         {"canPowerOff", drive->canPowerOff && !busy},
         {"usedBytes", used_bytes},
@@ -303,6 +327,9 @@ bool StorageService::visibleTarget(const QString& targetId, const char* capabili
   });
 }
 QString StorageService::operationTextFor(const QString& targetId) const {
+  if (launching_files_.contains(targetId)) {
+    return tr("Opening Files…");
+  }
   const auto iterator = in_flight_ops_.constFind(targetId);
   if (iterator == in_flight_ops_.constEnd()) {
     return {};
@@ -347,21 +374,21 @@ void StorageService::notifyNewlyConnectedDrives(const QSet<QString>& current_dri
   known_drive_ids_ = current_drive_ids;
   known_drive_ids_seeded_ = true;
 }
-void StorageService::sendStorageNotification(const QString& summary) {
+void StorageService::sendStorageNotification(const QString& summary, const QString& label) {
   auto message = QDBusMessage::createMethodCall(
       QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
       QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
-  message << QStringLiteral("holonight-shell") << 0U << QString() << summary << QString() << QStringList{}
+  message << QStringLiteral("holonight-shell") << 0U << QString() << summary << label.toHtmlEscaped() << QStringList{}
           << QVariantMap{{QStringLiteral("transient"), true},
                          {QStringLiteral("category"), QString::fromLatin1(kStorageNotificationCategory)},}
           << 5000;
   QDBusConnection::sessionBus().asyncCall(message);
 }
 void StorageService::sendSafeToRemoveNotification(const QString& label) {
-  sendStorageNotification(tr("%1 can be safely removed").arg(label));
+  sendStorageNotification(tr("Safe to remove"), label);
 }
 void StorageService::sendDriveConnectedNotification(const QString& driveId) const {
-  sendStorageNotification(tr("%1 connected").arg(driveLabel(driveId)));
+  sendStorageNotification(tr("Drive connected"), driveLabel(driveId));
 }
 
 void StorageService::mount(const QString& targetId) {
@@ -397,10 +424,8 @@ void StorageService::retry(const QString& targetId) {
   if (iterator == last_errors_.constEnd()) {
     return;
   }
-  if (iterator->files_launch) {
-    const auto arguments = iterator->launch_arguments;
-    last_errors_.remove(targetId);
-    launchFiles(arguments, targetId);
+  if (iterator->retry_open) {
+    openVolume(targetId);
     return;
   }
   switch (iterator->operation) {
@@ -419,32 +444,21 @@ void StorageService::retry(const QString& targetId) {
   }
 }
 void StorageService::openVolume(const QString& targetId) {
-  if (const auto volumeRecord = controller_->volumes()->find(targetId);
-      volumeRecord && !volumeRecord->mountPoints.isEmpty()) {
-    launchFiles({volumeRecord->mountPoints.first()}, targetId);
-    return;
-  }
-  if (!visibleTarget(targetId, "canMount") || in_flight_ops_.contains(targetId)) {
-    return;
-  }
-  pending_open_after_mount_.insert(targetId);
-  mount(targetId);
-}
-// NOLINTNEXTLINE(readability-convert-member-functions-to-static): QML method.
-void StorageService::openInFiles() { launchFiles(); }
-void StorageService::showAllDevices() {
   for (const auto& row : rows_) {
-    if (!row.value("mounted").toBool()) {
+    if (row.value("targetId").toString() != targetId || row.value("busy").toBool() || row.value("locked").toBool()) {
       continue;
     }
-    const auto targetId = row.value("targetId").toString();
-    if (const auto volumeRecord = controller_->volumes()->find(targetId);
-        volumeRecord && !volumeRecord->mountPoints.isEmpty()) {
-      launchFiles({volumeRecord->mountPoints.first()}, targetId);
-      return;
+    if (row.value("mounted").toBool()) {
+      const auto volume = controller_->volumes()->find(targetId);
+      if (volume && !volume->mountPoints.isEmpty()) {
+        launchFiles(volume->mountPoints.first(), targetId);
+      }
+    } else if (row.value("canMount").toBool()) {
+      pending_open_after_mount_.insert(targetId);
+      mount(targetId);
     }
+    return;
   }
-  launchFiles();
 }
 
 QString StorageService::driveLabel(const QString& targetId) const {
@@ -614,7 +628,7 @@ void StorageService::appendOpticalDrives(QList<QVariantMap>& rows) const {
     if (hasRow || suppressed) {
       continue;
     }
-    const bool busy = controller_->busy(drive.id);
+    const bool busy = controller_->busy(drive.id) || in_flight_ops_.contains(drive.id);
     rows.append({
         {"targetId", drive.id},
         {"driveId", drive.id},
@@ -625,6 +639,7 @@ void StorageService::appendOpticalDrives(QList<QVariantMap>& rows) const {
         {"busy", busy},
         {"canMount", false},
         {"canUnmount", false},
+        {"supportsRemoval", drive.canEject || drive.canPowerOff},
         {"canEject", drive.canEject && !busy},
         {"canPowerOff", drive.canPowerOff && !busy},
         {"usedBytes", static_cast<qint64>(0)},
@@ -636,22 +651,20 @@ void StorageService::appendOpticalDrives(QList<QVariantMap>& rows) const {
   }
 }
 
-void StorageService::launchFiles(const QStringList& arguments, const QString& target) {
+void StorageService::launchFiles(const QString& path, const QString& target) {
+  launching_files_.insert(target);
+  last_errors_.remove(target);
+  error_message_.clear();
+  refresh();
   ApplicationLaunchService service;
   auto* launcher = application_launch_service_ != nullptr ? application_launch_service_ : &service;
-  launcher->launch({.program = QStringLiteral("hn-files"), .arguments = arguments}, this,
-                   [this, target, arguments](const QString&, const QString& error) {
+  launcher->launch({.program = QStringLiteral("hn-files"), .arguments = {path}}, this,
+                   [this, target](const QString&, const QString& error) {
+                     launching_files_.remove(target);
                      error_message_ = error;
-                     if (!target.isEmpty() && error.isEmpty()) {
-                       last_errors_.remove(target);
-                     }
-                     if (!target.isEmpty() && !error.isEmpty()) {
-                       last_errors_.insert(target, {
-                                                       .message = error,
-                                                       .generation = ++next_error_generation_,
-                                                       .files_launch = true,
-                                                       .launch_arguments = arguments,
-                                                   });
+                     if (!error.isEmpty()) {
+                       last_errors_.insert(
+                           target, {.message = error, .generation = ++next_error_generation_, .retry_open = true});
                      }
                      refresh();
                    });

@@ -1,155 +1,90 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls as Controls
 import Holonight.Core
-import Holonight.Controls
-import Holonight.Components
 import HolonightShell
 
-// REQ-F-007: ListView.section.delegate — a collapsible drive header. Only receives the
-// implicit `section` string under ComponentBehavior: Bound (no row data) — every other field
-// is fetched via StorageService drive-level invokables keyed by driveId (DESIGN.md §4.3).
 ColumnLayout {
     id: root
 
     required property string section
-    property bool collapsed: false
-
+    property bool collapsed: true
     signal toggleCollapsed
+    signal revealRequested(Item item)
 
-    // Read the service's NOTIFY property directly: an intermediate count-valued property
-    // does not notify its dependents when drive state changes but the count stays the same.
-    readonly property string driveOperationText: {
-        StorageService.count;
-        return StorageService.driveOperationText(root.section);
-    }
-    readonly property string driveErrorText: {
-        StorageService.count;
-        return StorageService.driveErrorText(root.section);
-    }
-    readonly property bool driveCanEject: {
-        StorageService.count;
-        return StorageService.driveCanEject(root.section);
-    }
-    readonly property bool driveCanPowerOff: {
-        StorageService.count;
-        return StorageService.driveCanPowerOff(root.section);
+    property var volumes: []
+    property string capacity
+    property string driveOperationText
+    property string driveErrorText
+    property bool driveCanEject
+    property bool driveCanPowerOff
+    property string driveIcon
+    property string driveSubtitle
+    readonly property bool multiple: volumes.length > 1
+    readonly property var first: volumes[0] ?? ({})
+    readonly property string title: first.driveName ?? ""
+
+    // The QML compiler can discard a standalone read of StorageService.count.
+    // Subscribe directly so mount and operation changes refresh existing rows.
+    function refresh(): void {
+        volumes = StorageService.driveVolumes(section);
+        capacity = StorageService.driveCapacityText(section);
+        driveOperationText = StorageService.driveOperationText(section);
+        driveErrorText = StorageService.driveErrorText(section);
+        driveCanEject = StorageService.driveCanEject(section);
+        driveCanPowerOff = StorageService.driveCanPowerOff(section);
+        driveIcon = StorageService.driveIconName(section);
+        driveSubtitle = StorageService.driveSubtitle(section);
     }
 
-    readonly property string driveIcon: {
-        StorageService.count;
-        void HolonightTheme.iconTheme;
-        void HolonightTheme.fallbackIconTheme;
-        return StorageService.driveIconName(root.section);
+    onSectionChanged: refresh()
+    Connections {
+        target: StorageService
+        function onChanged() { root.refresh(); }
     }
-    readonly property string driveSubtitle: {
-        StorageService.count;
-        return StorageService.driveSubtitle(root.section);
+    Connections {
+        target: HolonightTheme
+        function onThemeChanged() { root.driveIcon = StorageService.driveIconName(root.section); }
     }
 
     Layout.fillWidth: true
-    Layout.topMargin: 12
-    spacing: 6
+    spacing: 2
 
-    RowLayout {
+    StorageVolumeCard {
         Layout.fillWidth: true
-        spacing: 8
-
-        HnIcon {
-            id: driveIcon
-            objectName: "storageDriveIcon"
-            name: root.driveIcon
-            size: 22
-            normalColor: HoloniightPalette.textSecondary
-            visible: !driveIcon.hasError
-            Layout.preferredWidth: 22
-            Layout.preferredHeight: 22
+        device: true
+        volume: root.first
+        title: root.title
+        deviceIcon: root.driveIcon
+        deviceMounted: root.volumes.some(record => record.mounted)
+        multiple: root.multiple
+        collapsed: root.collapsed
+        subtitle: [!multiple && volume.name !== title ? volume.name : "", root.driveSubtitle,
+                   multiple || !volume.mounted ? root.capacity : ""].filter(Boolean).join(" · ")
+        operation: root.driveOperationText || (!multiple ? volume.operationText ?? "" : "")
+        error: root.driveErrorText || (!multiple ? volume.errorText ?? "" : "")
+        retryTarget: root.driveErrorText ? root.section : volume.targetId ?? ""
+        removalEnabled: root.driveCanPowerOff || root.driveCanEject
+        onToggleRequested: root.toggleCollapsed()
+        onRemoveRequested: {
+            if (root.driveCanPowerOff)
+                StorageService.powerOff(root.section);
+            else if (root.driveCanEject)
+                StorageService.eject(root.section);
         }
-        HnIcon {
-            name: {
-                void HolonightTheme.iconTheme;
-                void HolonightTheme.fallbackIconTheme;
-                return StorageService.statusIconName();
-            }
-            size: 22
-            normalColor: HoloniightPalette.textSecondary
-            visible: driveIcon.hasError
-            Layout.preferredWidth: 22
-            Layout.preferredHeight: 22
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-
-            HnLabel {
-                Layout.fillWidth: true
-                rawText: StorageService.driveLabel(root.section)
-                role: HnTypographyRole.Body
-                font.bold: true
-                elide: Text.ElideRight
-            }
-
-            HnLabel {
-                Layout.fillWidth: true
-                rawText: [root.driveSubtitle, StorageService.driveCapacityText(root.section)]
-                          .filter(part => part.length > 0).join(" • ")
-                role: HnTypographyRole.Caption
-                color: HoloniightPalette.textMuted
-                elide: Text.ElideRight
-            }
-        }
-
-        HnIconButton {
-            objectName: "driveCollapseToggle"
-            icon.source: "pan-down-symbolic"
-            icon.color: HoloniightPalette.textSecondary
-            rotation: root.collapsed ? 0 : 180
-            Accessible.name: root.collapsed ? qsTr("Expand") : qsTr("Collapse")
-            onClicked: root.toggleCollapsed()
-        }
-        HnIconButton {
-            icon.source: "system-shutdown-symbolic"
-            icon.color: HoloniightPalette.textSecondary
-            visible: root.driveCanPowerOff
-            Accessible.name: qsTr("Power off")
-            onClicked: StorageService.powerOff(root.section)
-        }
-        HnIconButton {
-            icon.source: "media-eject-symbolic"
-            icon.color: HoloniightPalette.textSecondary
-            visible: root.driveCanEject
-            Accessible.name: qsTr("Eject")
-            onClicked: StorageService.eject(root.section)
-        }
+        onRevealRequested: item => root.revealRequested(item)
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.leftMargin: 30
-        spacing: 8
-        visible: root.driveErrorText.length > 0 || root.driveOperationText.length > 0
-
-        HnLabel {
+    Repeater {
+        model: root.multiple && !root.collapsed ? root.volumes.length : 0
+        delegate: StorageVolumeCard {
+            required property int index
             Layout.fillWidth: true
-            visible: root.driveErrorText.length > 0
-            rawText: root.driveErrorText
-            wrapMode: Text.Wrap
-            role: HnTypographyRole.Caption
-            color: HoloniightPalette.error
-        }
-        Controls.Button {
-            text: qsTr("Try Again")
-            visible: root.driveErrorText.length > 0
-            onClicked: StorageService.retry(root.section)
-        }
-        HnLabel {
-            Layout.fillWidth: true
-            visible: root.driveErrorText.length === 0 && root.driveOperationText.length > 0
-            rawText: root.driveOperationText
-            role: HnTypographyRole.Caption
-            color: HoloniightPalette.textMuted
+            Layout.leftMargin: 52
+            volume: root.volumes[index] ?? ({})
+            title: volume.name ?? ""
+            onRemoveRequested: StorageService.unmount(volume.targetId)
+            onRevealRequested: item => root.revealRequested(item)
         }
     }
 }

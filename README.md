@@ -756,13 +756,21 @@ GPL-3.0-or-later — see [LICENSE](LICENSE).
 Storage uses the independently instantiated `HoloNightSystem::Storage` component and UDisks2 on the system bus.
 Install the `udisks2` runtime package and retain an existing polkit agent for authorization prompts.
 Operations are manual: no automatic mounting, encrypted-volume unlocking or disk administration is provided.
-Eject and power-off are distinct actions, both immediate (no confirmation step); power-off also powers off
-sibling drives sharing the same physical device. Busy devices and authorization failures are reported without
-forced unmounts or automatic retries.
+The drive’s eject icon requests safe removal immediately, even when nothing is mounted. The controller
+unmounts affected volumes before powering off the device, including sibling drives that share the same
+physical device. If power-off is unsupported, the shell requests eject when available. A failed unmount
+stops removal. Busy devices and authorization failures are reported without forced unmounts or automatic retries.
 
 The topbar, tooltip, popup header and empty state share the theme’s removable-device icon. Drive headers use the most specific artwork available for the reported media, including USB sticks, memory cards, optical drives, floppy disks, HDDs and SSDs. A USB connection alone does not identify a stick. Multi-format readers with no identified card use generic flash artwork. If the theme lacks SSD artwork, the shell tries a hard-disk icon. Unidentified drives use the storage status icon. Icons follow theme changes while the popup is open.
 
-The Storage topbar icon stays hidden until a removable device is connected. It uses the same normal color as the audio icon regardless of mount state and shows no device-count badge. The popup opens with a "Removable Storage" header (device count, plus a currently-inert settings affordance) followed by one collapsible card per physical drive — themed device icon, name, connection/media subtitle, total capacity, and Eject/Power Off — expanding to a row per volume with a used/free capacity bar (accent above 10% free, amber 5–10%, red below 5%) and Mount/Unmount. Clicking a volume row's body opens it in `holonight-files`, mounting first if needed; footer buttons open Files directly or at the first mounted volume. In-flight operations show inline "Mounting…"/"Ejecting…"/etc. text with conflicting actions disabled; failures show an inline error with a "Try Again" retry. A drive newly connecting posts a "connected" desktop notification (suppressed for devices already attached at shell startup); a successful eject or power-off posts a "safe to remove" notification — both standalone, outside the shell's own notification history. Mount/unmount do not notify. If the last device disappears while the popup is open, it shows an empty state instead of closing. Empty readers and fixed volumes are hidden.
+The Storage topbar icon stays hidden until a removable device is connected. It uses the same normal color as the audio icon regardless of mount state and shows no device-count badge. The Removable Storage popup shows the connected device count and one row per physical drive. A drive icon uses the accent color whenever at least one visible volume is mounted, even when the drive is collapsed. Empty readers and fixed volumes are hidden.
+
+- Click a single-volume drive to open it in Files. The shell mounts it first if needed.
+- Click a multi-volume drive to expand or collapse its partitions. Each drive starts collapsed when the popup opens. Click a partition to mount and open it, or use its eject icon to unmount just that partition.
+- Mounted volumes show used and total space when available. The bar turns amber below 10% free and red below 5%. Hover over a row to see its mount path or a truncated name in full.
+- Operations show progress inline and disable conflicting actions. **Try Again** repeats a failed action, including opening Files after a successful mount.
+
+Newly connected drives show **Drive connected**, and successful eject or power-off shows **Safe to remove**. Both notifications show the drive name in the body. Neither enters the shell’s notification history. Startup discovery, mounting and unmounting are silent. If the last device disappears while the popup is open, the popup shows an empty state.
 
 ### Sharing Sway finalization with regular UWSM sessions
 

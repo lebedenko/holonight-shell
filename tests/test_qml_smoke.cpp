@@ -314,6 +314,7 @@ TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
   ASSERT_NE(icon, nullptr);
   EXPECT_TRUE(icon->property("source").toUrl().isEmpty());
   EXPECT_EQ(icon->property("name").toString(), "drive-removable-symbolic");
+  EXPECT_EQ(icon->property("size").toInt(), 32);
   EXPECT_EQ(icon->property("rendering").toInt(), 1);
   EXPECT_EQ(icon->property("resolvedColor"), icon->property("normalColor"));
   ASSERT_TRUE(QTest::qWaitFor([&] {

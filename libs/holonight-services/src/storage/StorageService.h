@@ -17,6 +17,7 @@ class StorageService : public QAbstractListModel {
   Q_PROPERTY(int count READ count NOTIFY changed)
   Q_PROPERTY(bool available READ available NOTIFY changed)
   Q_PROPERTY(int deviceCount READ deviceCount NOTIFY changed)
+  Q_PROPERTY(QStringList driveIds READ driveIds NOTIFY changed)
   Q_PROPERTY(bool hasMounted READ hasMounted NOTIFY changed)
   Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY changed)
  public:
@@ -46,7 +47,9 @@ class StorageService : public QAbstractListModel {
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
   [[nodiscard]] int count() const { return static_cast<int>(rows_.size()); }
   [[nodiscard]] bool available() const { return controller_->available(); }
-  [[nodiscard]] int deviceCount() const;
+  [[nodiscard]] int deviceCount() const { return static_cast<int>(driveIds().size()); }
+  [[nodiscard]] QStringList driveIds() const;
+  Q_INVOKABLE [[nodiscard]] QVariantList driveVolumes(const QString& driveId) const;
   [[nodiscard]] bool hasMounted() const;
   [[nodiscard]] QString errorMessage() const { return error_message_; }
   Q_INVOKABLE [[nodiscard]] QString driveLabel(const QString& targetId) const;
@@ -64,9 +67,6 @@ class StorageService : public QAbstractListModel {
   Q_INVOKABLE void powerOff(const QString& targetId);
   Q_INVOKABLE void retry(const QString& targetId);
   Q_INVOKABLE void openVolume(const QString& targetId);
-  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): QML method.
-  Q_INVOKABLE void openInFiles();
-  Q_INVOKABLE void showAllDevices();
  signals:
   void changed();
 
@@ -92,8 +92,7 @@ class StorageService : public QAbstractListModel {
     HoloNight::System::StorageOperation operation = HoloNight::System::StorageOperation::Mount;
     QString message;
     quint64 generation = 0;
-    bool files_launch = false;
-    QStringList launch_arguments;
+    bool retry_open = false;
   };
   void refresh();
   void appendOpticalDrives(QList<QVariantMap>& rows) const;
@@ -102,12 +101,13 @@ class StorageService : public QAbstractListModel {
   [[nodiscard]] QString operationTextFor(const QString& targetId) const;
   [[nodiscard]] QString errorTextFor(const QString& targetId) const;
   void notifyNewlyConnectedDrives(const QSet<QString>& current_drive_ids);
-  static void sendStorageNotification(const QString& summary);
+  static void sendStorageNotification(const QString& summary, const QString& label);
   static void sendSafeToRemoveNotification(const QString& label);
   void sendDriveConnectedNotification(const QString& driveId) const;
   HoloNight::System::StorageController* controller_;
   QList<QVariantMap> rows_;
-  void launchFiles(const QStringList& arguments = {}, const QString& target = {});
+  void launchFiles(const QString& path, const QString& target);
+  QSet<QString> launching_files_;
   QString error_message_;
   QHash<QString, HoloNight::System::StorageOperation> in_flight_ops_;
   QHash<QString, QString> removal_labels_;

@@ -114,6 +114,7 @@ class StorageNotifications : public testing::Test {
   [[nodiscard]] QString summary() const {
     return notifications_->index(0).data(NotificationService::SummaryRole).toString();
   }
+  [[nodiscard]] QString body() const { return notifications_->index(0).data(NotificationService::BodyRole).toString(); }
   // NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes): TEST_F state.
   QTemporaryDir state_dir_;
   // NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes): TEST_F state.
@@ -396,11 +397,13 @@ TEST_F(StorageNotifications, InitialDiscoveryIsSilentAndHotplugNotifiesOnce) {
   flushNotifications();
   EXPECT_EQ(notifications_->rowCount(), 0);
   backend.drives.append(device("second"));
+  backend.drives.last().model = "JetFlash Transcend 64GB <Backup> & Photos";
   backend.volumes.append(volume("b", "second"));
   backend.publish();
   flushNotifications();
   ASSERT_EQ(notifications_->rowCount(), 1);
-  EXPECT_EQ(summary(), "USB SSD connected");
+  EXPECT_EQ(summary(), "Drive connected");
+  EXPECT_EQ(body(), "JetFlash Transcend 64GB &lt;Backup&gt; &amp; Photos");
   backend.publish();
   flushNotifications();
   EXPECT_EQ(notifications_->rowCount(), 1);
@@ -485,7 +488,8 @@ TEST_F(StorageNotifications, PowerOffRetainsNameAfterDriveDisappears) {
   backend.completeLast(true);
   flushNotifications();
   ASSERT_EQ(notifications_->rowCount(), 1);
-  EXPECT_EQ(summary(), "USB SSD can be safely removed");
+  EXPECT_EQ(summary(), "Safe to remove");
+  EXPECT_EQ(body(), "USB SSD");
 }
 
 TEST_F(StorageNotifications, OtherBusClientsCannotBypassDndByImpersonatingStorage) {
@@ -645,8 +649,10 @@ TEST(ShellStorage, FilesStartupFailureRetainsVolumeContext) {
       [] { return ApplicationLaunchService::Capabilities{}; });
   service.setApplicationLaunchService(&launcher);
   service.openVolume("volume");
+  service.openVolume("volume");
   EXPECT_TRUE(service.errorMessage().isEmpty());
   ASSERT_TRUE(QTest::qWaitFor([&] { return service.errorMessage() == "Files startup rejected"; }));
+  EXPECT_EQ(calls.load(), 1);
   EXPECT_EQ(service.data(service.index(0), static_cast<int>(StorageService::Role::ErrorText)).toString(),
             "Files startup rejected");
   service.retry("volume");
@@ -654,30 +660,108 @@ TEST(ShellStorage, FilesStartupFailureRetainsVolumeContext) {
   EXPECT_TRUE(backend.calls.isEmpty());
 }
 
-TEST(ShellStorage, FilesFooterActionsUseMountedPathOnlyForShowAllDevices) {
+TEST(ShellStorage, OpenVolumeMountsOnceAndRetainsOpenIntentOnRetry) {
   FakeStorage backend;
   StorageController controller(&backend);
   StorageService service(&controller);
+  backend.drives = {device()};
+  backend.volumes = {volume()};
+  backend.publish();
   std::atomic<int> calls{0};
   ApplicationLaunchService launcher(
       nullptr,
       [&](ApplicationLaunchService::Backend, const LauncherCommand& command, const DesktopEntry*, const QString&) {
         EXPECT_EQ(command.program, "hn-files");
-        EXPECT_EQ(command.arguments, calls.load() == 2 ? QStringList{"/run/media/My drive"} : QStringList{});
+        EXPECT_EQ(command.arguments, QStringList{"/run/media/My drive"});
         ++calls;
         return QString{};
       },
       [] { return ApplicationLaunchService::Capabilities{}; });
   service.setApplicationLaunchService(&launcher);
-  service.showAllDevices();
+  service.openVolume("volume");
+  service.openVolume("volume");
+  service.powerOff("drive");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 1; }));
+  EXPECT_EQ(backend.calls.last().operation, StorageOperation::Mount);
+  backend.completeLast(false);
+  EXPECT_EQ(calls.load(), 0);
+  service.retry("volume");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 2; }));
+  EXPECT_EQ(backend.calls.last().operation, StorageOperation::Mount);
+  backend.completeLast(true, "/run/media/My drive");
   ASSERT_TRUE(QTest::qWaitFor([&] { return calls.load() == 1; }));
+}
+
+TEST(ShellStorage, PowerOffWaitsForVisibleAndHiddenUnmountsAndStopsOnFailure) {
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService service(&controller);
   backend.drives = {device()};
-  auto mounted = volume();
-  mounted.mountPoints = {"/run/media/My drive"};
-  backend.volumes = {mounted};
+  backend.volumes = {volume("a"), volume("b")};
+  backend.volumes.last().hintIgnore = true;
+  for (auto& record : backend.volumes) {
+    record.mountPoints = {"/run/media/" + record.id};
+    record.canUnmount = true;
+  }
   backend.publish();
-  service.openInFiles();
-  ASSERT_TRUE(QTest::qWaitFor([&] { return calls.load() == 2; }));
-  service.showAllDevices();
-  ASSERT_TRUE(QTest::qWaitFor([&] { return calls.load() == 3; }));
+  ASSERT_EQ(service.driveVolumes("drive").size(), 1);
+  service.powerOff("drive");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 1; }));
+  EXPECT_EQ(backend.calls.last().operation, StorageOperation::Unmount);
+  backend.completeLast(false);
+  EXPECT_EQ(backend.calls.size(), 1);
+  EXPECT_FALSE(service.driveErrorText("drive").isEmpty());
+  service.retry("drive");
+  QSet<QString> unmounted;
+  for (int step = 0; step < 2; ++step) {
+    ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 2 + step; }));
+    const auto request = backend.calls.last();
+    EXPECT_EQ(request.operation, StorageOperation::Unmount);
+    unmounted.insert(request.targetId);
+    for (auto& record : backend.volumes) {
+      if (record.id == request.targetId) {
+        record.mountPoints.clear();
+      }
+    }
+    backend.publish();
+    backend.completeLast(true);
+  }
+  EXPECT_EQ(unmounted, (QSet<QString>{"a", "b"}));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 4; }));
+  EXPECT_EQ(backend.calls.last().operation, StorageOperation::PowerOff);
+}
+
+TEST(ShellStorage, PartitionUnmountLeavesOtherVolumesAndDriveAlone) {
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService service(&controller);
+  backend.drives = {device()};
+  backend.volumes = {volume("a"), volume("b")};
+  for (auto& record : backend.volumes) {
+    record.mountPoints = {"/run/media/" + record.id};
+    record.canUnmount = true;
+  }
+  backend.publish();
+  service.unmount("b");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 1; }));
+  EXPECT_EQ(backend.calls.last().targetId, "b");
+  EXPECT_EQ(backend.calls.last().operation, StorageOperation::Unmount);
+  backend.completeLast(true);
+  EXPECT_EQ(backend.calls.size(), 1);
+}
+
+TEST(ShellStorage, OpticalMediaWithoutFilesystemOnlyAllowsEject) {
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService service(&controller);
+  backend.drives = {device()};
+  backend.drives.first().optical = true;
+  backend.drives.first().canPowerOff = false;
+  backend.drives.first().canEject = true;
+  backend.publish();
+  service.openVolume("drive");
+  service.powerOff("drive");
+  service.eject("drive");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 1; }));
+  EXPECT_EQ(backend.calls.last().operation, StorageOperation::Eject);
 }

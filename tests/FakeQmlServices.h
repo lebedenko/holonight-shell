@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ApplicationLaunchService.h"
 #include "AudioService.h"
 #include "BarLayoutPresentation.h"
 #include "BatteryService.h"
@@ -1752,6 +1753,11 @@ class NullStorageBackend : public HoloNight::System::StorageBackend {
                const QString& targetId) override {
     last_request_ = {.requestId = requestId, .targetId = targetId, .operation = operation};
   }
+  void finishMount() {
+    auto result = last_request_;
+    result.mountPath = QStringLiteral("/run/media/volume");
+    emit operationFinished(result);
+  }
   void failLastOperation() {
     auto result = last_request_;
     result.errorName = QStringLiteral("org.holonight.Storage.Busy");
@@ -1767,10 +1773,15 @@ class PopupTestSeed : public QObject {
   PopupTestSeed(NullStorageBackend& storage, AudioService& audio, BatteryService& battery)
       : storage_(storage), audio_(audio), battery_(battery) {}
   Q_INVOKABLE void disconnectStorage() { emit storage_.snapshotChanged({}, {}, false); }
-  Q_INVOKABLE void setStorageVolumeCount(int count, bool mounted = false, bool separate = false) {
+  Q_INVOKABLE void finishStorageMount() { storage_.finishMount(); }
+  Q_INVOKABLE void failStorage() { storage_.failLastOperation(); }
+  Q_INVOKABLE void setStorageVolumeCount(int count, bool mounted = false, bool separate = false, int groupSize = 1,
+                                         const QString& name = "USB SSD", bool locked = false, int mountedIndex = -1) {
     HoloNight::System::StorageDrive drive;
     drive.id = "popup-drive";
-    drive.model = "USB SSD";
+    drive.model = name;
+    drive.canPowerOff = true;
+    drive.canEject = true;
     drive.connectionBus = "usb";
     drive.removable = true;
     drive.mediaPresent = true;
@@ -1780,18 +1791,21 @@ class PopupTestSeed : public QObject {
       HoloNight::System::StorageVolume volume;
       volume.id = QStringLiteral("popup-volume-%1").arg(i);
       if (separate) {
-        drive.id = QStringLiteral("popup-drive-%1").arg(i);
+        drive.id = QStringLiteral("popup-drive-%1").arg(i / groupSize);
       }
-      if (separate || i == 0) {
+      if ((separate && i % groupSize == 0) || i == 0) {
         drives.append(drive);
       }
-      if (mounted) {
+      const bool is_mounted = mounted || i == mountedIndex;
+      if (is_mounted) {
         volume.mountPoints = {QStringLiteral("/run/media/volume")};
       }
       volume.driveId = drive.id;
       volume.label = QStringLiteral("Volume %1").arg(i);
       volume.usage = "filesystem";
-      volume.canMount = true;
+      volume.canMount = !is_mounted;
+      volume.canUnmount = is_mounted;
+      volume.locked = locked;
       volumes.append(volume);
     }
     emit storage_.snapshotChanged(drives, volumes, true);
@@ -2198,6 +2212,7 @@ class FakeQmlServices {
       : battery_(std::make_unique<NullDbusPropertyClient>()),
         audio_(AudioService::SkipInit),
         topbar_test_seed_(weather_, audio_, battery_, keyboard_layout_, network_, tray_model_) {
+    storage_.setApplicationLaunchService(&storage_launcher_);
     compositor_.publishSnapshotForTest({
         .connected = true,
         .focused_output = QStringLiteral("DP-1"),
@@ -2359,6 +2374,9 @@ class FakeQmlServices {
   AudioService audio_;
   TestBluetoothBackend bluetooth_backend_;
   BluetoothService bluetooth_{&bluetooth_backend_, nullptr};
+  ApplicationLaunchService storage_launcher_{nullptr,
+                                             [](auto, const auto&, const auto*, const auto&) { return QString{}; },
+                                             [] { return ApplicationLaunchService::Capabilities{}; }};
   NullStorageBackend storage_backend_;
   HoloNight::System::StorageController storage_controller_{&storage_backend_};
   StorageService storage_{&storage_controller_};
