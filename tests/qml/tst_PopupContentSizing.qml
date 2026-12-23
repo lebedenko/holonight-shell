@@ -23,6 +23,60 @@ TestCase {
 
     Component { id: keyboard; KeyboardLayoutPopupContent {} }
 
+    Component { id: backdrop; Rectangle { color: HoloniightPalette.surfaceRaised } }
+    Component { id: bluetooth; BluetoothPopupContent {} }
+
+    function test_aligned_popup_data() {
+        return [{tag: "network", component: network, divider: "currentConnectionSeparator"},
+                {tag: "bluetooth", component: bluetooth, divider: "bluetoothFooterSeparator"},
+                {tag: "storage", component: storage}]
+    }
+
+    function checkStroke(image, popup, divider, vertical) {
+        const point = divider.mapToItem(popup, divider.width / 2, divider.height / 2)
+        const x = Math.floor(point.x * popup.dpr)
+        const y = Math.floor(point.y * popup.dpr)
+        const sample = delta => vertical ? image.pixel(x + delta, y) : image.pixel(x, y + delta)
+        const background = sample(-4)
+        let painted = 0
+        for (let i = -3; i <= 3; ++i)
+            if (!Qt.colorEqual(sample(i), background)) ++painted
+        compare(painted, 1, divider.objectName)
+    }
+
+    function test_aligned_popup(data) {
+        failOnWarning(/.*Binding loop detected.*/)
+        if (data.tag === "bluetooth") BluetoothTestSeed.seed()
+        if (data.tag === "storage") PopupTestSeed.setStorageVolumeCount(4, false, true, 2)
+        const panel = createTemporaryObject(backdrop, root, {y: 31, width: 600, height: 741})
+        const popup = createTemporaryObject(data.component, panel, {width: panel.width, height: panel.height})
+        waitForRendering(popup)
+        panel.width = popup.width = Math.ceil(popup.implicitWidth)
+        panel.height = popup.height = Math.ceil(popup.implicitHeight)
+        waitForRendering(popup, 200)
+        const view = popup.viewportItem
+        compare(popup.headerSpacing, 16)
+        compare(popup.contentSpacing, data.tag === "storage" ? 4 : 16)
+        const image = controlsEvidence.captureItem(popup)
+        verify(image.save(controlsEvidence.capturePath(data.tag + "-popup-" + popup.dpr + ".png")))
+        checkStroke(image, popup, findChild(popup, "popupHeaderSeparator"), false)
+        if (data.divider)
+            checkStroke(image, popup, findChild(popup, data.divider), data.tag === "bluetooth")
+        for (const h of [741, 97, 615]) {
+            popup.height = h
+            waitForPolish(popup)
+            compare(popup.pinned, h !== 97)
+            const body = findChild(popup, "popupTraceBody")
+            for (const y of [view.mapToItem(null, 0, 0).y, view.mapToItem(null, 0, view.height).y,
+                             body.mapToItem(null, 0, 0).y, popup.headerItem.mapToItem(null, 0, 0).y,
+                             popup.footerItem ? popup.footerItem.mapToItem(null, 0, 0).y : 0]) {
+                fuzzyCompare(y * popup.dpr, Math.round(y * popup.dpr), 0.001)
+            }
+            if (popup.dpr === 1 && popup.headerItem.height === 85)
+                compare(body.mapToItem(null, 0, 0).y, 132)
+        }
+    }
+
     function test_header_spacing_data() {
         return [
             { tag: "battery", component: battery },

@@ -7,6 +7,7 @@ import "../Status/PopupMetrics.js" as PopupMetrics
 
 PopupContentLayout {
     id: root
+    alignToPixels: true
 
     readonly property real sectionSeparatorOpacity: 0.48
     property WifiPasswordDialog passwordPrompt
@@ -29,7 +30,7 @@ PopupContentLayout {
         elide: Text.ElideRight
     }
 
-    Rectangle {
+    HnSeparator {
         objectName: "currentConnectionSeparator"
         Layout.fillWidth: true
         Layout.minimumHeight: 1

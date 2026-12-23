@@ -8,6 +8,7 @@ import HolonightShell
 
 PopupContentLayout {
     id: root
+    alignToPixels: true
     naturalWidth: 480
     contentSpacing: 4
 

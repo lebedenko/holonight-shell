@@ -189,6 +189,12 @@ TestCase {
     verify(infoAction)
     verify(settingsAction instanceof HnActionDelegate)
     verify(infoAction instanceof HnActionDelegate)
+    for (const action of [settingsAction, infoAction]) {
+      const icon = action.leadingItem
+      verify(icon instanceof HnIcon)
+      tryCompare(icon.children[0], "status", Image.Ready)
+      verify(!icon.hasError)
+    }
     compare(infoAction.enabled, true)
 
     const settingsSpy = signalSpy.createObject(actions,

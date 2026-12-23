@@ -9,6 +9,7 @@ import QtQuick.Shapes
 
 PopupContentLayout {
     id: root
+    alignToPixels: true
 
     readonly property rect dropdownBounds: {
         const menu = selector.popup;
@@ -416,9 +417,11 @@ PopupContentLayout {
                     }
                 }
 
-                Rectangle {
-                    implicitWidth: 1
-                    implicitHeight: 32
+                HnSeparator {
+                    objectName: "bluetoothFooterSeparator"
+                    orientation: Qt.Vertical
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 32
                     color: HoloniightPalette.borderPassive
                 }
 

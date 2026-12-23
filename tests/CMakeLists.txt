@@ -284,6 +284,13 @@ target_link_libraries(test_holonight_qml_harness PRIVATE
   Qt6::QuickTest
   Qt6::Qml
 )
+qt6_add_resources(test_holonight_qml_harness "test_network_assets"
+  PREFIX "/HolonightShell"
+  BASE "${PROJECT_SOURCE_DIR}/assets"
+  FILES
+    "${PROJECT_SOURCE_DIR}/assets/common/network-settings.svg"
+    "${PROJECT_SOURCE_DIR}/assets/common/network-info.svg"
+)
 qt6_add_resources(test_holonight_qml_harness "test_media_assets"
   PREFIX "/HolonightShell"
   BASE "${PROJECT_SOURCE_DIR}/assets"
