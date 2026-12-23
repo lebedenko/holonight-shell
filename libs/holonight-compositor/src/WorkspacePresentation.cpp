@@ -2,6 +2,7 @@
 
 #include "CompositorBackend.h"
 #include "WorkspaceLayoutProvider.h"
+#include "WorkspaceWindowPlacer.h"
 
 #include <QGuiApplication>
 #include <QScreen>
@@ -16,6 +17,10 @@ WorkspacePresentation::WorkspacePresentation(CompositorService* service, Numbere
     connect(&provider->layoutEvents, &WorkspaceLayoutEvents::changed, this,
             &WorkspacePresentation::desktopLayoutChanged);
     connect(this, &WorkspacePresentation::revisionChanged, this, &WorkspacePresentation::desktopLayoutChanged);
+  }
+  if (auto* placer = qobject_cast<WorkspaceWindowPlacer*>(service_->backend())) {
+    connect(&placer->placementEvents, &WorkspacePlacementEvents::finished, this,
+            &WorkspacePresentation::placementFinished);
   }
   connect(service_, &CompositorService::moveRejected, this, &WorkspacePresentation::moveRejected);
   connect(service_, &CompositorService::revisionChanged, this, [this] {
@@ -162,6 +167,12 @@ QVariantMap WorkspacePresentation::desktopLayout() const {
     return QRectF((rect.x() - bounds.x()) / bounds.width(), (rect.y() - bounds.y()) / bounds.height(),
                   rect.width() / bounds.width(), rect.height() / bounds.height());
   };
+  const auto* placer = qobject_cast<WorkspaceWindowPlacer*>(service_->backend());
+  const auto caps = placer ? placer->placementCapabilities() : PlacementCapabilities{};
+  QVariantList outputs;
+  for (const auto& output : caps.outputs) {
+    outputs.append(QVariantMap{{QStringLiteral("id"), output.id}, {QStringLiteral("usable"), output.usable}});
+  }
   QVariantList monitors;
   for (const auto& output : layout.outputs) {
     if (output.isValid()) {
@@ -175,12 +186,22 @@ QVariantMap WorkspacePresentation::desktopLayout() const {
         !std::ranges::any_of(layout.outputs, [&](const QRectF& output) { return output.intersects(placement.rect); })) {
       continue;
     }
+    QVariantMap tiles;
+    for (const auto& [output, rect] : caps.tile_targets.value(window->id).asKeyValueRange()) {
+      tiles.insert(QString::number(output), rect);
+    }
     // Preserve the full source rectangle. Each monitor clips its own portion.
-    placements.insert(window->id, QVariantMap{{QStringLiteral("rect"), normalize(placement.rect)},
-                                              {QStringLiteral("stack"), placements.size()}});
+    placements.insert(window->id,
+                      QVariantMap{{QStringLiteral("rect"), normalize(placement.rect)},
+                                  {QStringLiteral("policy"), static_cast<int>(caps.policies.value(window->id))},
+                                  {QStringLiteral("tiles"), tiles},
+                                  {QStringLiteral("stack"), placements.size()}});
   }
   return {{QStringLiteral("aspect"), bounds.width() / bounds.height()},
           {QStringLiteral("monitors"), monitors},
+          {QStringLiteral("bounds"), bounds},
+          {QStringLiteral("outputs"), outputs},
+          {QStringLiteral("topology"), caps.topology},
           {QStringLiteral("placements"), placements}};
 }
 
@@ -215,7 +236,12 @@ QVariantMap WorkspacePresentation::overview() const {
       normalized = QRectF((rect.x() - frame.x()) / frame.width(), (rect.y() - frame.y()) / frame.height(),
                           rect.width() / frame.width(), rect.height() / frame.height());
     }
+    const auto toggle = window.minimized ? WindowCommand::Restore : WindowCommand::Minimize;
     const QVariantMap entry{
+        {QStringLiteral("minimized"), window.minimized},
+        {QStringLiteral("toggleCommand"), window.operations.contains(toggle) ? static_cast<int>(toggle) : -1},
+        {QStringLiteral("closeCommand"),
+         window.operations.contains(WindowCommand::Close) ? static_cast<int>(WindowCommand::Close) : -1},
         {QStringLiteral("id"), window.id},
         {QStringLiteral("title"), window.title.isEmpty() ? window.app_id : window.title},
         {QStringLiteral("appId"), window.app_id},
@@ -239,6 +265,7 @@ QVariantMap WorkspacePresentation::overview() const {
   }
   return {{QStringLiteral("workspaces"), cards},
           {QStringLiteral("otherWindows"), other_windows},
+          {QStringLiteral("interactive"), service_->canMoveWindows()},
           {QStringLiteral("membership"), membership}};
 }
 
@@ -298,9 +325,31 @@ bool WorkspacePresentation::activateOverviewWorkspace(const QString& workspace_i
   return service_->tryActivateWorkspace(workspace_id);
 }
 
+quint32 WorkspacePresentation::placeOverviewWindow(const QString& id, const QString& source, const QString& destination,
+                                                   quint32 output, quint32 topology, QPoint position) {
+  auto* placer = qobject_cast<WorkspaceWindowPlacer*>(service_->backend());
+  const auto* window = service_->windowCatalog().find(id);
+  if (!overviewAvailable() || !service_->canMoveWindows() || !placer || !window || window->minimized ||
+      window->workspace_id != source) {
+    return 0;
+  }
+  return placer->requestPlacement(id, source, destination, output, topology, position);
+}
+
 quint32 WorkspacePresentation::moveOverviewWindow(const QString& id, const QString& source,
                                                   const QString& destination) {
   return overviewAvailable() ? service_->moveWindow(id, source, destination) : 0;
+}
+
+bool WorkspacePresentation::manageOverviewWindow(const QString& id, const QString& workspace, int command) {
+  const auto* window = service_->windowCatalog().find(id);
+  if (!overviewAvailable() || !service_->canMoveWindows() || !window ||
+      window->workspace_id.value_or(QString{}) != workspace ||
+      (command != static_cast<int>(WindowCommand::Close) &&
+       command != static_cast<int>(window->minimized ? WindowCommand::Restore : WindowCommand::Minimize))) {
+    return false;
+  }
+  return service_->commandWindow(id, command) == static_cast<int>(WindowCommandResult::Accepted);
 }
 
 bool WorkspacePresentation::activateOverviewWindow(const QString& window_id, const QString& workspace_id) {

@@ -38,6 +38,67 @@ TestCase {
         return overview
     }
 
+    function test_adaptive_data() {
+        return [[1920,1080], [2560,1440], [3840,2160], [3440,1440], [1080,1920], [1536,864]]
+            .map(size => ({tag: size.join("x"), w: size[0], h: size[1]}))
+    }
+
+    function test_adaptive(data) {
+        const view = open(true, false)
+        view.width = data.w
+        view.height = data.h
+        const panel = findChild(view, "workspaceOverviewPanel")
+        compare(panel.width, data.w * 0.85)
+        compare(panel.height, data.h * 0.85)
+        for (const n of [1, 2, 4, 6, 9, 12]) {
+            CompositorTestSeed.moveFixture(false, n)
+            wait(10)
+            const first = findChild(view, "workspaceCard-1")
+            verify(first.width > 0 && first.height > 0)
+            if (n === 4 && data.w > data.h)
+                compare(first.parent.columns, 2)
+        }
+    }
+
+    function test_keyHintsFollowNavigation() {
+        const view = open(true, false)
+        CompositorTestSeed.moveFixture()
+        const enter = findChild(view, "workspaceEnterHint")
+        const escape = findChild(view, "workspaceEscapeHint")
+        const move = findChild(view, "workspaceMoveHint")
+        compare(enter.keyGroups[0][0], Qt.Key_Return)
+        compare(escape.keyGroups[0][0], Qt.Key_Escape)
+        verify(!move.visible)
+        keyClick(Qt.Key_Tab)
+        verify(move.visible)
+        keyClick(Qt.Key_Right)
+        compare(enter.description, "Minimize window")
+        keyClick(Qt.Key_Right)
+        compare(enter.description, "Close window")
+        keyClick(Qt.Key_M)
+        compare(enter.description, "Move")
+        compare(escape.description, "Cancel")
+        keyClick(Qt.Key_Escape)
+        compare(escape.description, "Close")
+        compare(enter.description, "Activate")
+    }
+
+    function test_management() {
+        const view = open(true, false)
+        CompositorTestSeed.moveFixture()
+        keyClick(Qt.Key_Tab)
+        compare(view.inspected.id, "first")
+        const row = findChild(findChild(view, "workspaceWindowList"), "workspaceWindowTile-first")
+        verify(waitForRendering(row))
+        mouseClick(findChild(row, "toggle-first"))
+        compare(CompositorTestSeed.moveRequest(), ["first", String(view.selectedWindow.toggleCommand)])
+        keyClick(Qt.Key_Left)
+        keyClick(Qt.Key_Return)
+        compare(CompositorTestSeed.moveRequest(), ["first", String(view.selectedWindow.closeCommand)])
+        compare(CompositorTestSeed.activatedWindow(), "")
+        verify(WindowSurface.visible)
+    }
+
     function test_numberedSlotsAndKeyboardActivation() {
         const overview = open(true, true)
         compare(overview.workspaces.length, 10)
@@ -162,6 +223,65 @@ TestCase {
         verify(overview.pendingSerial > 0)
         CompositorTestSeed.reset()
         compare(overview.pendingSerial, 0)
+    }
+
+    function test_inspectionDwell() {
+        const view = open(true, false)
+        CompositorTestSeed.moveFixture()
+        const card = findChild(view, "workspaceCard-2")
+        verify(waitForRendering(card))
+        mouseMove(card, 15, 10)
+        wait(75)
+        compare(view.inspectedCard.id, "1")
+        tryCompare(view, "inspectedKey", view.workspaces[1].key)
+        compare(view.selectedWorkspace.id, "1")
+        mouseMove(findChild(view, "workspaceInspector"), 30, 20)
+        compare(view.inspectedCard.id, "2")
+        keyClick(Qt.Key_Tab)
+        compare(view.inspected.id, "first")
+    }
+
+    function test_spatialDrop_data() {
+        return ["same", "other", "gap", "removed", "rejected", "header"].map(tag => ({tag: tag}))
+    }
+
+    function test_spatialDrop(data) {
+        const view = open(true, false)
+        CompositorTestSeed.moveFixture()
+        CompositorTestSeed.spatialFixture(false)
+        CompositorTestSeed.enablePlacement(7)
+        const row = findChild(findChild(view, "workspaceWindowList"), "workspaceWindowTile-second")
+        const target = data.tag === "same" ? "1" : "2"
+        const monitor = findChild(view, "workspaceMonitor-" + target + "-1")
+        verify(waitForRendering(row))
+        const start = row.mapToItem(view, 18, 18)
+        const card = findChild(view, "workspaceCard-2")
+        const end = data.tag === "header" ? card.mapToItem(view, 20, 10)
+            : monitor.mapToItem(view, data.tag === "gap" ? -monitor.width / 10 : monitor.width / 2, monitor.height / 2)
+        mousePress(view, start.x, start.y)
+        mouseMove(view, end.x, end.y)
+        verify(view.dragging)
+        compare(CompositorTestSeed.moveRequest(), [])
+        if (data.tag === "removed")
+            CompositorTestSeed.enablePlacement(8)
+        mouseRelease(view, end.x, end.y)
+        const request = CompositorTestSeed.moveRequest()
+        if (data.tag === "gap" || data.tag === "removed") {
+            compare(request, [])
+            verify(!view.movingWindow)
+        } else if (data.tag === "header") {
+            compare(request, ["second", "1", "2"])
+        } else {
+            compare(request.slice(0, 5), ["second", "1", target, "22", "7"])
+            verify(Math.abs(Number(request[5]) - 100) < 8)
+            verify(Math.abs(Number(request[6]) - 100) < 8)
+            verify(view.pendingSerial > 0)
+            CompositorTestSeed.finishPlacement(view.pendingSerial, data.tag !== "rejected")
+            if (data.tag === "other")
+                verify(view.pendingSerial > 0)
+            else
+                compare(view.pendingSerial, 0)
+        }
     }
 
     function test_dragToEmptyCard() {

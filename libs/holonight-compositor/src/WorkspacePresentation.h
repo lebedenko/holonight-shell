@@ -20,7 +20,10 @@ class WorkspacePresentation final : public QObject {
   [[nodiscard]] QVariantMap desktopLayout() const;
   [[nodiscard]] QVariantMap overview() const;
   Q_INVOKABLE bool activateOverviewWorkspace(const QString& workspace_id, int slot);
+  Q_INVOKABLE quint32 placeOverviewWindow(const QString& id, const QString& source, const QString& destination,
+                                          quint32 output, quint32 topology, QPoint position);
   Q_INVOKABLE quint32 moveOverviewWindow(const QString& id, const QString& source, const QString& destination);
+  Q_INVOKABLE bool manageOverviewWindow(const QString& id, const QString& workspace, int command);
   Q_INVOKABLE bool activateOverviewWindow(const QString& window_id, const QString& workspace_id);
   [[nodiscard]] int revision() const { return service_->revision(); }
   [[nodiscard]] bool useNumericWorkspacePresentation() const { return eligible_; }
@@ -44,6 +47,7 @@ class WorkspacePresentation final : public QObject {
  Q_SIGNALS:
   void revisionChanged();
   void desktopLayoutChanged();
+  void placementFinished(quint32 serial, bool accepted);
   void moveRejected(quint32 serial);
   void workspaceDisplayCountChanged();
 

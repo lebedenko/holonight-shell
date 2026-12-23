@@ -93,3 +93,27 @@ and clears all frames.
   Nested Sway at scale 1.25 also rendered previews and passed the resize and
   dismissal checks. Native Sway physical-output sharpness at fractional scale
   remains unverified. See [Sway issue #9113](https://github.com/swaywm/sway/issues/9113).
+
+## Interactive overview in HoloNight Desktop
+
+The overview uses 85% of the invoking screen. The inspection pane sits below
+the grid on portrait screens. Pause over a workspace for 200 ms to browse
+its list, then hover a window to inspect it. The list gives access to
+covered windows. Pointer inspection leaves keyboard selection intact.
+The inspected preview has first claim on the eight capture streams and a
+1280-pixel limit. Other thumbnails follow displayed size up to 640 pixels.
+
+Press Tab to browse windows. Up and Down select a window. Left and Right
+cycle through activation, minimize or restore, and normal close. Enter
+applies the highlighted action. Management leaves the overview open.
+The application handles any save prompt.
+
+With membership v5, drag onto a monitor to place a window there. A thumbnail
+retains the grab point and a list row uses the center. Drop on another
+workspace's header for a workspace-only move, including minimized windows.
+The M key still selects a workspace destination. Escape, monitor gaps and
+output changes cancel a drag. Tiled, maximized and fullscreen windows keep
+their state. The compositor enforces placement rules and confirms moves.
+
+Run the WorkspaceOverview Quick tests and the coordinated labwc smoke test
+to check input, fallback behavior and the compositor round trip.

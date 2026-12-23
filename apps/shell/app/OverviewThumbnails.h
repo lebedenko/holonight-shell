@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 #include <QtQml/qqml.h>
 
 #include <cstdint>
@@ -30,6 +31,7 @@ class OverviewThumbnails final : public QObject {
   void decorateEngine(QQmlEngine& engine);
   [[nodiscard]] bool active() const;
   [[nodiscard]] quint32 revision() const { return revision_; }
+  Q_INVOKABLE void setPreviewSizes(const QVariantMap& edges, const QString& inspected);
   Q_INVOKABLE void setWindows(const QStringList& ids);
   Q_INVOKABLE [[nodiscard]] QUrl frameUrl(const QString& window_id, quint32 revision) const;
 
