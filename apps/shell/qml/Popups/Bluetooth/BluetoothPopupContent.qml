@@ -5,6 +5,7 @@ import HolonightShell
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 
 PopupContentLayout {
     id: root
@@ -298,10 +299,111 @@ PopupContentLayout {
                     id: scanButton
                     objectName: "bluetoothScan"
                     Layout.fillWidth: true
-                    icon.name: "view-refresh-symbolic"
-                    text: BluetoothService.scanning ? qsTr("Stop scanning") : qsTr("Start scanning")
-                    enabled: !!BluetoothService.selectedAdapter.powered && !BluetoothService.selectedAdapter.busy
+                    readonly property bool powered: BluetoothService.available && !!BluetoothService.selectedAdapter.powered
+                    readonly property bool scanning: powered && BluetoothService.scanning
+
+                    text: scanning ? stopLabel.text : startLabel.text
+                    enabled: powered && !BluetoothService.selectedAdapter.busy
                     onClicked: BluetoothService.scan(!BluetoothService.scanning)
+
+                    TextMetrics {
+                        id: startLabel
+                        font: scanButton.font
+                        text: qsTr("Start scanning")
+                    }
+                    TextMetrics {
+                        id: stopLabel
+                        font: scanButton.font
+                        text: qsTr("Stop scanning")
+                    }
+
+                    contentItem: Item {
+                        implicitWidth: scanRow.implicitWidth
+                        implicitHeight: scanRow.implicitHeight
+
+                        RowLayout {
+                            id: scanRow
+                            anchors.centerIn: parent
+                            spacing: scanButton.spacing
+
+                            Item {
+                                implicitWidth: scanButton.icon.width
+                                implicitHeight: scanButton.icon.height
+                                Accessible.ignored: true
+
+                                Shape {
+                                    objectName: "bluetoothSearchIcon"
+                                    anchors.centerIn: parent
+                                    visible: !scanButton.scanning
+                                    width: 16
+                                    height: 16
+                                    scale: scanButton.icon.width / 16
+                                    preferredRendererType: Shape.CurveRenderer
+
+                                    ShapePath {
+                                        fillColor: "transparent"
+                                        strokeColor: scanLabel.color
+                                        strokeWidth: 1.8
+                                        capStyle: ShapePath.RoundCap
+                                        PathSvg {
+                                            path: "M11.5 6.5a5 5 0 1 1-10 0a5 5 0 1 1 10 0 M10 10L14.5 14.5"
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    objectName: "bluetoothStopIcon"
+                                    anchors.centerIn: parent
+                                    visible: scanButton.scanning
+                                    width: Math.round(parent.width * 0.4)
+                                    height: width
+                                    radius: 1
+                                    color: scanLabel.color
+                                }
+
+                                Shape {
+                                    id: scanArc
+                                    objectName: "bluetoothScanArc"
+                                    anchors.fill: parent
+                                    visible: scanButton.scanning
+                                    preferredRendererType: Shape.CurveRenderer
+
+                                    ShapePath {
+                                        fillColor: "transparent"
+                                        strokeColor: HoloniightPalette.primary
+                                        strokeWidth: 2
+                                        capStyle: ShapePath.RoundCap
+                                        PathAngleArc {
+                                            centerX: scanArc.width / 2
+                                            centerY: scanArc.height / 2
+                                            radiusX: centerX - 1
+                                            radiusY: centerY - 1
+                                            sweepAngle: 270
+                                        }
+                                    }
+
+                                    RotationAnimation on rotation {
+                                        objectName: "bluetoothScanRotation"
+                                        from: 0
+                                        to: 360
+                                        duration: 1000
+                                        easing.type: Easing.Linear
+                                        loops: Animation.Infinite
+                                        running: scanArc.visible && scanArc.Window.visibility !== Window.Hidden
+                                        onStopped: scanArc.rotation = 0
+                                    }
+                                }
+                            }
+
+                            Text {
+                                id: scanLabel
+                                Layout.preferredWidth: Math.ceil(Math.max(startLabel.advanceWidth, stopLabel.advanceWidth))
+                                text: scanButton.text
+                                font: scanButton.font
+                                color: scanButton.enabled ? HoloniightPalette.textPrimary : HoloniightPalette.textDisabled
+                            }
+                        }
+                    }
                 }
 
                 Rectangle {

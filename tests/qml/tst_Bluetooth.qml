@@ -126,26 +126,71 @@ TestCase {
         compare(popup.expandedId, "");
     }
 
+    function checkScanButton(button, scanning, enabled) {
+        tryCompare(button, "enabled", enabled);
+        compare(button.text, scanning ? "Stop scanning" : "Start scanning");
+        compare(findChild(button, "bluetoothSearchIcon").visible, !scanning);
+        compare(findChild(button, "bluetoothStopIcon").visible, scanning);
+        compare(findChild(button, "bluetoothScanArc").visible, scanning);
+        compare(findChild(button, "bluetoothScanRotation").running, scanning);
+    }
+
     function test_scanAndPairingVisibility() {
         const popup = createTemporaryObject(popupComponent, testCase);
-        verify(popup !== null);
         waitForRendering(popup);
-        compare(BluetoothService.scanning, false);
+        const button = findChild(popup, "bluetoothScan");
+        checkScanButton(button, false, true);
+        const width = button.implicitWidth;
         BluetoothService.setActive(true);
-        tryCompare(BluetoothService, "scanning", true);
+        checkScanButton(button, true, false);
+        BluetoothTestSeed.complete();
+        checkScanButton(button, true, true);
+        compare(button.implicitWidth, width);
+        const arc = findChild(button, "bluetoothScanArc");
+        tryVerify(() => arc.rotation > 0);
+        compare(findChild(button, "bluetoothStopIcon").rotation, 0);
+        popup.visible = false;
+        compare(findChild(button, "bluetoothScanRotation").running, false);
+        popup.visible = true;
+        checkScanButton(button, true, true);
+
         BluetoothTestSeed.pairing();
-        verify(findChild(popup, "bluetoothPairing").visible);
+        const pairing = findChild(popup, "bluetoothPairing");
+        verify(pairing.visible);
+        mouseClick(button);
         BluetoothTestSeed.complete();
-        tryCompare(findChild(popup, "bluetoothScan"), "enabled", true);
-        mouseClick(findChild(popup, "bluetoothScan"));
+        checkScanButton(button, false, true);
+        verify(pairing.visible);
+        button.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
         BluetoothTestSeed.complete();
-        compare(BluetoothService.scanning, false);
-        verify(findChild(popup, "bluetoothPairing").visible);
-        tryCompare(findChild(popup, "bluetoothScan"), "enabled", true);
-        mouseClick(findChild(popup, "bluetoothScan"));
-        compare(BluetoothService.scanning, true);
+        checkScanButton(button, true, true);
+        verify(pairing.visible);
+    }
+
+    function test_scanUnavailable() {
+        const popup = createTemporaryObject(popupComponent, testCase);
+        const button = findChild(popup, "bluetoothScan");
+        BluetoothService.selectAdapter("other");
+        BluetoothService.setActive(true);
+        checkScanButton(button, false, false);
+        BluetoothTestSeed.clear();
+        checkScanButton(button, false, false);
+    }
+
+    function test_scanFailureAndRetry() {
+        const popup = createTemporaryObject(popupComponent, testCase);
+        const button = findChild(popup, "bluetoothScan");
+        BluetoothService.setActive(true);
+        checkScanButton(button, true, false);
+        waitForRendering(popup);
+        BluetoothTestSeed.fail();
+        checkScanButton(button, false, true);
+        verify(BluetoothService.errorMessage.length > 0);
+        mouseClick(button);
         BluetoothTestSeed.complete();
-        tryCompare(findChild(popup, "bluetoothScan"), "enabled", true);
+        checkScanButton(button, true, true);
+        compare(BluetoothService.errorMessage, "");
     }
 
     function test_pairAndDisconnectDispatch() {
