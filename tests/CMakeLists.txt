@@ -320,7 +320,7 @@ qt6_add_resources(test_holonight_qml_harness "test_desktop_menu_assets"
 holonight_quick_controls_runtime(test_holonight_qml_harness "${CMAKE_INSTALL_BINDIR}")
 add_test(NAME test_holonight_qml_harness COMMAND test_holonight_qml_harness)
 set_tests_properties(test_holonight_qml_harness PROPERTIES
-  ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${HOLONIGHT_RUNTIME_QML_PATH};QML2_IMPORT_PATH=${HOLONIGHT_RUNTIME_QML_PATH}:${CMAKE_BINARY_DIR}"
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_HOVER_ENABLED=1;QML_IMPORT_PATH=${HOLONIGHT_RUNTIME_QML_PATH};QML2_IMPORT_PATH=${HOLONIGHT_RUNTIME_QML_PATH}:${CMAKE_BINARY_DIR}"
 )
 
 # Frame geometry must be sampled on the GUI thread after layout polish.
@@ -425,7 +425,7 @@ foreach(style IN ITEMS Holonight Fusion)
   endforeach()
   add_test(NAME uqc_source_${style} COMMAND test_holonight_qml_harness)
   set_tests_properties(uqc_source_${style} PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=${style};QT_QUICK_BACKEND=software")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_HOVER_ENABLED=1;QT_QUICK_CONTROLS_STYLE=${style};QT_QUICK_BACKEND=software")
 endforeach()
 
 foreach(style IN ITEMS Holonight Fusion)

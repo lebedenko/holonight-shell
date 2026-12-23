@@ -47,6 +47,15 @@ TestCase {
         const scroll = findChild(sidebar, "sidebarContentScrollView")
         verify(scroll !== null)
         verify(controlsEvidence.hasOrigin(scroll, "/" + controlsEvidence.selectedStyle() + "/ScrollView.qml"))
+        sidebar.page = ShellRuntime.sidebarTabs.find(tab => tab.id === "quick-settings")
+        for (const profile of ["saver", "balanced", "performance"]) {
+            const button = findChild(sidebar, profile + "ProfileButton")
+            verify(button !== null, profile)
+            const icon = button.indicator.children.find(child => child instanceof HnIcon)
+            verify(icon !== undefined, profile)
+            const name = profile === "saver" ? "power-saver" : profile
+            tryCompare(icon, "resolvedName", "power-profile-" + name + "-symbolic")
+        }
         const tabs = ShellRuntime.sidebarTabs
         verify(tabs.length >= 6)
         for (let tab = 0; tab < 6; ++tab) {

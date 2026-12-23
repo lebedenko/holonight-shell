@@ -88,6 +88,7 @@ TestCase {
         keyClick(Qt.Key_Space)
         compare(requests.count, 1)
         mouseMove(performance, 25, 25)
+        tryCompare(performance, "hovered", true)
         tryCompare(caption, "rawText", "Performance")
         waitForRendering(settings)
         compare(settings.implicitHeight, initialHeight)
