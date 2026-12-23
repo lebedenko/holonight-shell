@@ -17,8 +17,13 @@ a private D-Bus without host activation, and hidden host sockets. Installed prov
 remain readable; sibling repositories and prefixes remain read-only, while the shell
 and an explicitly supplied external build directory remain writable.
 
-The launch test stages only the resolved Holonight QML tree and HoloNight Config
-shared library, installs the shell there, then relocates the stage. Native installed
+The launch test stages the resolved Holonight QML tree and the linked HoloNight
+Config library. It uses `readelf` to follow direct and transitive requirements for
+`libholonight_appearance_runtime.so` and `libholonight_gtk_icon_cache.so` in the
+library directory containing the selected `qt6/qml/Holonight` tree, even when the
+cached QML path and development prefix differ. Missing required libraries fail
+staging before launch. SONAME aliases and relative links survive relocation.
+The test installs the shell into this stage and moves it. Native installed
 launches mask the original and system fallback providers in a separate namespace;
 build launches retain their configured providers. The fresh acceptance container
 uses its existing isolation and does not require nested Bubblewrap. Logs remain in

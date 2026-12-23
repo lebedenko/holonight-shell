@@ -67,18 +67,19 @@ class RuntimeStaging(unittest.TestCase):
         (self.prefix / 'unrelated-secret').write_text('do not copy')
         self.runtime = dict(qml_source=str(self.qml), qml_destination='lib/qt6/qml/Holonight',
                             config_source=str(self.link), config_soname=self.soname.name,
-                            lib_destination='lib')
+                            lib_destination='lib', readelf='readelf',
+                            qml_libraries=['libholonight_appearance_runtime.so', 'libholonight_gtk_icon_cache.so'])
 
     def test_selective_relocatable_copy_preserves_originals(self):
         cache = self.lib.with_name('libholonight_gtk_icon_cache.so')
         cache.write_bytes(b'icon cache fixture')
-        self.runtime.update(qt_icon_cache_source=str(cache), qt_icon_cache_soname=cache.name)
+        # An installed library alone does not make it a dependency.
         stage = self.root / 'stage'
         launch.stage_runtime(self.runtime, stage)
         relocated = self.root / 'relocated'
         stage.rename(relocated)
         self.assertFalse((relocated / 'unrelated-secret').exists())
-        self.assertEqual((relocated / 'lib' / cache.name).read_bytes(), b'icon cache fixture')
+        self.assertFalse((relocated / 'lib' / cache.name).exists())
         self.assertEqual((relocated / 'lib' / self.link.name).read_bytes(), b'library fixture')
         self.assertFalse((relocated / 'lib' / self.link.name).readlink().is_absolute())
         for module in ('', 'Core', 'Controls'):
@@ -87,6 +88,42 @@ class RuntimeStaging(unittest.TestCase):
             self.assertNotEqual(staged.read_text(), (self.qml / module / 'qmldir').read_text())
         self.assertEqual(self.link.readlink(), self.soname)
         self.assertEqual(self.lib.read_bytes(), b'library fixture')
+
+    def test_mixed_provider_stages_only_required_qml_libraries(self):
+        libdir = self.root / 'system/lib'
+        qml = libdir / 'qt6/qml/Holonight'
+        shutil.copytree(self.qml, qml)
+        self.runtime['qml_source'] = str(qml)
+        plugin = qml / 'Core/plugin.so'
+        plugin.touch()
+        appearance, cache = self.runtime['qml_libraries']
+        for name in (appearance, cache):
+            self.lib.with_name(name).write_bytes(b'wrong provider')
+        real = libdir / (appearance + '.1.2')
+        real.write_bytes(b'appearance')
+        alias = libdir / (appearance + '.1')
+        alias.symlink_to(real)
+        (libdir / cache).write_bytes(b'cache')
+        dependencies = {plugin: [alias.name, 'libQt6Core.so.6'], alias: [cache], libdir / cache: []}
+        with patch.object(launch, 'needed_libraries', side_effect=lambda _, path: dependencies[path]):
+            stage = self.root / 'stage'
+            launch.stage_runtime(self.runtime, stage)
+            masks = launch.provider_masks(self.runtime)
+        self.assertIn(str(real), masks)
+        self.assertIn(str(libdir / cache), masks)
+        self.assertEqual((stage / 'lib' / alias.name).readlink(), Path(real.name))
+        self.assertEqual((stage / 'lib' / alias.name).read_bytes(), b'appearance')
+        self.assertEqual((stage / 'lib' / cache).read_bytes(), b'cache')
+
+    def test_missing_required_library_names_dependency_and_plugin(self):
+        plugin = self.qml / 'Core/plugin.so'
+        plugin.touch()
+        for name in self.runtime['qml_libraries']:
+            with self.subTest(name=name), patch.object(launch, 'needed_libraries', return_value=[name]):
+                with self.assertRaises(FileNotFoundError) as failure:
+                    launch.stage_runtime(self.runtime, self.root / name)
+                self.assertIn(name, str(failure.exception))
+                self.assertIn(str(plugin), str(failure.exception))
 
     def test_imported_real_library_gets_soname_alias(self):
         self.runtime['config_source'] = str(self.lib)

@@ -47,10 +47,35 @@ def verify(log, style, installed, prefix, build):
         assert '/apps/shell/qml/' not in log, 'installed process discovered source QML'
 
 
+def needed_libraries(readelf, binary):
+    dynamic = subprocess.check_output([readelf, '-d', binary], text=True, env=dict(os.environ, LC_ALL='C'))
+    return re.findall(r'\(NEEDED\).*?\[([^]]+)\]', dynamic)
+
+
 def runtime_libraries(runtime):
-    yield Path(runtime['config_source']), runtime['config_soname']
-    if runtime.get('qt_icon_cache_source'):
-        yield Path(runtime['qt_icon_cache_source']), runtime['qt_icon_cache_soname']
+    config = Path(runtime['config_source'])
+    if not config.is_file():
+        raise FileNotFoundError(f'Missing required Config library: {config}')
+    yield config, runtime['config_soname']
+
+    # The cached QML import root can belong to a different installation than
+    # HolonightQt_DIR. Follow only allowlisted dependencies of that tree.
+    qml = Path(runtime['qml_source']).resolve()
+    libdir = qml.parents[2]  # <libdir>/qt6/qml/Holonight
+    pending = list(qml.rglob('*.so'))
+    staged = set()
+    while pending:
+        binary = pending.pop()
+        for soname in needed_libraries(runtime['readelf'], binary):
+            if soname in staged or not any(soname == name or soname.startswith(name + '.')
+                                           for name in runtime['qml_libraries']):
+                continue
+            source = libdir / soname
+            if not source.is_file():
+                raise FileNotFoundError(f'Missing required QML library {source} needed by {binary}')
+            staged.add(soname)
+            yield source, soname
+            pending.append(source)
 
 
 def stage_library(source, soname, destination):
