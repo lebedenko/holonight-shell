@@ -60,6 +60,29 @@ TestCase {
         }
     }
 
+    function test_keyHintsFollowNavigation() {
+        const view = open(true, false)
+        CompositorTestSeed.moveFixture()
+        const enter = findChild(view, "workspaceEnterHint")
+        const escape = findChild(view, "workspaceEscapeHint")
+        const move = findChild(view, "workspaceMoveHint")
+        compare(enter.keyGroups[0][0], Qt.Key_Return)
+        compare(escape.keyGroups[0][0], Qt.Key_Escape)
+        verify(!move.visible)
+        keyClick(Qt.Key_Tab)
+        verify(move.visible)
+        keyClick(Qt.Key_Right)
+        compare(enter.description, "Minimize window")
+        keyClick(Qt.Key_Right)
+        compare(enter.description, "Close window")
+        keyClick(Qt.Key_M)
+        compare(enter.description, "Move")
+        compare(escape.description, "Cancel")
+        keyClick(Qt.Key_Escape)
+        compare(escape.description, "Close")
+        compare(enter.description, "Activate")
+    }
+
     function test_management() {
         const view = open(true, false)
         CompositorTestSeed.moveFixture()

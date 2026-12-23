@@ -592,8 +592,24 @@ int runMembership(IntegrationLoader& loader) {
                std::ranges::any_of(state.windows, [&](const auto& w) { return w.id == moved && w.minimized; });
       }) ||
       !mover->requestWorkspaceMove(moved, first, third) || !QTest::qWaitFor([&] { return assigned(third); }) ||
-      backend->requestWindowCommand(moved, WindowCommand::Restore) != WindowCommandResult::Accepted ||
-      backend->requestWindowCommand(moved, WindowCommand::Activate) != WindowCommandResult::Accepted ||
+      backend->requestWindowCommand(moved, WindowCommand::Restore) != WindowCommandResult::Accepted) {
+    return 38;
+  }
+  // Activation or a later layout update can mask a lost restore batch.
+  if (!QTest::qWaitFor([&] {
+        return std::ranges::any_of(state.windows,
+                                   [&](const auto& window) { return window.id == moved && !window.minimized; }) &&
+               std::ranges::any_of(spatial->workspaceLayout().windows,
+                                   [&](const auto& entry) {
+                                     return entry.window_id == moved && entry.workspace_id == third &&
+                                            entry.rect.isValid();
+                                   }) &&
+               placer->placementCapabilities().policies.value(moved) == PlacementPolicy::Floating;
+      })) {
+    qWarning() << "Restored window did not return to spatial layout";
+    return 67;
+  }
+  if (backend->requestWindowCommand(moved, WindowCommand::Activate) != WindowCommandResult::Accepted ||
       !QTest::qWaitFor([&] { return right.isActive(); })) {
     return 38;
   }

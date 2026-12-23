@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import Holonight.Core
+import Holonight.Controls
 import HolonightShell
 
 FocusScope {
@@ -837,22 +838,74 @@ FocusScope {
                 }
             }
 
-            Text {
+            Flow {
+                id: hints
+                objectName: "workspaceKeyHints"
                 Layout.fillWidth: true
-                text: root.pendingSerial ? qsTr("Moving window…")
-                    : root.dragging && root.topology ? qsTr("Drop on a monitor to place or a workspace header to move   ·   Esc  Cancel")
-                    : root.dragging ? qsTr("Drop on another workspace   ·   Esc  Cancel")
-                    : root.movingWindow ? qsTr("Arrows or H/J/K/L  Choose workspace   ·   Enter  Move   ·   Esc  Cancel")
-                    : feedback.running ? qsTr("The compositor did not confirm the move.")
-                    : root.actionIndex === 2 ? qsTr("Enter  Close window   ·   Left/Right  Change action")
-                    : root.actionIndex === 1 ? (root.selectedWindow?.minimized
-                        ? qsTr("Enter  Restore window   ·   Left/Right  Change action")
-                        : qsTr("Enter  Minimize window   ·   Left/Right  Change action"))
-                    : root.interactive && root.windowNavigation && root.selectedWindow?.movable
-                    ? qsTr("Up/Down  Windows   ·   Left/Right  Actions   ·   M  Move   ·   Enter  Activate   ·   Esc  Close")
-                    : root.windowNavigation && root.selectedWindow?.movable
-                    ? qsTr("Tab  Workspaces   ·   M  Move window   ·   Enter  Activate   ·   Esc  Close")
-                    : qsTr("Tab  Switch between workspaces and windows   ·   Enter  Activate   ·   Esc  Close")
+                Layout.minimumWidth: 0
+                spacing: 12
+                visible: root.interactive
+                readonly property bool browsing: !root.movingWindow && !feedback.running
+                readonly property bool choosing: !!root.movingWindow && !root.dragging && !root.pendingSerial
+
+                Text {
+                    visible: text.length > 0
+                    width: Math.min(implicitWidth, hints.width)
+                    text: root.pendingSerial ? qsTr("Moving window…")
+                        : root.dragging && root.topology ? qsTr("Drop on a monitor to place or a workspace header to move")
+                        : root.dragging ? qsTr("Drop on another workspace")
+                        : feedback.running ? qsTr("The compositor did not confirm the move.") : ""
+                    wrapMode: Text.WordWrap
+                    color: HoloniightPalette.textSecondary
+                }
+                HnLabeledKeyHint {
+                    visible: hints.browsing && !root.actionIndex
+                    keyGroups: [[Qt.Key_Tab]]
+                    description: root.windowNavigation ? qsTr("Workspaces") : qsTr("Windows")
+                }
+                HnLabeledKeyHint {
+                    visible: hints.browsing && root.windowNavigation && !root.actionIndex
+                    keyGroups: [[Qt.Key_Up], [Qt.Key_Down]]
+                    description: qsTr("Windows")
+                }
+                HnLabeledKeyHint {
+                    visible: hints.browsing && root.windowNavigation && !!root.selectedWindow
+                    keyGroups: [[Qt.Key_Left], [Qt.Key_Right]]
+                    description: root.actionIndex ? qsTr("Change action") : qsTr("Actions")
+                }
+                HnLabeledKeyHint {
+                    objectName: "workspaceMoveHint"
+                    visible: hints.browsing && root.windowNavigation && !root.actionIndex && !!root.selectedWindow?.movable
+                    keyGroups: [[Qt.Key_M]]
+                    description: qsTr("Move")
+                }
+                HnLabeledKeyHint {
+                    visible: hints.choosing
+                    keyGroups: [[Qt.Key_Left], [Qt.Key_Up], [Qt.Key_Down], [Qt.Key_Right],
+                                [Qt.Key_H], [Qt.Key_J], [Qt.Key_K], [Qt.Key_L]]
+                    description: qsTr("Choose workspace")
+                }
+                HnLabeledKeyHint {
+                    objectName: "workspaceEnterHint"
+                    visible: hints.browsing || hints.choosing
+                    keyGroups: [[Qt.Key_Return]]
+                    description: hints.choosing ? qsTr("Move")
+                        : root.actionIndex === 2 ? qsTr("Close window")
+                        : root.actionIndex === 1 ? (root.selectedWindow?.minimized ? qsTr("Restore window") : qsTr("Minimize window"))
+                        : qsTr("Activate")
+                }
+                HnLabeledKeyHint {
+                    objectName: "workspaceEscapeHint"
+                    visible: !root.pendingSerial && !feedback.running
+                    keyGroups: [[Qt.Key_Escape]]
+                    description: root.movingWindow ? qsTr("Cancel") : qsTr("Close")
+                }
+            }
+
+            Text {
+                visible: !root.interactive
+                Layout.fillWidth: true
+                text: qsTr("Tab  Switch between workspaces and windows   ·   Enter  Activate   ·   Esc  Close")
                 wrapMode: Text.WordWrap
                 color: HoloniightPalette.textPrimary
                 opacity: 0.74
