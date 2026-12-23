@@ -4,6 +4,7 @@
 #include "WindowCatalog.h"
 #include "WorkspaceLayoutProvider.h"
 #include "WorkspaceWindowMover.h"
+#include "WorkspaceWindowPlacer.h"
 
 #include <QFile>
 #include <QGuiApplication>
@@ -400,6 +401,75 @@ int runMembership(IntegrationLoader& loader) {
       mover->requestWorkspaceMove(moved, third, third) || mover->requestWorkspaceMove("missing", third, first)) {
     return 45;
   }
+  auto* placer = qobject_cast<WorkspaceWindowPlacer*>(backend.get());
+  if (!placer || placer->placementCapabilities().outputs.size() != 2) {
+    return 61;
+  }
+  quint32 completed = 0;
+  quint32 refused = 0;
+  QObject::connect(&placer->placementEvents, &WorkspacePlacementEvents::finished, &engine,
+                   [&](quint32 serial, bool success) { (success ? completed : refused) = serial; });
+  const auto place = [&](const QString& from, const QString& to, int index, int offset) {
+    const auto caps = placer->placementCapabilities();
+    const auto output = caps.outputs.at(index);
+    const auto point = output.usable.topLeft().toPoint() + QPoint(offset, 110);
+    const auto serial = placer->requestPlacement(moved, from, to, output.id, caps.topology, point);
+    return serial && QTest::qWaitFor([&] {
+             return completed == serial && assigned(to) && state.workspaces[2].active &&
+                    std::ranges::any_of(spatial->workspaceLayout().windows, [&](const auto& entry) {
+                      return entry.window_id == moved && entry.workspace_id == to && entry.rect.topLeft() == point;
+                    });
+           });
+  };
+  if (!place(third, third, 0, 100) || !place(third, third, 0, 150) || !place(third, third, 1, 120) ||
+      !place(third, second, 1, 140) || !place(second, third, 0, 160)) {
+    return 62;
+  }
+  const auto caps = placer->placementCapabilities();
+  const auto invalid =
+      placer->requestPlacement(moved, third, second, caps.outputs.first().id, caps.topology, {-100000, -100000});
+  if (!invalid || !QTest::qWaitFor([&] { return refused == invalid && assigned(third); }) ||
+      placer->requestPlacement(moved, third, first, caps.outputs.first().id, caps.topology + 1, {})) {
+    return 63;
+  }
+  const auto waitPolicy = [&](PlacementPolicy policy) {
+    return QTest::qWaitFor([&] { return placer->placementCapabilities().policies.value(moved) == policy; });
+  };
+  const auto transfer = [&](PlacementPolicy policy) {
+    if (!waitPolicy(policy)) {
+      return false;
+    }
+    for (int index : {1, 0}) {
+      const auto current = placer->placementCapabilities();
+      const auto output = current.outputs.at(index);
+      const auto tile = current.tile_targets.value(moved).value(output.id);
+      const auto serial =
+          placer->requestPlacement(moved, third, third, output.id, current.topology, output.usable.topLeft().toPoint());
+      if (!serial || !QTest::qWaitFor([&] {
+            return completed == serial && placer->placementCapabilities().policies.value(moved) == policy &&
+                   std::ranges::any_of(spatial->workspaceLayout().windows, [&](const auto& entry) {
+                     return entry.window_id == moved && output.usable.contains(entry.rect.center()) &&
+                            (policy != PlacementPolicy::Tiled || entry.rect == tile);
+                   });
+          })) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const auto command = [&](WindowCommand action) {
+    return backend->requestWindowCommand(moved, action) == WindowCommandResult::Accepted;
+  };
+  if (!command(WindowCommand::Activate) || !QTest::qWaitFor([&] { return right.isActive(); }) || !key("e") ||
+      !transfer(PlacementPolicy::Tiled) || !key("e") || !waitPolicy(PlacementPolicy::Floating) ||
+      !command(WindowCommand::Maximize) || !transfer(PlacementPolicy::Maximized) ||
+      !command(WindowCommand::Unmaximize) || !waitPolicy(PlacementPolicy::Floating) ||
+      !command(WindowCommand::Fullscreen) || !transfer(PlacementPolicy::Fullscreen) ||
+      !command(WindowCommand::Unfullscreen) || !waitPolicy(PlacementPolicy::Floating)) {
+    return 64;
+  }
+  std::println("Managed placement retained tile, maximized and fullscreen state");
+  std::println("Placement v5: four workspace/output combinations and invalid target rejection passed");
   // Both submissions see the same snapshot. Only the first is valid at execution.
   quint32 rejected = 0;
   QObject::connect(&mover->moveEvents, &WorkspaceMoveEvents::rejected, &engine,
@@ -438,6 +508,16 @@ int runMembership(IntegrationLoader& loader) {
       })) {
     qWarning() << "Resized frame" << image(moved).size();
     return 34;
+  }
+  previews.setPreviewSizes({{moved, 180}}, moved);
+  right.update();
+  if (!QTest::qWaitFor([&] { return image(moved).size() == QSize(200, 400); })) {
+    return 65;
+  }
+  previews.setPreviewSizes({{moved, 180}}, other);
+  right.update();
+  if (!QTest::qWaitFor([&] { return image(moved).size() == QSize(90, 180); })) {
+    return 66;
   }
   // Reconnect with both identical windows already mapped on different workspaces.
   {

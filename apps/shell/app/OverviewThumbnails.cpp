@@ -17,6 +17,7 @@
 #include <QTimer>
 #include <QTransform>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <map>
@@ -99,6 +100,10 @@ class OverviewThumbnails::Connection {
   Connection& operator=(Connection&&) = delete;
   ~Connection() { disconnect(); }
   [[nodiscard]] bool active() const { return display_ != nullptr && supported(); }
+  void setPreviewSizes(const QVariantMap& edges, const QString& inspected) {
+    edges_ = edges;
+    inspected_ = inspected;
+  }
   void setWindows(const QStringList& ids) {
     desired_ = ids;
     tick();
@@ -233,8 +238,12 @@ class OverviewThumbnails::Connection {
     void ready() {
       const QImage view(static_cast<const uchar*>(pixels), buffer_size.width(), buffer_size.height(),
                         overview::rowStride(buffer_size.width(), buffer_format), overview::imageFormat(buffer_format));
-      const auto bounds = QSize(kPreviewEdge, kPreviewEdge);
-      auto image = (view.width() > kPreviewEdge || view.height() > kPreviewEdge)
+      const auto& owner = connection.get();
+      const int edge = owner.inspected_ == window_id
+                           ? 1280
+                           : std::clamp(owner.edges_.value(window_id, kPreviewEdge).toInt(), 1, 640);
+      const auto bounds = QSize(edge, edge);
+      auto image = (view.width() > edge || view.height() > edge)
                        ? view.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation)
                        : view.copy();
       // The event describes what the compositor applied, so undo that transform.
@@ -477,6 +486,8 @@ class OverviewThumbnails::Connection {
   hyprland_toplevel_mapping_manager_v1* mapping_{};
   QHash<uint32_t, wl_proxy*> globals_;
   bool lost_globals_{false};
+  QVariantMap edges_;
+  QString inspected_;
   QStringList desired_;
   std::map<ext_foreign_toplevel_handle_v1*, std::unique_ptr<Toplevel>> toplevels_;
   std::map<hyprland_toplevel_window_mapping_handle_v1*, Toplevel*> mappings_;
@@ -636,6 +647,12 @@ void OverviewThumbnails::decorateEngine(QQmlEngine& engine) {
 }
 
 bool OverviewThumbnails::active() const { return connection_ != nullptr && connection_->active(); }
+
+void OverviewThumbnails::setPreviewSizes(const QVariantMap& edges, const QString& inspected) {
+  if (connection_) {
+    connection_->setPreviewSizes(edges, inspected);
+  }
+}
 
 void OverviewThumbnails::setWindows(const QStringList& ids) {
   if (active()) {

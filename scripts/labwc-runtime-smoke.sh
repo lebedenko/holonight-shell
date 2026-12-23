@@ -56,7 +56,7 @@ done
 [[ -n "${WAYLAND_DISPLAY:-}" ]]
 "${probe_binary}"
 protocol_probe="${HOLONIGHT_LABWC_PROTOCOL_PROBE:-${probe_binary%/*}/labwc_protocol_smoke}"
-for version in 1 2 3 4; do "${protocol_probe}" "${version}"; done
+for version in 1 2 3 4 5; do "${protocol_probe}" "${version}"; done
 if [[ "${HOLONIGHT_EXPECT_MEMBERSHIP:-0}" == 1 ]] && command -v wtype >/dev/null; then
   timeout 45 "$probe_binary" --membership
 fi

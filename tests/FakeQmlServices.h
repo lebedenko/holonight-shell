@@ -26,6 +26,7 @@
 #include "WorkspaceLayoutProvider.h"
 #include "WorkspacePresentation.h"
 #include "WorkspaceWindowMover.h"
+#include "WorkspaceWindowPlacer.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -1906,10 +1907,26 @@ class FakeWindowSurface : public QObject {
   QStringList choices_;
 };
 
-class TestWindowCommandBackend : public CompositorBackend, public WorkspaceWindowMover, public WorkspaceLayoutProvider {
+class TestWindowCommandBackend : public CompositorBackend,
+                                 public WorkspaceWindowMover,
+                                 public WorkspaceLayoutProvider,
+                                 public WorkspaceWindowPlacer {
   Q_OBJECT
-  Q_INTERFACES(WorkspaceWindowMover WorkspaceLayoutProvider)
+  Q_INTERFACES(WorkspaceWindowMover WorkspaceLayoutProvider WorkspaceWindowPlacer)
  public:
+  PlacementCapabilities capabilities;
+  PlacementCapabilities placementCapabilities() const override { return capabilities; }
+  quint32 requestPlacement(const QString& id, const QString& source, const QString& destination, quint32 output,
+                           quint32 topology, QPoint position) override {
+    request = {id,
+               source,
+               destination,
+               QString::number(output),
+               QString::number(topology),
+               QString::number(position.x()),
+               QString::number(position.y())};
+    return ++serial;
+  }
   WorkspaceLayout layout;
   WorkspaceLayout workspaceLayout() const override { return layout; }
   void setLayoutSubscribed(bool) override {}
@@ -1924,7 +1941,8 @@ class TestWindowCommandBackend : public CompositorBackend, public WorkspaceWindo
   void activateWorkspace([[maybe_unused]] const QString& workspace_id) override {}
   WindowCommandResult requestWindowCommand(const QString& window_id, WindowCommand command) override {
     if (command != WindowCommand::Activate) {
-      return WindowCommandResult::Unsupported;
+      request = {window_id, QString::number(static_cast<int>(command))};
+      return WindowCommandResult::Accepted;
     }
     activated_id = window_id;
     return WindowCommandResult::Accepted;
@@ -1960,6 +1978,16 @@ class CompositorTestSeed : public QObject {
     }
     service_.publishSnapshotForTest(std::move(snapshot));
   }
+  Q_INVOKABLE void finishPlacement(quint32 serial, bool accepted) {
+    emit dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).placementEvents.finished(serial, accepted);
+  }
+  Q_INVOKABLE void enablePlacement(quint32 topology) {
+    auto& backend = dynamic_cast<TestWindowCommandBackend&>(*service_.backend());
+    backend.capabilities = {topology,
+                            {{11, backend.layout.outputs.first()}, {22, backend.layout.outputs.last()}},
+                            {{"first", PlacementPolicy::Floating}, {"second", PlacementPolicy::Floating}}};
+    emit backend.layoutEvents.changed();
+  }
   Q_INVOKABLE void spatialFixture(bool raised, bool vertical = false) {
     auto& backend = dynamic_cast<TestWindowCommandBackend&>(*service_.backend());
     backend.layout.outputs = {{-500, -100, 400, 300}, vertical ? QRectF(-500, 300, 400, 600) : QRectF(0, 0, 500, 400)};
@@ -1973,6 +2001,7 @@ class CompositorTestSeed : public QObject {
     emit backend.layoutEvents.changed();
   }
   Q_INVOKABLE void seedWorkspaceOverview(bool membership, bool first = true, bool reversed = false) {
+    dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).capabilities = {};
     dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).layout = {};
     dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).activated_id.clear();
     dynamic_cast<TestWindowCommandBackend&>(*service_.backend()).request.clear();
@@ -2000,7 +2029,8 @@ class CompositorTestSeed : public QObject {
       }
       snapshot.windows.append({.id = window_id,
                                .title = "Duplicate title",
-                               .operations = {WindowCommand::Activate},
+                               .operations = {WindowCommand::Activate, WindowCommand::Minimize, WindowCommand::Restore,
+                                              WindowCommand::Close},
                                .workspace_id = membership ? std::optional(QStringLiteral("1")) : std::nullopt,
                                .layout_rect = rect});
     };
