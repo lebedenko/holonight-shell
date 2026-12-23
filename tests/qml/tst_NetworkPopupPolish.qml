@@ -89,8 +89,7 @@ TestCase {
     compare(stats.visibleChildren.length, 2)
     compare(stats.children[0].label, "IP ADDRESS")
     compare(stats.children[1].label, "LINK SPEED")
-    compare(stats.children[0].width, (stats.width - stats.spacing) / 2)
-    compare(stats.children[1].width, stats.children[0].width)
+    verify(Math.abs(stats.children[0].width - stats.children[1].width) * popup.dpr <= 1.001)
     verify(!signal.visible)
     compare(subtitle.text, "Ethernet, VPN secured")
     compare(findChild(popup, "currentNetworkIcon").name, "network-wired-connected")
@@ -102,6 +101,34 @@ TestCase {
     compare(popup.implicitWidth, width)
     compare(stats.visibleChildren.length, 3)
     verify(signal.visible)
+  }
+
+  function test_physical_stat_columns() {
+    const popup = createTemporaryObject(contentComponent, root, {x: 3})
+    const stats = findChild(popup, "connectionStats")
+    const dpr = popup.dpr
+    for (const type of [1, 2, 1]) {
+      NetworkService.type = type
+      for (const width of [560, 561, 562, 563]) {
+        popup.width = width
+        tryCompare(stats, "width", width)
+        const tiles = stats.visibleChildren
+        compare(tiles.length, type === 1 ? 3 : 2)
+        let previous = Math.round(stats.mapToItem(null, 0, 0).x * dpr)
+        const widths = []
+        for (const tile of tiles) {
+          compare(tile.y, 0)
+          const left = tile.mapToItem(null, 0, 0).x * dpr
+          fuzzyCompare(left, previous, 0.001)
+          const pixels = tile.width * dpr
+          fuzzyCompare(pixels, Math.round(pixels), 0.001)
+          widths.push(Math.round(pixels))
+          previous = left + pixels + 8 * dpr
+        }
+        verify(Math.max(...widths) - Math.min(...widths) <= 1)
+        fuzzyCompare(previous - 8 * dpr, Math.round(stats.mapToItem(null, width, 0).x * dpr), 0.001)
+      }
+    }
   }
 
   function test_scan_feedback() {

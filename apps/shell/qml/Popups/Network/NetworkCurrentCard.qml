@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Holonight.Core
 import HolonightShell
+import "../Status/PopupMetrics.js" as PopupMetrics
 import "NetworkIcons.js" as NetworkIcons
 
 import "../../Controls"
@@ -153,15 +154,29 @@ Item {
       }
     }
 
-    Flow {
+    Item {
       id: stats
       objectName: "connectionStats"
       readonly property int columns: root.ethernet ? 2 : 3
       Layout.fillWidth: true
-      spacing: 8
+      readonly property real spacing: 8
+      readonly property bool stacked: width < root.implicitWidth - 1
+      readonly property real originX: PopupMetrics.restingOrigin(stats).x
+      readonly property real dpr: Screen.devicePixelRatio
+      implicitHeight: stacked ? (root.ethernet ? speedTile.y + speedTile.height : bandTile.y + bandTile.height)
+                              : Math.max(ipTile.height, speedTile.height, root.ethernet ? 0 : bandTile.height)
+
+      // Divide the complete physical span before rounding individual boundaries.
+      function edge(index: int): real {
+        const left = Math.round(originX * dpr)
+        const right = Math.round((originX + width) * dpr)
+        const pixels = right - left - (columns - 1) * spacing * dpr
+        return (left + Math.round(index * pixels / columns)) / dpr - originX + index * spacing
+      }
 
       StatTile {
         id: ipTile
+        column: 0
         icon: "ip"
         label: qsTr("IP ADDRESS")
         value: NetworkService.activeIp4Address.length > 0 ? NetworkService.activeIp4Address : qsTr("Resolving")
@@ -169,6 +184,8 @@ Item {
 
       StatTile {
         id: speedTile
+        column: 1
+        y: stats.stacked ? ipTile.height + stats.spacing : 0
         icon: "speed"
         label: qsTr("LINK SPEED")
         value: root.activeLinkSpeedText
@@ -176,6 +193,8 @@ Item {
 
       StatTile {
         id: bandTile
+        column: 2
+        y: stats.stacked ? speedTile.y + speedTile.height + stats.spacing : 0
         visible: !root.ethernet
         icon: "band"
         label: qsTr("BAND")
@@ -191,8 +210,9 @@ Item {
     property string label: ""
     property string value: ""
 
-    width: stats.width < root.implicitWidth - 1 ? stats.width
-           : (stats.width - (stats.columns - 1) * stats.spacing) / stats.columns
+    required property int column
+    x: stats.stacked ? 0 : stats.edge(column)
+    width: stats.stacked ? stats.width : stats.edge(column + 1) - stats.spacing - x
     height: implicitHeight
     implicitHeight: Math.max(54, tileText.implicitHeight + 16)
     implicitWidth: 56 + Math.max(statLabel.implicitWidth, NetworkService.online
