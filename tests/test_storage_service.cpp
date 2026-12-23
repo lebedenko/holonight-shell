@@ -2,6 +2,7 @@
 #include "NotificationRuleModel.h"
 #include "NotificationServer.h"
 #include "NotificationService.h"
+#include "StorageIconThemes.h"
 #include "StorageService.h"
 
 #include <QAbstractItemModelTester>
@@ -265,6 +266,10 @@ TEST(ShellStorage, FailedOperationStoresErrorAndRetryReplaysSameOperation) {
 }
 
 TEST(ShellStorage, DriveIconNameClassifiesByDeviceType) {
+  StorageIconThemes themes;
+  themes.select("Standard", {"media-optical-symbolic", "drive-harddisk-solidstate-symbolic", "drive-harddisk-symbolic",
+                             "media-flash-symbolic", "drive-removable-media-symbolic", "device-notifier-symbolic",
+                             "drive-removable-media-usb-pendrive-symbolic"});
   FakeStorage backend;
   StorageController controller(&backend);
   StorageService model(&controller);
@@ -281,13 +286,55 @@ TEST(ShellStorage, DriveIconNameClassifiesByDeviceType) {
   flashReader.connectionBus = "usb";
   flashReader.mediaCompatibility = {"flash_sd", "flash_sdhc"};
   auto unknown = device("unknown");
-  backend.drives = {optical, usbSsd, usbHdd, flashReader, unknown};
+  auto thumb = device("thumb");
+  thumb.media = "thumb";
+  backend.drives = {optical, usbSsd, usbHdd, flashReader, unknown, thumb};
   backend.publish();
+  EXPECT_EQ(model.driveIconName("thumb"), "drive-removable-media-usb-pendrive-symbolic");
   EXPECT_EQ(model.driveIconName("optical"), "media-optical-symbolic");
   EXPECT_EQ(model.driveIconName("usb-ssd"), "drive-harddisk-solidstate-symbolic");
   EXPECT_EQ(model.driveIconName("usb-hdd"), "drive-harddisk-symbolic");
   EXPECT_EQ(model.driveIconName("flash-reader"), "media-flash-symbolic");
   EXPECT_EQ(model.driveIconName("unknown"), "drive-removable-media-symbolic");
+  themes.select("Disk", {"drive", "drive-harddisk", "drive-removable", "device-notifier"});
+  EXPECT_EQ(model.driveIconName("thumb"), "drive-removable");
+  EXPECT_EQ(model.driveIconName("usb-ssd"), "drive-harddisk");
+  EXPECT_TRUE(model.driveIconName("optical").isEmpty());
+  themes.select("Notifier", {"device-notifier-symbolic"});
+  EXPECT_EQ(model.statusIconName(), "device-notifier-symbolic");
+  EXPECT_TRUE(model.driveIconName("unknown").isEmpty());
+  EXPECT_TRUE(model.driveIconName("missing").isEmpty());
+  themes.select("Ordinary", {"drive-removable-media"});
+  EXPECT_EQ(model.driveIconName("missing"), "drive-removable-media");
+  EXPECT_EQ(model.driveIconName("usb-hdd"), "drive-removable-media");
+  themes.select("Minimal", {"drive-removable-media-symbolic"});
+  EXPECT_EQ(model.driveIconName("usb-ssd"), "drive-removable-media-symbolic");
+  EXPECT_EQ(model.driveIconName("missing"), "drive-removable-media-symbolic");
+  themes.select("Empty", {});
+  EXPECT_TRUE(model.driveIconName("unknown").isEmpty());
+  EXPECT_TRUE(model.driveIconName("thumb").isEmpty());
+  EXPECT_EQ(model.statusIconName(), "drive-removable-media");
+}
+
+TEST(ShellStorage, OpticalTokenWithoutFilesystemHonorsSuppression) {
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService service(&controller);
+  auto drive = device();
+  drive.media = "optical_cd";
+  backend.drives = {drive};
+  backend.publish();
+  EXPECT_EQ(service.count(), 1);
+  auto ignored = volume();
+  ignored.hintIgnore = true;
+  backend.volumes = {ignored};
+  backend.publish();
+  EXPECT_EQ(service.count(), 0);
+  backend.volumes.clear();
+  drive.mediaPresent = false;
+  backend.drives = {drive};
+  backend.publish();
+  EXPECT_EQ(service.count(), 0);
 }
 
 TEST(ShellStorage, HotplugAfterStartupDoesNotCrashAndUpdatesDeviceCount) {
@@ -462,132 +509,76 @@ TEST(ShellStorage, MetadataClassifierKeepsIconsAndSubtitlesConsistent) {
   FakeStorage backend;
   StorageController controller(&backend);
   StorageService service(&controller);
+  StorageIconThemes themes;
+  themes.select("Native", {
+                              "removable-devices",
+                              "device-notifier-symbolic",
+                              "drive-removable-media-symbolic",
+                              "drive-removable-symbolic",
+                              "drive-removable-media-usb-pendrive-symbolic",
+                              "drive-ssd-symbolic",
+                              "drive-harddisk-solidstate-symbolic",
+                              "drive-harddisk-symbolic",
+                              "drive-optical-symbolic",
+                              "media-optical-symbolic",
+                              "media-flash-symbolic",
+                              "media-flash-sd-mmc-symbolic",
+                              "media-flash-memory-stick-symbolic",
+                              "media-flash-smart-media",
+                              "media-floppy-symbolic",
+                          });
   struct Case {
     QString media;
     QStringList compatibility;
     std::optional<int> rotation;
-    bool optical;
     QString icon;
     QString label;
+    bool optical = false;
   };
   const QList<Case> cases = {
-      {
-          .media = "thumb",
-          .compatibility = {},
-          .rotation = {},
-          .optical = false,
-          .icon = "qrc:/HolonightShell/common/usb-stick.svg",
-          .label = "USB flash drive",
-      },
+      {"thumb", {}, -1, "drive-removable-symbolic", "Flash drive"},
+      {"", {"thumb", "flash_sd"}, 7200, "drive-removable-symbolic", "Flash drive"},
+      {"", {}, 0, "drive-ssd-symbolic", "Solid state"},
+      {"", {}, 5400, "drive-harddisk-symbolic", "Hard disk"},
+      {"", {}, -1, "drive-harddisk-symbolic", "Hard disk"},
       {
           .media = "",
           .compatibility = {},
-          .rotation = 0,
-          .optical = false,
-          .icon = "drive-harddisk-solidstate-symbolic",
-          .label = "Solid state",
-      },
-      {
-          .media = "",
-          .compatibility = {},
-          .rotation = 5400,
-          .optical = false,
-          .icon = "drive-harddisk-symbolic",
-          .label = "Hard disk",
-      },
-      {
-          .media = "",
-          .compatibility = {},
-          .rotation = {},
-          .optical = false,
+          .rotation = -2,
           .icon = "drive-removable-media-symbolic",
           .label = "Removable",
       },
       {
           .media = "",
-          .compatibility = {"thumb", "flash_sd"},
-          .rotation = 7200,
-          .optical = false,
-          .icon = "qrc:/HolonightShell/common/usb-stick.svg",
-          .label = "USB flash drive",
-      },
-      {
-          .media = "flash",
-          .compatibility = {},
-          .rotation = 0,
-          .optical = false,
-          .icon = "media-flash-symbolic",
-          .label = "Flash media",
-      },
-      {
-          .media = "",
-          .compatibility = {"flash"},
-          .rotation = 7200,
-          .optical = false,
-          .icon = "media-flash-symbolic",
-          .label = "Flash media",
-      },
-      {
-          .media = "flash_sd",
-          .compatibility = {},
-          .rotation = 7200,
-          .optical = false,
-          .icon = "media-flash-symbolic",
-          .label = "Flash media",
-      },
-      {
-          .media = "",
-          .compatibility = {"flash_mmc"},
-          .rotation = {},
-          .optical = false,
-          .icon = "media-flash-symbolic",
-          .label = "Flash media",
-      },
-      {
-          .media = "thumb",
-          .compatibility = {"optical_cd"},
-          .rotation = 0,
-          .optical = false,
-          .icon = "media-optical-symbolic",
-          .label = "Optical",
-      },
-      {
-          .media = "optical",
-          .compatibility = {"thumb"},
-          .rotation = 7200,
-          .optical = false,
-          .icon = "media-optical-symbolic",
-          .label = "Optical",
-      },
-      {
-          .media = "optical_dvd",
-          .compatibility = {"flash_sd"},
-          .rotation = {},
-          .optical = false,
-          .icon = "media-optical-symbolic",
-          .label = "Optical",
-      },
-      {
-          .media = "thumb",
           .compatibility = {},
           .rotation = {},
-          .optical = true,
-          .icon = "media-optical-symbolic",
-          .label = "Optical",
-      },
-      {
-          .media = "",
-          .compatibility = {},
-          .rotation = -1,
-          .optical = false,
           .icon = "drive-removable-media-symbolic",
           .label = "Removable",
       },
+      {"flash", {}, 0, "media-flash-symbolic", "Flash media"},
+      {"", {"flash"}, 7200, "media-flash-symbolic", "Flash media"},
+      {"flash_other", {}, {}, "media-flash-symbolic", "Flash media"},
+      {"flash_sd", {"flash_mmc", "flash_sd"}, 7200, "media-flash-sd-mmc-symbolic", "SD card"},
+      {"", {"flash_sdhc", "flash_sdxc"}, {}, "media-flash-sd-mmc-symbolic", "SD card"},
+      {"flash_sdio", {}, {}, "media-flash-sd-mmc-symbolic", "SD card"},
+      {"flash_sd_combo", {}, {}, "media-flash-sd-mmc-symbolic", "SD card"},
+      {"", {"flash_mmc"}, {}, "media-flash-sd-mmc-symbolic", "MMC card"},
+      {"", {"flash", "flash_sd"}, {}, "media-flash-sd-mmc-symbolic", "SD card"},
+      {"", {"flash_mmc", "flash_sd"}, 0, "media-flash-symbolic", "Flash media"},
+      {"flash_cf", {}, {}, "media-flash-symbolic", "CompactFlash"},
+      {"flash_ms", {}, {}, "media-flash-memory-stick-symbolic", "Memory Stick"},
+      {"flash_sm", {}, {}, "media-flash-smart-media", "SmartMedia"},
+      {"floppy", {}, -1, "media-floppy-symbolic", "Floppy disk"},
+      {"floppy_zip", {}, 0, "media-floppy-symbolic", "Zip disk"},
+      {"", {"floppy_jaz"}, {}, "media-floppy-symbolic", "Jaz disk"},
+      {"thumb", {"optical_cd"}, 0, "drive-optical-symbolic", "Optical"},
+      {"optical", {"thumb"}, 7200, "drive-optical-symbolic", "Optical"},
+      {"optical_dvd", {"flash_sd"}, {}, "drive-optical-symbolic", "Optical"},
+      {"thumb", {}, {}, "drive-optical-symbolic", "Optical", true},
       {
           .media = "optical_unknown",
           .compatibility = {},
           .rotation = {},
-          .optical = false,
           .icon = "drive-removable-media-symbolic",
           .label = "Removable",
       },
@@ -595,7 +586,6 @@ TEST(ShellStorage, MetadataClassifierKeepsIconsAndSubtitlesConsistent) {
           .media = "thumb_ssd",
           .compatibility = {"nvme", "not_flash_sd"},
           .rotation = {},
-          .optical = false,
           .icon = "drive-removable-media-symbolic",
           .label = "Removable",
       },
@@ -620,7 +610,7 @@ TEST(ShellStorage, MetadataClassifierKeepsIconsAndSubtitlesConsistent) {
   }
   drive.media.clear();
   drive.mediaCompatibility.clear();
-  drive.rotationRate = 7200;
+  drive.rotationRate = -1;
   drive.connectionBus = "sata";
   drive.removable = false;
   drive.optical = false;

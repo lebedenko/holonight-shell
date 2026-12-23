@@ -110,10 +110,14 @@ TestCase {
         function checkStorageIcon() {
             verify(widget.visible)
             compare(visual.children.length, 1)
-            compare(visual.children[0].name, "drive-removable-media")
+            compare(visual.children[0].name, StorageService.statusIconName())
             compare(visual.children[0].normalColor, HoloniightPalette.textPrimary)
         }
         checkStorageIcon()
+        mouseMove(widget, 1, 1)
+        tryCompare(TooltipSurface, "tooltipVisible", true)
+        compare(TooltipSurface.iconName, "status:" + StorageService.statusIconName())
+        mouseMove(testCase, 110, 70)
         PopupTestSeed.setStorageVolumeCount(2, true)
         checkStorageIcon()
         wait(100)
