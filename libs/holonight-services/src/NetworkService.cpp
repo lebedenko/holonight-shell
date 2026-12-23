@@ -180,6 +180,9 @@ void NetworkService::start() {
 }
 
 void NetworkService::rescanWifi() {
+  if (scanning_ || !available_ || !wifi_enabled_ || !wifi_hardware_enabled_) {
+    return;
+  }
   clearLastError();
   if (backend_ != nullptr) {
     backend_->requestScan();

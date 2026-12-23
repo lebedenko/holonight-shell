@@ -9,6 +9,7 @@ import "../../Controls"
 Item {
   id: root
 
+  readonly property bool ethernet: NetworkService.type === 2
   readonly property string activeBandText: formatBand(NetworkService.activeFrequencyMhz)
   readonly property string activeLinkSpeedText: formatLinkSpeed(NetworkService.activeLinkSpeedMbps)
 
@@ -17,6 +18,13 @@ Item {
   implicitHeight: content.implicitHeight
   implicitWidth: 3 * Math.max(ipTile.implicitWidth, speedTile.implicitWidth, bandTile.implicitWidth) + 16
 
+  // Keep the same three-column width budget across wired and wireless connections.
+  TextMetrics {
+    id: addressMetrics
+    font.family: HolonightTheme.uiFont
+    font.pointSize: HolonightTheme.microSize
+    text: "000.000.000.000"
+  }
 
   TextMetrics {
     id: statMetrics
@@ -112,7 +120,8 @@ Item {
       }
 
       Item {
-        id: signalGroup
+        objectName: "signalGroup"
+        visible: !root.ethernet
         Layout.preferredWidth: signalPercent.implicitWidth + 4 + 22
         Layout.preferredHeight: 28
         Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
@@ -131,6 +140,7 @@ Item {
 
         HnLabel {
           id: signalPercent
+          objectName: "signalPercent"
           anchors {
             right: parent.right
             verticalCenter: parent.verticalCenter
@@ -145,6 +155,8 @@ Item {
 
     Flow {
       id: stats
+      objectName: "connectionStats"
+      readonly property int columns: root.ethernet ? 2 : 3
       Layout.fillWidth: true
       spacing: 8
 
@@ -164,6 +176,7 @@ Item {
 
       StatTile {
         id: bandTile
+        visible: !root.ethernet
         icon: "band"
         label: qsTr("BAND")
         value: root.activeBandText
@@ -178,10 +191,12 @@ Item {
     property string label: ""
     property string value: ""
 
-    width: stats.width < root.implicitWidth - 1 ? stats.width : (stats.width - 16) / 3
+    width: stats.width < root.implicitWidth - 1 ? stats.width
+           : (stats.width - (stats.columns - 1) * stats.spacing) / stats.columns
     height: implicitHeight
     implicitHeight: Math.max(54, tileText.implicitHeight + 16)
-    implicitWidth: 56 + Math.max(statLabel.implicitWidth, Math.min(statValue.implicitWidth, statMetrics.advanceWidth))
+    implicitWidth: 56 + Math.max(statLabel.implicitWidth, NetworkService.online
+                                 ? addressMetrics.advanceWidth : Math.min(statValue.implicitWidth, statMetrics.advanceWidth))
     radius: 6
     color: Qt.rgba(HoloniightPalette.surface.r, HoloniightPalette.surface.g,
                    HoloniightPalette.surface.b, 0.22)

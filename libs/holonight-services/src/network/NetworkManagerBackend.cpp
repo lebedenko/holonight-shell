@@ -141,6 +141,12 @@ QtNetworkManagerBackend::QtNetworkManagerBackend(QObject* parent)
       poll_timer_(new QTimer(this)),
       watcher_(new QFutureWatcher<std::pair<NetworkBackendState, NetworkStats>>(this)) {
   qDBusRegisterMetaType<ConnectionSettings>();
+  scan_timeout_.setSingleShot(true);
+  scan_timeout_.setInterval(15000);
+  connect(&scan_timeout_, &QTimer::timeout, this, &QtNetworkManagerBackend::onScanTimeout);
+  dbusConnection().connect(kNmService, QString(), kPropsIface, QStringLiteral("PropertiesChanged"),
+                           QStringList{QString::fromLatin1(kWirelessIface)}, QString(), this,
+                           SLOT(onWirelessChanged(QString, QVariantMap, QStringList, QDBusMessage)));
   poll_timer_->setInterval(2500);
   connect(poll_timer_, &QTimer::timeout, this, &QtNetworkManagerBackend::onPollTimer);
   connect(watcher_, &QFutureWatcher<std::pair<NetworkBackendState, NetworkStats>>::finished, this,
@@ -210,31 +216,94 @@ void QtNetworkManagerBackend::refresh() {
 }
 
 void QtNetworkManagerBackend::requestScan() {
-  trackOperation(QtConcurrent::run([this] {
-    const QList<QString> devices = wirelessDevicePaths();
-    if (devices.isEmpty()) {
-      QMetaObject::invokeMethod(
-          this, [this] { emitError(QStringLiteral("No Wi-Fi device found")); }, Qt::QueuedConnection);
-      return;
-    }
+  if (state_.scanning || !state_.available || !state_.wifi_enabled || !state_.wifi_hardware_enabled) {
+    return;
+  }
+  const auto id = ++scan_id_;
+  state_.scanning = true;
+  scan_timeout_.start();
+  emit stateChanged(state_);
 
-    bool requested = false;
+  trackOperation(QtConcurrent::run([this, id] {
+    const auto devices = wirelessDevicePaths();
+    QHash<QString, qint64> requested;
     QString error_detail;
     for (const QString& device : devices) {
+      const auto last_scan = property(device, kWirelessIface, QStringLiteral("LastScan")).toLongLong();
       QDBusInterface iface(kNmService, device, kWirelessIface, dbusConnection());
       const QDBusReply<void> reply = iface.call(QStringLiteral("RequestScan"), QVariantMap{});
       if (reply.isValid()) {
-        requested = true;
+        requested.insert(device, last_scan);
       } else if (!reply.error().message().isEmpty()) {
         error_detail = reply.error().message();
       }
     }
-    if (!requested) {
-      const QString message = operationErrorMessage(QStringLiteral("Wi-Fi scan request failed"), error_detail);
-      QMetaObject::invokeMethod(this, [this, message] { emitError(message); }, Qt::QueuedConnection);
-    }
-    QMetaObject::invokeMethod(this, &QtNetworkManagerBackend::refresh, Qt::QueuedConnection);
+    const auto error = devices.isEmpty()
+                           ? QStringLiteral("No Wi-Fi device found")
+                           : operationErrorMessage(QStringLiteral("Wi-Fi scan request failed"), error_detail);
+    QMetaObject::invokeMethod(
+        this,
+        [this, id, requested, error] {
+          if (!state_.scanning || id != scan_id_) {
+            return;
+          }
+          if (requested.isEmpty()) {
+            finishScan(error);
+            return;
+          }
+          // An adapter can finish while another RequestScan reply is still outstanding.
+          pending_scans_ = requested;
+          for (auto it = early_completions_.cbegin(); it != early_completions_.cend(); ++it) {
+            if (it.value() > pending_scans_.value(it.key())) {
+              pending_scans_.remove(it.key());
+            }
+          }
+          if (pending_scans_.isEmpty()) {
+            finishScan();
+          }
+        },
+        Qt::QueuedConnection);
   }));
+}
+
+void QtNetworkManagerBackend::onWirelessChanged(const QString& interface, const QVariantMap& changed,
+                                                const QStringList& /*invalidated*/, const QDBusMessage& message) {
+  if (!state_.scanning || interface != QLatin1String(kWirelessIface) || !changed.contains(QStringLiteral("LastScan"))) {
+    return;
+  }
+  const auto path = message.path();
+  const auto timestamp = changed.value(QStringLiteral("LastScan")).toLongLong();
+  if (pending_scans_.isEmpty()) {
+    early_completions_.insert(path, timestamp);
+    return;
+  }
+  const auto pending = pending_scans_.find(path);
+  if (pending == pending_scans_.end() || timestamp <= pending.value()) {
+    return;
+  }
+  pending_scans_.erase(pending);
+  if (pending_scans_.isEmpty()) {
+    finishScan();
+  }
+}
+
+void QtNetworkManagerBackend::onScanTimeout() { finishScan(QStringLiteral("Wi-Fi scan timed out")); }
+
+void QtNetworkManagerBackend::resetScan() {
+  scan_timeout_.stop();
+  pending_scans_.clear();
+  early_completions_.clear();
+  state_.scanning = false;
+}
+
+void QtNetworkManagerBackend::finishScan(const QString& error) {
+  resetScan();
+  emit stateChanged(state_);
+  if (!error.isEmpty()) {
+    emitError(error);
+  } else {
+    refresh();
+  }
 }
 
 void QtNetworkManagerBackend::setWirelessEnabled(bool enabled) {
@@ -306,12 +375,23 @@ void QtNetworkManagerBackend::onQueryFinished() {
   }
   query_in_progress_ = false;
 
-  const auto result = watcher_->result();
+  auto result = watcher_->result();
   previous_rx_bytes_ = result.second.rx_bytes;
   previous_tx_bytes_ = result.second.tx_bytes;
   previous_stat_time_ms_ = result.second.stat_time_ms;
 
-  emit stateChanged(result.first);
+  auto& next = result.first;
+  if (state_.scanning) {
+    if (!next.available || !next.wifi_enabled || !next.wifi_hardware_enabled) {
+      resetScan();
+    } else {
+      next.scanning = true;
+      // A poll may see a partial access point list while NetworkManager scans.
+      next.networks = state_.networks;
+    }
+  }
+  state_ = std::move(next);
+  emit stateChanged(state_);
 
   if (query_queued_) {
     refresh();

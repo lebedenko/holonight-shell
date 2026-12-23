@@ -21,6 +21,7 @@ PopupContentLayout {
 
     HnLabel {
         Layout.fillWidth: true
+        objectName: "networkError"
         visible: NetworkService.lastError.length > 0
         rawText: NetworkService.lastError
         role: HnTypographyRole.Caption
@@ -50,10 +51,19 @@ PopupContentLayout {
 
         Item {
             id: rescanButton
+            objectName: "rescanButton"
+
+            readonly property bool available: NetworkService.available && NetworkService.wifiEnabled
+                                              && NetworkService.wifiHardwareEnabled
+            readonly property bool scanning: available && NetworkService.scanning
+            readonly property color foreground: scanning || (enabled && rescanHover.hovered)
+                                                 ? HoloniightPalette.accentCyan : HoloniightPalette.textSecondary
+
+            enabled: available && !scanning
 
             implicitWidth: rescanRow.implicitWidth
             implicitHeight: rescanRow.implicitHeight
-            opacity: NetworkService.available && NetworkService.wifiEnabled ? 1 : 0.55
+            opacity: available ? 1 : 0.55
 
             RowLayout {
                 id: rescanRow
@@ -62,19 +72,34 @@ PopupContentLayout {
                 spacing: 5
 
                 NetworkPopupIcon {
+                    id: refreshIcon
                     objectName: "rescanIcon"
                     Layout.preferredWidth: 16
                     Layout.preferredHeight: 16
                     name: "refresh"
-                    iconColor: !NetworkService.available || !NetworkService.wifiEnabled || NetworkService.scanning ? HoloniightPalette.textSecondary : rescanHover.hovered ? HoloniightPalette.accentCyan : HoloniightPalette.textSecondary
+                    iconColor: rescanButton.foreground
                     strokeWidth: 1.8
+
+                    RotationAnimation on rotation {
+                        from: 0
+                        to: 360
+                        duration: 1000
+                        easing.type: Easing.Linear
+                        loops: Animation.Infinite
+                        running: rescanButton.scanning
+                        onStopped: refreshIcon.rotation = 0
+                    }
                 }
 
                 HnLabel {
+                    id: rescanLabel
                     objectName: "rescanLabel"
-                    rawText: NetworkService.scanning ? qsTr("Scanning") : qsTr("Rescan")
+                    Layout.preferredWidth: Math.ceil(Math.max(idleMetrics.advanceWidth, scanningMetrics.advanceWidth))
+                    rawText: rescanButton.scanning ? scanningMetrics.text : idleMetrics.text
+                    TextMetrics { id: idleMetrics; font: rescanLabel.font; text: qsTr("Rescan") }
+                    TextMetrics { id: scanningMetrics; font: rescanLabel.font; text: qsTr("Scanning…") }
                     role: HnTypographyRole.Caption
-                    color: !NetworkService.available || !NetworkService.wifiEnabled || NetworkService.scanning ? HoloniightPalette.textSecondary : rescanHover.hovered ? HoloniightPalette.accentCyan : HoloniightPalette.textSecondary
+                    color: rescanButton.foreground
                     font.weight: Font.Medium
                 }
 
@@ -82,7 +107,6 @@ PopupContentLayout {
 
             MouseArea {
                 anchors.fill: parent
-                enabled: NetworkService.available && NetworkService.wifiEnabled && !NetworkService.scanning
                 cursorShape: Qt.PointingHandCursor
                 onClicked: NetworkService.rescanWifi()
             }
@@ -123,6 +147,7 @@ PopupContentLayout {
 
             NetworkActionRow {
                 Layout.fillWidth: true
+                infoOpen: root.infoOpen
                 onSettingsRequested: NetworkService.openNetworkSettings()
                 onInfoRequested: root.infoOpen = !root.infoOpen
             }
@@ -130,6 +155,7 @@ PopupContentLayout {
             HnLabel {
                 Layout.fillWidth: true
                 Layout.preferredHeight: root.infoOpen ? implicitHeight : 0
+                objectName: "connectionDetails"
                 visible: root.infoOpen
                 rawText: qsTr("Connection: %1\nIPv4: %2").arg(NetworkService.activeConnectionName.length > 0 ? NetworkService.activeConnectionName : qsTr("Unknown")).arg(NetworkService.activeIp4Address.length > 0 ? NetworkService.activeIp4Address : qsTr("Unavailable"))
                 role: HnTypographyRole.Caption

@@ -3,6 +3,7 @@
 #include "WifiNetworkModel.h"
 
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QFuture>
 #include <QHash>
@@ -91,8 +92,13 @@ class QtNetworkManagerBackend final : public NetworkManagerBackend {
   void onPollTimer();
   void onNmStateChanged(uint state);
   void onQueryFinished();
+  void onWirelessChanged(const QString& interface, const QVariantMap& changed, const QStringList& invalidated,
+                         const QDBusMessage& message);
+  void onScanTimeout();
 
  private:
+  void resetScan();
+  void finishScan(const QString& error = {});
   void emitError(const QString& message);
   [[nodiscard]] static std::pair<NetworkBackendState, NetworkStats> doQueryState(NetworkStats stats);
   static void updateActiveConnectionState(NetworkBackendState* state, NetworkStats* stats);
@@ -120,6 +126,11 @@ class QtNetworkManagerBackend final : public NetworkManagerBackend {
   void trackOperation(const QFuture<void>& future);
   void addAndActivate(const WifiNetwork& network, const QString& password);
 
+  NetworkBackendState state_;
+  QTimer scan_timeout_;
+  quint64 scan_id_{0};
+  QHash<QString, qint64> pending_scans_;
+  QHash<QString, qint64> early_completions_;
   QTimer* poll_timer_{nullptr};
   QFutureWatcher<std::pair<NetworkBackendState, NetworkStats>>* watcher_{nullptr};
   QList<QFutureWatcher<void>*> operation_watchers_;

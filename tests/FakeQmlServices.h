@@ -135,13 +135,13 @@ class FakeNetworkService : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool available READ available NOTIFY availableChanged)
   Q_PROPERTY(bool online READ online CONSTANT)
-  Q_PROPERTY(int type READ type CONSTANT)
+  Q_PROPERTY(int type MEMBER type_ NOTIFY typeChanged)
   Q_PROPERTY(bool vpnActive READ vpnActive CONSTANT)
   Q_PROPERTY(int strength READ strength CONSTANT)
   Q_PROPERTY(QString ssid READ ssid CONSTANT)
   Q_PROPERTY(bool wifiEnabled READ wifiEnabled NOTIFY wifiEnabledChanged)
   Q_PROPERTY(bool wifiHardwareEnabled READ wifiHardwareEnabled CONSTANT)
-  Q_PROPERTY(bool scanning READ scanning CONSTANT)
+  Q_PROPERTY(bool scanning MEMBER scanning_ NOTIFY scanChanged)
   Q_PROPERTY(QString activeConnectionName READ activeConnectionName CONSTANT)
   Q_PROPERTY(QString activeIp4Address READ activeIp4Address CONSTANT)
   Q_PROPERTY(uint activeFrequencyMhz READ activeFrequencyMhz CONSTANT)
@@ -149,7 +149,7 @@ class FakeNetworkService : public QObject {
   Q_PROPERTY(QString downloadSpeedText READ downloadSpeedText CONSTANT)
   Q_PROPERTY(QString uploadSpeedText READ uploadSpeedText CONSTANT)
   Q_PROPERTY(QString connectionStatus READ connectionStatus CONSTANT)
-  Q_PROPERTY(QString lastError READ lastError CONSTANT)
+  Q_PROPERTY(QString lastError MEMBER last_error_ NOTIFY scanChanged)
   Q_PROPERTY(QAbstractItemModel* wifiNetworks READ wifiNetworks CONSTANT)
 
  public:
@@ -173,13 +173,11 @@ class FakeNetworkService : public QObject {
 
   [[nodiscard]] bool available() const { return available_; }
   [[nodiscard]] bool online() const { return true; }
-  [[nodiscard]] int type() const { return 1; }
   [[nodiscard]] bool vpnActive() const { return true; }
   [[nodiscard]] int strength() const { return 82; }
   [[nodiscard]] QString ssid() const { return QStringLiteral("Test Wi-Fi"); }
   [[nodiscard]] bool wifiEnabled() const { return wifi_enabled_; }
   [[nodiscard]] bool wifiHardwareEnabled() const { return true; }
-  [[nodiscard]] bool scanning() const { return false; }
   [[nodiscard]] QString activeConnectionName() const { return QStringLiteral("Test Wi-Fi"); }
   [[nodiscard]] QString activeIp4Address() const { return QStringLiteral("192.0.2.10"); }
   [[nodiscard]] uint activeFrequencyMhz() const { return 5200; }
@@ -187,7 +185,6 @@ class FakeNetworkService : public QObject {
   [[nodiscard]] QString downloadSpeedText() const { return QStringLiteral("12 Mbps"); }
   [[nodiscard]] QString uploadSpeedText() const { return QStringLiteral("2 Mbps"); }
   [[nodiscard]] QString connectionStatus() const { return QStringLiteral("Connected"); }
-  [[nodiscard]] QString lastError() const { return {}; }
   [[nodiscard]] QAbstractItemModel* wifiNetworks() { return &networks_; }
 
   Q_INVOKABLE void setNetworkCount(int count) {
@@ -204,9 +201,24 @@ class FakeNetworkService : public QObject {
     networks_.setNetworks(rows);
   }
 
-  Q_INVOKABLE void rescanWifi() {}
+  Q_INVOKABLE void rescanWifi() {
+    if (!available_ || !wifi_enabled_ || scanning_) {
+      return;
+    }
+    last_error_.clear();
+    scanning_ = true;
+    emit scanChanged();
+  }
+  Q_INVOKABLE void finishScan(const QString& error) {
+    scanning_ = false;
+    last_error_ = error;
+    emit scanChanged();
+  }
   Q_INVOKABLE void setWifiEnabled(bool enabled) {
     wifi_enabled_ = enabled;
+    if (!enabled) {
+      finishScan({});
+    }
     emit wifiEnabledChanged();
   }
   Q_INVOKABLE void connectNetwork(int /*row*/) {}
@@ -224,10 +236,15 @@ class FakeNetworkService : public QObject {
   }
 
  Q_SIGNALS:
+  void typeChanged();
+  void scanChanged();
   void availableChanged();
   void wifiEnabledChanged();
 
  private:
+  int type_{1};
+  bool scanning_{false};
+  QString last_error_;
   bool available_{true};
   bool wifi_enabled_{true};
   WifiNetworkModel networks_;

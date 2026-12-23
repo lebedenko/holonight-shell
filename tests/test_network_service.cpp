@@ -498,6 +498,8 @@ TEST(NetworkService, RoutesPopupActionsToBackend) {
   service.start();
 
   service.rescanWifi();
+  EXPECT_TRUE(service.scanning());
+  service.rescanWifi();
   service.setWifiEnabled(false);
   service.connectNetwork(0);
   service.connectNetwork(1);
@@ -569,11 +571,21 @@ class WirelessAdaptor : public QDBusAbstractAdaptor {
   Q_OBJECT
   Q_CLASSINFO("D-Bus Interface", "org.freedesktop.NetworkManager.Device.Wireless")
   Q_PROPERTY(QList<QDBusObjectPath> AccessPoints READ accessPoints)
+  Q_PROPERTY(qint64 LastScan READ lastScan)
 
  public:
   explicit WirelessAdaptor(FakeNmDevice* parent) : QDBusAbstractAdaptor(parent), device_(parent) {}
 
   [[nodiscard]] static QList<QDBusObjectPath> accessPoints() { return FakeNmDevice::accessPoints(); }
+  [[nodiscard]] static qint64 lastScan() { return 100; }
+
+ public Q_SLOTS:
+  void RequestScan(const QVariantMap& /*options*/) {  // NOLINT(readability-identifier-naming)
+    emit scanRequested();
+  }
+
+ Q_SIGNALS:
+  void scanRequested();
 
  private:
   FakeNmDevice* device_;
@@ -859,6 +871,90 @@ TEST_F(QtNetworkManagerBackendTest, NoWirelessDeviceSkipsSavedConnectionEnumerat
   ASSERT_TRUE(maybe_state.has_value()) << "Timed out waiting for NetworkManager backend state";
   EXPECT_TRUE(maybe_state->networks.isEmpty());
   EXPECT_EQ(mock_settings.list_connections_call_count, 0);
+}
+
+TEST_F(QtNetworkManagerBackendTest, ScanSurvivesPollUntilLastScanAdvancesAndRefreshesResults) {
+  QtNetworkManagerBackend backend;
+  QSignalSpy states(&backend, &NetworkManagerBackend::stateChanged);
+  QSignalSpy requests(mock_device.findChild<WirelessAdaptor*>(), &WirelessAdaptor::scanRequested);
+  backend.start();
+  ASSERT_TRUE(waitForState(&states, [](const auto& state) { return !state.networks.isEmpty(); }));
+  states.clear();
+  backend.requestScan();
+  backend.requestScan();
+  ASSERT_EQ(states.size(), 1);
+  const auto scanning = states.takeFirst().first().value<NetworkBackendState>();
+  EXPECT_TRUE(scanning.scanning);
+  EXPECT_EQ(scanning.networks.size(), 1);
+  waitForSignal(requests);
+  ASSERT_EQ(requests.size(), 1);
+
+  auto notify = [](qint64 timestamp) {
+    auto signal = QDBusMessage::createSignal(QStringLiteral("/org/freedesktop/NetworkManager/Devices/1"),
+                                             QStringLiteral("org.freedesktop.DBus.Properties"),
+                                             QStringLiteral("PropertiesChanged"));
+    signal << QStringLiteral("org.freedesktop.NetworkManager.Device.Wireless")
+           << QVariantMap{{QStringLiteral("LastScan"), timestamp}} << QStringList{};
+    EXPECT_TRUE(QDBusConnection::sessionBus().send(signal));
+  };
+  mock_nm.has_wireless_device_ = false;
+  notify(100);
+  ASSERT_TRUE(QMetaObject::invokeMethod(&backend, "onPollTimer"));
+  waitForSignal(states);
+  ASSERT_FALSE(states.isEmpty());
+  const auto polled = states.first().first().value<NetworkBackendState>();
+  EXPECT_TRUE(polled.scanning);
+  EXPECT_EQ(polled.networks.size(), 1);
+  states.clear();
+  notify(101);
+  EXPECT_TRUE(waitForState(&states, [](const auto& state) { return !state.scanning && state.networks.isEmpty(); }));
+  EXPECT_EQ(requests.size(), 1);
+}
+
+TEST_F(QtNetworkManagerBackendTest, ScanFailureTimeoutAndRadioDisableAllowRetry) {
+  QtNetworkManagerBackend backend;
+  QSignalSpy states(&backend, &NetworkManagerBackend::stateChanged);
+  QSignalSpy errors(&backend, &NetworkManagerBackend::operationError);
+  QSignalSpy requests(mock_device.findChild<WirelessAdaptor*>(), &WirelessAdaptor::scanRequested);
+  mock_nm.has_wireless_device_ = false;
+  backend.start();
+  ASSERT_TRUE(waitForState(&states, [](const auto& state) { return state.wifi_enabled; }));
+  backend.requestScan();
+  waitForSignal(errors);
+  ASSERT_EQ(errors.size(), 1);
+  EXPECT_FALSE(states.last().first().value<NetworkBackendState>().scanning);
+
+  mock_nm.has_wireless_device_ = true;
+  backend.requestScan();
+  waitForSignal(requests);
+  ASSERT_EQ(requests.size(), 1);
+  ASSERT_TRUE(QMetaObject::invokeMethod(&backend, "onScanTimeout"));
+  EXPECT_FALSE(states.last().first().value<NetworkBackendState>().scanning);
+  ASSERT_EQ(errors.size(), 2);
+  EXPECT_EQ(errors.last().first().toString(), QStringLiteral("Wi-Fi scan timed out"));
+
+  requests.clear();
+  backend.requestScan();
+  waitForSignal(requests);
+  ASSERT_EQ(requests.size(), 1);
+  mock_nm.setWirelessEnabled(false);
+  backend.refresh();
+  EXPECT_TRUE(waitForState(&states, [](const auto& state) { return !state.wifi_enabled && !state.scanning; }));
+  EXPECT_EQ(errors.size(), 2);
+}
+
+TEST_F(QtNetworkManagerBackendTest, ServiceDisappearanceCancelsScan) {
+  QtNetworkManagerBackend backend;
+  QSignalSpy states(&backend, &NetworkManagerBackend::stateChanged);
+  QSignalSpy requests(mock_device.findChild<WirelessAdaptor*>(), &WirelessAdaptor::scanRequested);
+  backend.start();
+  ASSERT_TRUE(waitForState(&states, [](const auto& state) { return state.wifi_enabled; }));
+  backend.requestScan();
+  waitForSignal(requests);
+  ASSERT_EQ(requests.size(), 1);
+  ASSERT_TRUE(QDBusConnection::sessionBus().unregisterService(QStringLiteral("org.freedesktop.NetworkManager")));
+  backend.refresh();
+  EXPECT_TRUE(waitForState(&states, [](const auto& state) { return !state.available && !state.scanning; }));
 }
 
 TEST_F(QtNetworkManagerBackendTest, SetWirelessEnabledSendsDbusMessage) {
