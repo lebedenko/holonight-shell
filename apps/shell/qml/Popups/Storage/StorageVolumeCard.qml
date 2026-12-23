@@ -191,7 +191,7 @@ ColumnLayout {
             Accessible.name: (root.device ? qsTr("Safely remove %1") : qsTr("Unmount %1")).arg(root.title)
             Controls.ToolTip.text: Accessible.name
             Controls.ToolTip.visible: hovered
-            onVisualFocusChanged: if (visualFocus) root.revealRequested(body)
+            onVisualFocusChanged: if (visualFocus) root.revealRequested(this)
             onClicked: root.removeRequested()
         }
     }

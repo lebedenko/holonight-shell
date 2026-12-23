@@ -768,6 +768,7 @@ The Storage topbar icon stays hidden until a removable device is connected. It u
 - Click a single-volume drive to open it in Files. The shell mounts it first if needed.
 - Click a multi-volume drive to expand or collapse its partitions. Each drive starts collapsed when the popup opens. Click a partition to mount and open it, or use its eject icon to unmount just that partition.
 - Mounted volumes show used and total space when available. The bar turns amber below 10% free and red below 5%. Hover over a row to see its mount path or a truncated name in full.
+- Keyboard navigation scrolls focused drives, partitions, removal buttons and retry actions into view.
 - Operations show progress inline and disable conflicting actions. **Try Again** repeats a failed action, including opening Files after a successful mount.
 
 Newly connected drives show **Drive connected**, and successful eject or power-off shows **Safe to remove**. Both notifications show the drive name in the body. Neither enters the shell’s notification history. Startup discovery, mounting and unmounting are silent. If the last device disappears while the popup is open, the popup shows an empty state.
@@ -808,6 +809,7 @@ cancels pairing. Pairing prompts show the requesting device’s name and address
 Connected and paired Bluetooth rows expand into a bordered card containing their
 connection action; nearby devices keep an inline Pair button. Discovery grows the
 Available section to five rows before scrolling, preserving existing row order.
+On short screens the whole popup scrolls so pairing controls and device actions remain reachable.
 Full device names appear on hover only when the row label is truncated.
 
 ## Navigation style

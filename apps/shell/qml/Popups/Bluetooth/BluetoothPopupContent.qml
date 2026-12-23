@@ -63,8 +63,9 @@ PopupContentLayout {
         active: deviceList.collectionFocus && !BluetoothService.interaction.id
         vimNavigation: HnInputPreferences.vimNavigation
         onCursorChanged: {
-            if (currentIndex >= 0)
+            if (currentIndex >= 0 && root.pinned)
                 deviceList.positionViewAtIndex(currentIndex, ListView.Contain);
+            Qt.callLater(root.revealFocus);
         }
     }
     HnNavigation {
@@ -126,7 +127,36 @@ PopupContentLayout {
     }
 
     naturalWidth: 480
-    scrollBody: false
+    minimumBodyHeight: Math.max(64, implicitHeight - headerExtent - footerExtent
+                                - deviceList.boundedHeight + Math.min(96, deviceList.boundedHeight))
+    scrollBody: !pinned
+    extraBodyHeight: pinned ? 0 : Math.max(0, deviceList.contentHeight - deviceList.boundedHeight)
+
+    function revealFocus(): void {
+        if (!root.visible || !root.containsFocus(root))
+            return;
+        if (root.pinned) {
+            if (deviceList.activeFocus && deviceList.currentIndex >= 0)
+                deviceList.positionViewAtIndex(deviceList.currentIndex, ListView.Contain);
+            return;
+        }
+        const focused = root.Window.window.activeFocusItem;
+        root.reveal(focused === deviceList ? deviceList.currentItem : focused);
+    }
+
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() {
+            if (root)
+                Qt.callLater(root.revealFocus);
+        }
+    }
+    onHeightChanged: Qt.callLater(root.revealFocus)
+    onFullBodyHeightChanged: Qt.callLater(root.revealFocus)
+    onPinnedChanged: {
+        viewportItem.contentY = 0;
+        Qt.callLater(root.revealFocus);
+    }
     onAdapterIdChanged: expandedId = ""
 
     Connections {
@@ -190,8 +220,15 @@ PopupContentLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 0
-        Layout.preferredHeight: Math.min(contentHeight, 5 * 68)
-        Layout.maximumHeight: Layout.preferredHeight
+        readonly property real boundedHeight: Math.min(contentHeight, 5 * 68)
+        Layout.preferredHeight: boundedHeight
+        Layout.maximumHeight: root.pinned ? boundedHeight : contentHeight
+        interactive: root.pinned
+        onHeightChanged: {
+            if (!root.pinned)
+                positionViewAtBeginning();
+            Qt.callLater(root.revealFocus);
+        }
         onContentHeightChanged: Qt.callLater(returnToBounds)
         clip: true
         enabled: !BluetoothService.interaction.id
@@ -257,7 +294,9 @@ PopupContentLayout {
             adapterBusy: !!BluetoothService.selectedAdapter.busy
             onFocusEntered: {
                 navigation.currentIndex = index;
-                deviceList.positionViewAtIndex(index, ListView.Contain);
+                if (root.pinned)
+                    deviceList.positionViewAtIndex(index, ListView.Contain);
+                Qt.callLater(root.revealFocus);
             }
             onLeaveControls: {
                 root.expandedId = "";
@@ -297,7 +336,7 @@ PopupContentLayout {
                     name: "pan-down-symbolic"
                     size: 16
                     normalColor: HoloniightPalette.textSecondary
-                    visible: deviceList.width > 0 && deviceList.height > 0 && !deviceList.atYEnd
+                    visible: root.pinned && deviceList.width > 0 && deviceList.height > 0 && !deviceList.atYEnd
                         && deviceList.originY + deviceList.contentHeight - deviceList.contentY - deviceList.height > deviceList.spacing
                     Accessible.ignored: true
                 }

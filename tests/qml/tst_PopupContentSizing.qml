@@ -403,6 +403,49 @@ TestCase {
         tryCompare(icon, "resolvedColor", HoloniightPalette.textSecondary)
     }
 
+    function test_storage_keyboard_reveal() {
+        PopupTestSeed.setStorageVolumeCount(8, true, true, 2)
+        const popup = createTemporaryObject(storage, root, {y: 31, width: 480, height: 220})
+        const view = popup.viewportItem
+        function checkFocus(name) {
+            tryVerify(() => {
+                const item = findChild(popup, name)
+                if (!item || !item.activeFocus) return false
+                const top = item.mapToItem(view, 0, 0).y
+                return top >= -0.001 && top + item.height <= view.height + 0.001
+            }, 1000, name)
+            tryVerify(() => Math.abs(view.contentY * popup.dpr - Math.round(view.contentY * popup.dpr)) < 0.001)
+            verify(view.contentY >= 0 && view.contentY <= view.contentHeight - view.height + 0.001)
+        }
+        waitForRendering(popup)
+        const drive = "storageBody-popup-drive-3"
+        findChild(popup, drive).forceActiveFocus(Qt.TabFocusReason)
+        checkFocus(drive)
+        popup.toggleDrive("popup-drive-0")
+        waitForRendering(popup)
+        checkFocus(drive)
+        popup.toggleDrive("popup-drive-0")
+        waitForRendering(popup)
+        checkFocus(drive)
+        PopupTestSeed.setStorageVolumeCount(10, true, true, 2)
+        waitForRendering(popup)
+        checkFocus(drive)
+        keyClick(Qt.Key_Return)
+        waitForRendering(popup)
+        const partition = "storageBody-popup-volume-7"
+        findChild(popup, partition).forceActiveFocus(Qt.TabFocusReason)
+        checkFocus(partition)
+        const remove = "storageRemove-popup-volume-7"
+        findChild(popup, remove).forceActiveFocus(Qt.TabFocusReason)
+        checkFocus(remove)
+        keyClick(Qt.Key_Space)
+        PopupTestSeed.failStorage()
+        const retry = "storageRetry-popup-volume-7"
+        tryVerify(() => findChild(popup, retry).visible)
+        findChild(popup, retry).forceActiveFocus(Qt.TabFocusReason)
+        checkFocus(retry)
+    }
+
     function test_storage_groups_scroll_and_isolate_actions() {
         PopupTestSeed.setStorageVolumeCount(12, false, true, 6)
         const popup = createTemporaryObject(storage, root, { width: 480, height: 260 })

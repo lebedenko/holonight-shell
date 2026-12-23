@@ -12,6 +12,16 @@ PopupContentLayout {
     naturalWidth: 480
     contentSpacing: 4
 
+    property Item revealTarget
+    function revealFocus(): void {
+        if (revealTarget && revealTarget.activeFocus)
+            reveal(revealTarget);
+    }
+    readonly property real targetTop: revealTarget ? contentTop(revealTarget) : 0
+    onTargetTopChanged: Qt.callLater(revealFocus)
+    onHeightChanged: Qt.callLater(revealFocus)
+    onFullBodyHeightChanged: Qt.callLater(revealFocus)
+
     property var expandedDriveIds: ({})
     onVisibleChanged: {
         if (!visible)
@@ -61,20 +71,40 @@ PopupContentLayout {
         }
     }
 
+    // Preserve focused delegates when another drive is plugged in or removed.
+    ListModel { id: drives }
+    function syncDrives(): void {
+        const ids = StorageService.driveIds;
+        for (let i = drives.count - 1; i >= 0; --i) {
+            if (!ids.includes(drives.get(i).driveId))
+                drives.remove(i);
+        }
+        for (let i = 0; i < ids.length; ++i) {
+            let index = i;
+            while (index < drives.count && drives.get(index).driveId !== ids[i])
+                ++index;
+            if (index === drives.count)
+                drives.insert(i, { driveId: ids[i] });
+            else if (index !== i)
+                drives.move(index, i, 1);
+        }
+    }
+    Component.onCompleted: syncDrives()
+    Connections {
+        target: StorageService
+        function onChanged() { root.syncDrives(); }
+    }
+
     Repeater {
-        model: StorageService.driveIds
+        model: drives
         delegate: StorageDriveSection {
-            required property string modelData
-            section: modelData
+            required property string driveId
+            section: driveId
             collapsed: !root.expandedDriveIds[section]
             onToggleCollapsed: root.toggleDrive(section)
             onRevealRequested: item => {
-                const view = root.viewportItem;
-                const top = item.mapToItem(view.contentItem, 0, 0).y;
-                if (top < view.contentY)
-                    view.contentY = top;
-                else if (top + item.height > view.contentY + view.height)
-                    view.contentY = top + item.height - view.height;
+                root.revealTarget = item;
+                root.reveal(item);
             }
         }
     }

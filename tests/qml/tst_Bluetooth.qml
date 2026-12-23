@@ -75,23 +75,59 @@ TestCase {
         compare(button.enabled, false);
     }
 
+    Component {
+        id: pairingComponent
+        BluetoothPairing {
+            width: 280
+            controller: QtObject {
+                property var interaction: ({})
+                signal pairingRequested()
+            }
+        }
+    }
+
+    function test_pairingIdentityAndFocus() {
+        const prompt = createTemporaryObject(pairingComponent, testCase);
+        const identity = findChild(prompt, "bluetoothPairingIdentity");
+        const name = "WirelessKeyboard".repeat(4);
+        for (const kind of ["confirmation", "pin-entry", "passkey-entry", "pin-display", "passkey-display",
+                            "service-authorization", "pairing-authorization"]) {
+            prompt.controller.interaction = {id: "request", kind: kind, deviceId: "/device/1",
+                                             deviceName: name, deviceAddress: "AA:BB"};
+            prompt.controller.pairingRequested();
+            compare(identity.rawText, name + " (AA:BB)");
+            const control = kind.endsWith("entry") ? "Input" : kind.endsWith("display") ? "Cancel" : "Accept";
+            tryCompare(findChild(prompt, "bluetoothPairing" + control), "activeFocus", true);
+        }
+        prompt.controller.interaction = {id: "request", deviceId: "/device/1", deviceAddress: "AA:BB"};
+        compare(identity.rawText, "AA:BB");
+        prompt.controller.interaction = {id: "request", deviceId: "/device/1"};
+        compare(identity.rawText, "/device/1");
+    }
+
     function test_incomingPairingFocus() {
         BluetoothTestSeed.pairing();
-        const popup = createTemporaryObject(popupComponent, testCase);
+        const frame = createTemporaryObject(wrapperComponent, testCase, {geometryReady: true});
+        tryVerify(() => frame.loadedContent !== null);
+        const popup = frame.loadedContent;
         tryCompare(findChild(popup, "bluetoothPairingAccept"), "activeFocus", true);
         compare(findChild(popup, "bluetoothPairingIdentity").rawText, "Phone");
         BluetoothService.cancelPairing();
     }
 
     function test_adapterEscapePreservesSelection() {
-        const popup = createTemporaryObject(popupComponent, testCase);
-        waitForRendering(popup);
+        const frame = createTemporaryObject(wrapperComponent, testCase, {geometryReady: true});
+        tryCompare(frame, "entryProgress", 1);
+        const popup = frame.loadedContent;
+        verify(popup);
         const selector = findChild(popup, "bluetoothAdapterSelector");
         selector.forceActiveFocus(Qt.TabFocusReason);
         const original = selector.currentIndex;
         keyClick(Qt.Key_Space);
         tryCompare(selector.popup, "opened", true);
-        tryVerify(() => popup.dropdownBounds.width > 0 && popup.dropdownBounds.height > 0);
+        tryVerify(() => frame.dropdownBounds.width > 0 && frame.dropdownBounds.height > 0);
+        const menu = selector.popup;
+        compare(frame.dropdownBounds, menu.parent.mapToItem(null, Qt.rect(menu.x, menu.y, menu.width, menu.height)));
         keyClick(original === 0 ? Qt.Key_Down : Qt.Key_Up);
         verify(original >= 0);
         verify(selector.highlightedIndex !== original);
@@ -99,13 +135,13 @@ TestCase {
         tryCompare(selector.popup, "visible", false);
         compare(selector.currentIndex, original);
         compare(BluetoothService.selectedId, "adapter");
-        compare(popup.dropdownBounds, Qt.rect(0, 0, 0, 0));
+        compare(frame.dropdownBounds, Qt.rect(0, 0, 0, 0));
         keyClick(Qt.Key_Space);
         tryCompare(selector.popup, "opened", true);
         keyClick(original === 0 ? Qt.Key_Down : Qt.Key_Up);
         keyClick(Qt.Key_Return);
         tryCompare(BluetoothService, "selectedId", "other");
-        tryCompare(popup, "dropdownBounds", Qt.rect(0, 0, 0, 0));
+        tryCompare(frame, "dropdownBounds", Qt.rect(0, 0, 0, 0));
     }
 
     function test_expansionActionsAndAdapterChange() {
@@ -259,11 +295,42 @@ TestCase {
         popup.expandedId = "headphones";
         waitForRendering(popup);
         grabImage(popup).save(controlsEvidence.capturePath("bluetooth-popup-expanded-preview.png"));
-        popup.height = 260;
-        tryVerify(() => findChild(popup, "bluetoothDevices").interactive);
-        verify(!popup.viewportItem.interactive);
+        // Leave less room than a section label and one row under either control style.
+        popup.height = popup.headerExtent + popup.footerExtent + 64;
+        tryVerify(() => popup.viewportItem.interactive);
+        verify(!viewport.interactive);
+        tryCompare(viewport, "height", viewport.contentHeight);
+        compare(popup.expandedId, "headphones");
+        popup.height = 680;
+        tryVerify(() => viewport.interactive && !popup.viewportItem.interactive);
+        compare(popup.expandedId, "headphones");
         verify(findChild(popup, "bluetoothDevices").clip);
         verify(popup.viewportItem.clip);
+    }
+
+    function test_constrainedPairingAndDevices() {
+        const popup = createTemporaryObject(popupComponent, testCase, {height: 160});
+        const view = popup.viewportItem;
+        const list = findChild(popup, "bluetoothDevices");
+        function revealed(item) {
+            const top = item.mapToItem(view, 0, 0).y;
+            return top >= -0.001 && top + item.height <= view.height + 0.001;
+        }
+        BluetoothTestSeed.pairing();
+        const accept = findChild(popup, "bluetoothPairingAccept");
+        tryVerify(() => accept.activeFocus && revealed(accept));
+        verify(view.interactive && !list.interactive);
+        BluetoothService.cancelPairing();
+        list.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_End);
+        tryVerify(() => list.currentIndex === list.count - 1 && revealed(list.currentItem));
+        keyClick(Qt.Key_Return);
+        tryVerify(() => list.currentItem.controlsFocused && revealed(popup.Window.window.activeFocusItem));
+        const selected = list.currentIndex;
+        popup.height = 700;
+        tryVerify(() => popup.pinned && !view.interactive);
+        compare(list.currentIndex, selected);
+        verify(list.currentItem.controlsFocused);
     }
 
     function test_deviceCollectionHasOneBoundedViewport() {

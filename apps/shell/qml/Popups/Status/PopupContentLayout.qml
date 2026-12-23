@@ -30,7 +30,36 @@ Item {
     readonly property alias viewportItem: viewport
     readonly property real headerExtent: headerLoader.item ? headerLoader.implicitHeight + root.headerSpacing : 0
     readonly property real footerExtent: footerLoader.item ? footerLoader.implicitHeight + root.contentSpacing : 0
-    readonly property bool pinned: height >= headerExtent + footerExtent + 64
+    property real minimumBodyHeight: 64
+    readonly property bool pinned: height >= headerExtent + footerExtent + minimumBodyHeight
+    // Extra scrollable rows must not feed back into the popup's natural height.
+    property real extraBodyHeight: 0
+    readonly property real fullBodyHeight: body.implicitHeight + extraBodyHeight
+
+    function contentTop(item: Item): real {
+        let top = 0;
+        let ancestor = item;
+        while (ancestor && ancestor !== viewport.contentItem) {
+            top += ancestor.y;
+            ancestor = ancestor.parent;
+        }
+        return ancestor ? top : NaN;
+    }
+
+    function reveal(item: Item): void {
+        if (!item || !item.visible || !scrollBody || viewport.height <= 0)
+            return;
+        const top = contentTop(item);
+        if (!isFinite(top))
+            return;
+        const bottom = top + item.height - viewport.height;
+        let destination = Math.round(viewport.contentY * dpr);
+        if (top < viewport.contentY)
+            destination = Math.floor(top * dpr + 0.0001);
+        else if (bottom > viewport.contentY)
+            destination = Math.ceil(bottom * dpr - 0.0001);
+        viewport.contentY = Math.max(0, Math.min(destination / dpr, viewport.contentHeight - viewport.height));
+    }
 
     readonly property real bodyTop: boundary(headerExtent)
     readonly property real viewportBottom: boundary(height - (pinned ? footerExtent : 0))
@@ -55,14 +84,19 @@ Item {
             y: root.pinned ? root.bodyTop : root.boundary(0)
             height: Math.max(0, root.viewportBottom - y)
             contentWidth: width
-            contentHeight: !root.scrollBody ? height : root.pinned
-                           ? root.boundary(root.headerExtent + body.implicitHeight) - y
-                           : root.boundary(root.implicitHeight) - y
+            readonly property real naturalExtent: root.fullBodyHeight + (root.pinned ? 0 : root.headerExtent + root.footerExtent)
+            // Round outwards when scrolling so the last control can be fully revealed.
+            contentHeight: !root.scrollBody ? height : !root.alignToPixels ? naturalExtent
+                           : naturalExtent > height + 0.0001 ? Math.ceil(naturalExtent * root.dpr) / root.dpr
+                           : Math.round(naturalExtent * root.dpr) / root.dpr
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
             interactive: root.scrollBody && contentHeight > height
-            onContentHeightChanged: Qt.callLater(returnToBounds)
+            onContentHeightChanged: {
+                if (!root.alignToPixels || contentY < 0 || contentY > Math.max(0, contentHeight - height))
+                    Qt.callLater(returnToBounds);
+            }
             Controls.ScrollBar.vertical: Controls.ScrollBar {}
 
             ColumnLayout {
@@ -70,7 +104,7 @@ Item {
                 objectName: "popupTraceBody"
                 y: root.pinned ? 0 : root.bodyTop - viewport.y
                 width: viewport.width
-                height: root.scrollBody ? implicitHeight : Math.max(0, viewport.height - (root.pinned ? 0 : root.headerExtent + root.footerExtent))
+                height: root.scrollBody ? root.fullBodyHeight : Math.max(0, viewport.height - (root.pinned ? 0 : root.headerExtent + root.footerExtent))
                 spacing: root.contentSpacing
             }
         },
