@@ -63,6 +63,13 @@ bool widgetPositionIsTopAnchored(WidgetPosition position) {
          position == WidgetPosition::RightTop;
 }
 
+QString BackgroundConfig::resolveImage(const QString& connector, int monitor_index) const {
+  if (!monitor_images.isEmpty()) {
+    return monitor_images.value(connector, images.isEmpty() ? QString{} : images.last());
+  }
+  return monitor_index < 0 ? QString{} : imageForMonitor(images, monitor_index);
+}
+
 QString BackgroundConfig::imageForMonitor(const QStringList& images, int monitor_index) {
   if (images.isEmpty()) {
     return {};
@@ -250,6 +257,13 @@ TrayIconOverridesConfig parseTrayIconOverrides(const toml::table& tbl) {
 
 BackgroundConfig parseBackground(const toml::table& tbl, MissingDefaults& missing) {
   BackgroundConfig cfg;
+  if (const auto* records = tbl["background"]["monitor_images"].as_array()) {
+    for (const auto& record : *records) {
+      cfg.monitor_images.insert(
+          QString::fromStdString(toml::node_view{record}["connector"].as_string()->get()),
+          expandTilde(QString::fromStdString(toml::node_view{record}["path"].as_string()->get())));
+    }
+  }
   const auto node = tbl["background"]["images"];
   if (!node) {
     missing.background_images = true;
@@ -781,7 +795,8 @@ QStringList defaultLinesForSection(const QString& section, const MissingDefaults
                  .arg(BarSystemTrayConfig::kMinMaxItems)
                  .arg(BarSystemTrayConfig::kMaxMaxItems);
   } else if (section == QLatin1String("background") && missing.background_images) {
-    lines << QStringLiteral("images = [] # per-monitor wallpapers, in monitor order; empty = solid color");
+    lines << QStringLiteral(
+        "images = [] # monitor order, or last path as fallback with monitor_images; empty = solid color");
   }
 
   return lines;
@@ -827,9 +842,15 @@ void insertMissingSectionDefaults(QStringList& lines, const QString& section, co
 }  // namespace
 
 QString tomlQuote(const QString& value) {
-  QString escaped = value;
-  escaped.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
-  escaped.replace(QLatin1Char('"'), QLatin1String("\\\""));
+  QString escaped;
+  for (const QChar character : value) {
+    if (character.unicode() < 0x20 || character.unicode() == 0x7f) {
+      escaped += QStringLiteral("\\u%1").arg(static_cast<uint>(character.unicode()), 4, 16, QLatin1Char('0'));
+    } else {
+      if (character == QLatin1Char('"') || character == QLatin1Char('\\')) escaped += QLatin1Char('\\');
+      escaped += character;
+    }
+  }
   return QLatin1Char('"') + escaped + QLatin1Char('"');
 }
 

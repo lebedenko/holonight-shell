@@ -105,7 +105,8 @@ max_items = 3 # accepted: 2-5
 # attention_icon = "slack-indicator"
 
 [background]
-images = [] # per-monitor wallpapers, in monitor order; empty = solid surfaceVariant fill
+images = [] # ordered paths, empty = solid surfaceVariant fill
+monitor_images = [] # optional, e.g. [{ connector = "DP-3", path = "~/Pictures/external.jpg" }]
 
 [logo]
 # file = "~/my-logo.svg" # overrides the topbar logo; ignored with a warning if unreadable
@@ -166,12 +167,24 @@ Tray icon overrides replace D-Bus-provided tray pixmaps with theme icons. Match 
 `service`, `object_path`, and `title` are optional fallbacks. `icon` must resolve through the current icon theme or the
 override is ignored. `attention_icon` is optional and is used when the item reports `NeedsAttention`.
 
-`background.images` maps positionally to monitors in the order Qt enumerates them: the first path is used for
-the first monitor, the second for the second, and so on. Extra paths (more images than monitors) are ignored
-silently; extra monitors (more monitors than images) all reuse the last path. Paths may be absolute or start with
-`~/`, and any format `QImageReader` supports is accepted. An empty list, a missing key, or a path that fails to
-load falls back to the `surfaceVariant` theme color. Changes crossfade in at runtime; new monitors are only picked
-up on restart.
+With no named assignments, `background.images` follows Qt screen order. Extra monitors repeat the last
+path and extra paths stay unused. With any `background.monitor_images` entries, Shell first looks up
+the exact, case-sensitive Qt connector name. Every unmatched display uses the last path in `images`
+regardless of screen order. Each record requires a unique nonempty connector and a string path.
+
+```toml
+[background]
+images = ["~/Pictures/default.jpg"]
+monitor_images = [
+  { connector = "eDP-1", path = "~/Pictures/laptop.jpg" },
+  { connector = "DP-3", path = "" }
+]
+```
+
+Use absolute paths or `~/` and formats supported by `QImageReader`. An empty path explicitly selects
+the solid `surfaceVariant` color, as does a missing fallback or an image that fails to load. Shell
+refreshes on monitor changes and crossfades wallpaper changes at runtime. Invalid edits leave the
+last valid configuration active.
 
 The topbar logo is resolved once at startup, in order: `logo.file` (if it exists and is readable; otherwise a
 warning is logged and this step is skipped) > `logo.generic` (shows the bundled generic tux logo) > a static
@@ -264,6 +277,7 @@ configuration changes are needed. Countdown completion and media player availabi
 | `tray.icon_overrides.<name>.id` | unset | Stable SNI item id |
 | `tray.icon_overrides.<name>.icon` | unset | Existing theme icon name |
 | `tray.icon_overrides.<name>.attention_icon` | unset | Existing theme icon name for `NeedsAttention` |
+| `background.monitor_images` | `[]` | Array of connector and path records |
 | `background.images` | `[]` | Array of image paths (absolute or `~/`-prefixed) |
 | `logo.file` | unset | Path to an image (absolute or `~/`-prefixed); ignored with a warning if unreadable |
 | `logo.generic` | `false` | Boolean; `true` = always show the generic tux logo |

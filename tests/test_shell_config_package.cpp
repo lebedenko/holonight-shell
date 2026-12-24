@@ -175,3 +175,37 @@ TEST(ShellConfigPackageTest, TemperatureMetadataRetainsTheSettingsKelvinChoice) 
   ASSERT_TRUE(decoded);
   EXPECT_EQ(decoded.value->weather.temp_unit, QStringLiteral("kelvin"));
 }
+
+TEST(ShellConfigPackageTest, BackgroundConnectorResolutionAndRoundTrip) {
+  MissingDefaults missing;
+  auto config = parseConfigTable(toml::parse(R"(
+[background]
+images = ["first", "fallback"]
+monitor_images = [{connector="DP-3",path="~/wall.jpg"}, {connector="eDP-1",path=""}]
+)"),
+                                 missing);
+  auto& bg = config.background;
+  for (const QStringList& screens :
+       {QStringList{"eDP-1", "DP-3"}, QStringList{"eDP-1"}, QStringList{"DP-3", "eDP-1"}}) {
+    for (int i = 0; i < screens.size(); ++i)
+      EXPECT_EQ(bg.resolveImage(screens[i], i), screens[i] == "DP-3" ? QDir::homePath() + "/wall.jpg" : QString{});
+  }
+  EXPECT_EQ(bg.resolveImage("dp-3", 0), "fallback");
+  bg.images.clear();
+  EXPECT_TRUE(bg.resolveImage("HDMI-1", 0).isEmpty());
+  bg.monitor_images["quote\""] = "a\\b\n\t\"";
+  QTemporaryDir dir;
+  const auto path = dir.filePath("wall.toml");
+  ASSERT_TRUE(ProductConfigWriter::write(config, path));
+  EXPECT_EQ(parseConfigTable(toml::parse_file(path.toStdString()), missing).background, bg);
+}
+
+TEST(ShellConfigPackageTest, RejectsMalformedBackgroundMappings) {
+  MissingDefaults missing;
+  for (const auto* value :
+       {"1", "[1]", "[{connector='',path='a'}]", "[{connector=1,path='a'}]", "[{connector='X'}]", "[{path='a'}]",
+        "[{connector='X',path=1}]", "[{connector='X',path='a'},{connector='X',path='b'}]"}) {
+    EXPECT_THROW((void)parseConfigTable(toml::parse(std::string("background.monitor_images=") + value), missing),
+                 std::invalid_argument);
+  }
+}

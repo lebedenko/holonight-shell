@@ -51,7 +51,7 @@ Devices without read-back, including the Logitech G PRO X 2 LIGHTSPEED, show Unk
 
 ### Wallpaper
 
-A full-screen surface on the `wlr-layer-shell` background layer, behind the bar. Wallpapers are configured per monitor via `[background] images` — the first image maps to the first monitor, the second to the second, and so on (extra images are ignored; if there are more monitors than images, the last image repeats). Images are cropped to fill (`PreserveAspectCrop`), and runtime config changes crossfade to the new wallpaper. With no image (or a path that fails to load) the surface falls back to the `surfaceVariant` theme color.
+A full-screen surface on the `wlr-layer-shell` background layer, behind the bar. Use [`background.monitor_images`](docs/config.md) to assign wallpapers by connector. Unassigned connectors use the last path in `background.images`. Without named assignments, paths follow Qt screen order and the last path repeats for extra monitors. Images are cropped to fill (`PreserveAspectCrop`), and runtime config changes crossfade to the new wallpaper. With no image (or a path that fails to load) the surface falls back to the `surfaceVariant` theme color.
 
 ### Desktop widgets
 
@@ -603,7 +603,8 @@ count = 5  # accepted: 3-10
 max_items = 3  # accepted: 2-5
 
 [background]
-images = []  # per-monitor wallpapers, in monitor order; empty = solid surfaceVariant fill
+images = []  # ordered paths, empty = solid surfaceVariant fill
+monitor_images = []  # e.g. [{ connector = "DP-3", path = "~/Pictures/external.jpg" }]
 
 [logo]
 # file = "~/my-logo.svg"  # overrides the topbar logo; ignored with a warning if unreadable

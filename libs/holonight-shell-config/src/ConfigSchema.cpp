@@ -2,6 +2,7 @@
 #include <cmath>
 #include <holonight_shell_config/config_schema.h>
 #include <limits>
+#include <set>
 
 namespace HoloNight::ShellConfig {
 namespace {
@@ -77,6 +78,7 @@ std::vector<SettingMetadata> makeMetadata() {
   integer({"bar", "systemtray", "max_items"}, defaults.bar_system_tray.max_items, "Visible tray item count",
           BarSystemTrayConfig::kMinMaxItems, BarSystemTrayConfig::kMaxMaxItems);
   add({"background", "images"}, Config::AggregateValue{"[]"}, "Ordered monitor wallpaper paths");
+  add({"background", "monitor_images"}, Config::AggregateValue{"[]"}, "Wallpapers by monitor connector");
   text({"weather", "provider"}, defaults.weather.provider, "Weather provider", {"open-meteo", "openweathermap"});
   text({"weather", "location_source"}, defaults.weather.location_source, "Weather location source", {"manual", "auto"});
   text({"weather", "api_key"}, defaults.weather.api_key, "Weather provider API key");
@@ -343,6 +345,22 @@ std::vector<Config::Diagnostic> validateConfigTable(const toml::table& table) {
   checkStrings(table["bar"]["statuses"]["order"].node(), "bar.statuses.order", errors);
   checkStrings(table["bar"]["order"].node(), "bar.order", errors);
   checkStrings(table["background"]["images"].node(), "background.images", errors);
+  if (const auto records = table["background"]["monitor_images"]; records) {
+    std::set<std::string> connectors;
+    if (const auto* array = records.as_array()) {
+      for (const auto& record : *array) {
+        const auto connector = toml::node_view{record}["connector"].value<std::string>();
+        if (!record.is_table() || record.as_table()->size() != 2 || !connector ||
+            QString::fromStdString(*connector).trimmed().isEmpty() || !toml::node_view{record}["path"].is_string() ||
+            !connectors.insert(*connector).second) {
+          errors.push_back(invalid("background.monitor_images: expected a unique nonempty connector and string path"));
+          break;
+        }
+      }
+    } else {
+      errors.push_back(invalid("background.monitor_images: expected an array"));
+    }
+  }
   validateWidgets(table.get("widget"), errors);
   validateCollection(table["tray"]["icon_overrides"].node(), "tray.icon_overrides", errors);
   validateCollection(table["calendar"]["caldav"].node(), "calendar.caldav", errors);

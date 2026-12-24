@@ -9,9 +9,8 @@ class QScreen;
 
 // Creates one full-screen wlr-layer-shell surface per monitor on the BACKGROUND layer to host the
 // configured wallpaper. Anchors all four edges, reserves no exclusive zone (-1 spans under the bar),
-// and uses Qt::WindowTransparentForInput so input falls through to windows below. Wallpapers are mapped
-// positionally to monitors; on hotplug or live config reload every surface re-resolves its image from
-// its current index in QGuiApplication::screens().
+// and uses Qt::WindowTransparentForInput so input falls through to windows below. On hotplug or live reload,
+// resolve by connector name or by Qt index for legacy configurations.
 class BackgroundManager : public PerMonitorLayerManager {
   Q_OBJECT
  public:
@@ -28,9 +27,9 @@ class BackgroundManager : public PerMonitorLayerManager {
   void onBackgroundChanged();
 
  private:
-  // file:// URL of the wallpaper for this screen's current positional index, or "" for none.
+  // file:// URL of the wallpaper for this screen, or "" for none.
   [[nodiscard]] QString imageUrlForScreen(QScreen* screen) const;
-  // Push the current positional wallpaper into every live surface (live reload + hotplug re-index).
+  // Push the resolved wallpaper into every live surface (live reload + hotplug re-index).
   void refreshAllWallpapers();
 
   ConfigService* config_service_;

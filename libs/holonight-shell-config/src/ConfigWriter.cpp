@@ -148,6 +148,14 @@ void writeOsd(QTextStream& out, const OsdConfig& cfg) {
 
 }  // namespace
 
+QString BackgroundConfig::monitorImagesToml() const {
+  QStringList records;
+  for (const auto& [connector, path] : monitor_images.asKeyValueRange()) {
+    records << "{ connector = " + tomlQuote(connector) + ", path = " + tomlQuote(path) + " }";
+  }
+  return '[' + records.join(", ") + ']';
+}
+
 bool ProductConfigWriter::write(const ProductConfig& config, const QString& path) {
   QDir dir = QFileInfo(path).absoluteDir();
   if (!dir.mkpath(QStringLiteral("."))) {
@@ -201,7 +209,9 @@ bool ProductConfigWriter::write(const ProductConfig& config, const QString& path
   out << "[background]\n";
   out << "images = ";
   writeStringArray(out, config.background.images);
-  out << " # per-monitor wallpapers, in monitor order; empty = solid color\n\n";
+  out << " # monitor order, or last path as fallback with monitor_images; empty = solid color\n";
+  out << "# Exact connector names, e.g. [{ connector = \"DP-3\", path = \"~/wall.jpg\" }]\n";
+  out << "monitor_images = " << config.background.monitorImagesToml() << "\n\n";
 
   out << "[weather]\n";
   out << "provider = " << tomlQuote(config.weather.provider) << "\n";

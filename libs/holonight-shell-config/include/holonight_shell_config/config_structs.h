@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -72,6 +73,10 @@ struct TrayIconOverridesConfig {
 struct BackgroundConfig {
   // Tilde-expanded absolute image paths, in config order. Empty = solid-color fallback.
   QStringList images;
+  QMap<QString, QString> monitor_images{};
+
+  [[nodiscard]] QString resolveImage(const QString& connector, int monitor_index) const;
+  [[nodiscard]] QString monitorImagesToml() const;
 
   // QStringList comparison is element-wise and order-sensitive, which is required:
   // reordering images reassigns wallpapers to monitors and must register as a change.

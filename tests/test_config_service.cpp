@@ -836,3 +836,22 @@ TEST_F(ConfigServiceTest, WatcherRecoversARecreatedSymlinkTargetOutsideTheConfig
   EXPECT_EQ(svc.barWorkspaces().count, 8);
   EXPECT_TRUE(svc.diagnostics().empty());
 }
+
+TEST_F(ConfigServiceTest, BackgroundMappingReloadRetainsLastValidAssignment) {
+  writeTempConfig(config_path, "background.monitor_images=[{connector='DP-3',path='a'}]");
+  ConfigService svc;
+  QSignalSpy spy(&svc, &ConfigService::backgroundChanged);
+  auto reload = [&](const QByteArray& records) {
+    writeTempConfig(config_path, "background.monitor_images=" + records);
+    QMetaObject::invokeMethod(&svc, "parseFile", Qt::DirectConnection);
+  };
+  reload("[{connector='DP-3',path='a'}]");
+  reload("[{connector='DP-3'}]");
+  EXPECT_FALSE(svc.diagnostics().empty());
+  EXPECT_EQ(svc.background().resolveImage("DP-3", 0), "a");
+  EXPECT_EQ(spy.count(), 0);
+  reload("[{connector='DP-3',path='b'}]");
+  EXPECT_TRUE(svc.diagnostics().empty());
+  EXPECT_EQ(svc.background().resolveImage("DP-3", 1), "b");
+  EXPECT_EQ(spy.count(), 1);
+}
