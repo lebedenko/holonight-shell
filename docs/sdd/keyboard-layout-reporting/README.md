@@ -9,6 +9,10 @@ offers deduplication and uses the same short-code formatter as
 together, then emits one layout update to the OSD. The OSD compares both labels
 so a switch between English variants can show the new variant.
 
+- HoloNight Desktop exposes the full list from the seat keymap and identifies
+  the active row by group index, including variants with the same short code.
+  Version 2 of the keyboard interface enables selection through the installed
+  System Services Compositor client. The bar and OSD still follow seat events.
 - labwc uses a separate Wayland connection with no surfaces. It selects the
   keyboard-capable seat named `seat0`, or the first keyboard-capable seat in
   registry order. For a multi-layout keymap, it waits for a valid group after

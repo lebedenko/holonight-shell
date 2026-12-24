@@ -114,6 +114,8 @@ TEST(LabwcLayoutProviderTest, WaitsForGroupDeduplicatesClearsAndHandlesReplaceme
   wl_display_flush_clients(server.get());
   ASSERT_TRUE(QTest::qWaitFor([&] { return provider.layoutName() == "Ukrainian"; }));
   EXPECT_EQ(changes.count(), 1);
+  EXPECT_EQ(provider.layouts(), QStringList{"Ukrainian"});
+  EXPECT_FALSE(provider.canSwitch());
 
   sendKeymap(seat.keyboard, "ua,us");
   wl_display_flush_clients(server.get());
@@ -123,11 +125,33 @@ TEST(LabwcLayoutProviderTest, WaitsForGroupDeduplicatesClearsAndHandlesReplaceme
   ASSERT_TRUE(QTest::qWaitFor([&] { return provider.layoutName() == "English (US)"; }));
   EXPECT_EQ(changes.count(), 3);
 
+  static const wl_interface desktop{"holonight_keyboard_layout_v1", 1, 0, nullptr, 0, nullptr};
+  auto* capability = wl_global_create(server.get(), &desktop, 1, nullptr, [](wl_client*, void*, uint32_t, uint32_t) {});
+  ASSERT_NE(capability, nullptr);
+  sendKeymap(seat.keyboard, "us,de");
+  wl_keyboard_send_modifiers(seat.keyboard, 5, 0, 0, 0, 1);
+  wl_display_flush_clients(server.get());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return provider.layoutName() == "German"; }));
+  EXPECT_EQ(provider.layouts(), QStringList({"English (US)", "German"}));
+  EXPECT_EQ(provider.activeIndex(), 1);
+  EXPECT_FALSE(provider.canSwitch());  // Version 1 only supports configuration.
+  sendKeymap(seat.keyboard, "ua,de");
+  wl_keyboard_send_modifiers(seat.keyboard, 6, 0, 0, 0, 1);
+  wl_display_flush_clients(server.get());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return provider.layouts() == QStringList({"Ukrainian", "German"}); }));
+  // An intermediate empty label would reset the OSD's previous selection.
+  EXPECT_EQ(changes.count(), 4);
+
+  wl_global_destroy(capability);
+  wl_display_flush_clients(server.get());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return provider.layouts() == QStringList{"German"}; }));
+  EXPECT_EQ(provider.activeIndex(), 0);
+
   wl_seat_send_capabilities(seat.resource, 0);
   wl_display_flush_clients(server.get());
   ASSERT_TRUE(QTest::qWaitFor([&] { return seat.keyboard == nullptr; }));
   EXPECT_TRUE(provider.layoutName().isEmpty());
-  EXPECT_EQ(changes.count(), 4);
+  EXPECT_EQ(changes.count(), 5);
 
   wl_seat_send_capabilities(seat.resource, WL_SEAT_CAPABILITY_KEYBOARD);
   wl_display_flush_clients(server.get());
@@ -137,5 +161,5 @@ TEST(LabwcLayoutProviderTest, WaitsForGroupDeduplicatesClearsAndHandlesReplaceme
   ASSERT_TRUE(QTest::qWaitFor([&] { return provider.layoutName() == "English (US)"; }));
   wl_display_destroy_clients(server.get());
   ASSERT_TRUE(QTest::qWaitFor([&] { return provider.layoutName().isEmpty(); }));
-  EXPECT_EQ(changes.count(), 6);
+  EXPECT_EQ(changes.count(), 7);
 }

@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstring>
 #include <functional>
+#include <holonight_system/compositor/KeyboardLayout.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <vector>
@@ -14,40 +15,21 @@
 #include <xkbcommon/xkbcommon.h>
 
 namespace {
-class LayoutState {
- public:
-  void replaceKeymap(QByteArrayView text);
-  [[nodiscard]] QString layoutName() const;
-  void setGroup(xkb_layout_index_t group) { group_ = group; }
-
- private:
-  using Keymap = std::unique_ptr<xkb_keymap, decltype(&xkb_keymap_unref)>;
-  Keymap keymap_{nullptr, xkb_keymap_unref};
-  xkb_layout_index_t group_{XKB_LAYOUT_INVALID};
-};
-
-void LayoutState::replaceKeymap(QByteArrayView text) {
-  group_ = XKB_LAYOUT_INVALID;
-  keymap_.reset();
-  if (text.empty()) {
-    return;
-  }
+QStringList layoutNames(QByteArrayView text) {
+  if (text.empty()) return {};
   const std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> context{xkb_context_new(XKB_CONTEXT_NO_FLAGS),
                                                                            xkb_context_unref};
-  if (context) {
-    keymap_.reset(xkb_keymap_new_from_buffer(context.get(), text.data(), static_cast<size_t>(text.size()),
-                                             XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS));
+  if (!context) return {};
+  const std::unique_ptr<xkb_keymap, decltype(&xkb_keymap_unref)> keymap{
+      xkb_keymap_new_from_buffer(context.get(), text.data(), static_cast<size_t>(text.size()),
+                                 XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS),
+      xkb_keymap_unref};
+  if (!keymap) return {};
+  QStringList names;
+  for (xkb_layout_index_t i = 0; i < xkb_keymap_num_layouts(keymap.get()); ++i) {
+    names.append(QString::fromUtf8(xkb_keymap_layout_get_name(keymap.get(), i)));
   }
-  if (keymap_ && xkb_keymap_num_layouts(keymap_.get()) == 1) {
-    group_ = 0;
-  }
-}
-
-QString LayoutState::layoutName() const {
-  if (!keymap_ || group_ >= xkb_keymap_num_layouts(keymap_.get())) {
-    return {};
-  }
-  return QString::fromUtf8(xkb_keymap_layout_get_name(keymap_.get(), group_));
+  return names;
 }
 }  // namespace
 
@@ -118,7 +100,7 @@ class LabwcLayoutProvider::Connection {
 
   void disconnect() {
     close();
-    provider_.setLayoutName({});
+    provider_.publish({}, -1);
   }
 
   void flush() {
@@ -142,7 +124,7 @@ class LabwcLayoutProvider::Connection {
     }
     keyboard_ = nullptr;
     selected_ = nullptr;
-    layout_.replaceKeymap({});
+    names_.clear();
   }
 
   void selectKeyboard() {
@@ -157,7 +139,7 @@ class LabwcLayoutProvider::Connection {
     }
 
     releaseKeyboard();
-    provider_.setLayoutName({});
+    provider_.publish({}, -1);
     if (selected != nullptr) {
       selected_ = selected;
       keyboard_ = wl_seat_get_keyboard(selected->proxy);
@@ -174,7 +156,18 @@ class LabwcLayoutProvider::Connection {
   wl_keyboard* keyboard_{nullptr};
   Seat* selected_{nullptr};
   std::vector<std::unique_ptr<Seat>> seats_;
-  LayoutState layout_;
+  void publish(uint32_t group) {
+    if (group >= names_.size()) {
+      provider_.publish({}, -1);
+    } else if (keyboard_layout_global_) {
+      provider_.publish(names_, static_cast<int>(group));
+    } else {
+      provider_.publish({names_.at(group)}, 0);
+    }
+  }
+
+  QStringList names_;
+  uint32_t keyboard_layout_global_{0};
   std::unique_ptr<QSocketNotifier> read_;
   std::unique_ptr<QSocketNotifier> write_;
 };
@@ -182,7 +175,9 @@ class LabwcLayoutProvider::Connection {
 const wl_registry_listener LabwcLayoutProvider::Connection::registry_listener_{
     .global =
         [](void* data, wl_registry* registry, uint32_t global_name, const char* interface, uint32_t version) {
-          if (std::strcmp(interface, wl_seat_interface.name) == 0) {
+          if (std::strcmp(interface, "holonight_keyboard_layout_v1") == 0) {
+            static_cast<Connection*>(data)->keyboard_layout_global_ = global_name;
+          } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
             auto& connection = *static_cast<Connection*>(data);
             auto* proxy = static_cast<wl_seat*>(
                 wl_registry_bind(registry, global_name, &wl_seat_interface, std::min(version, 7U)));
@@ -208,6 +203,11 @@ const wl_registry_listener LabwcLayoutProvider::Connection::registry_listener_{
     .global_remove =
         [](void* data, wl_registry*, uint32_t global_name) {
           auto& connection = *static_cast<Connection*>(data);
+          if (connection.keyboard_layout_global_ == global_name) {
+            connection.keyboard_layout_global_ = 0;
+            const auto name = connection.provider_.layoutName();
+            if (!name.isEmpty()) connection.provider_.publish({name}, 0);
+          }
           for (const auto& seat : connection.seats_) {
             if (seat->id == global_name) {
               seat->keyboard_capable = false;
@@ -229,16 +229,19 @@ const wl_keyboard_listener LabwcLayoutProvider::Connection::keyboard_listener_{
               if (bytes.back() == '\0') {
                 bytes.chop(1);
               }
-              connection.layout_.replaceKeymap(bytes);
+              connection.names_ = layoutNames(bytes);
               munmap(text, size);
             } else {
-              connection.layout_.replaceKeymap({});
+              connection.names_.clear();
             }
           } else {
-            connection.layout_.replaceKeymap({});
+            connection.names_.clear();
           }
           ::close(descriptor);
-          connection.provider_.setLayoutName(connection.layout_.layoutName());
+          // HoloNight WM follows keymap replacement with the active group.
+          // Clearing availability between them would silently re-prime the OSD.
+          if (connection.keyboard_layout_global_ && connection.names_.size() > 1) return;
+          connection.publish(connection.names_.size() == 1 ? 0 : XKB_LAYOUT_INVALID);
         },
     .enter = [](void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) {},
     .leave = [](void*, wl_keyboard*, uint32_t, wl_surface*) {},
@@ -246,8 +249,7 @@ const wl_keyboard_listener LabwcLayoutProvider::Connection::keyboard_listener_{
     .modifiers =
         [](void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t group) {
           auto& connection = *static_cast<Connection*>(data);
-          connection.layout_.setGroup(group);
-          connection.provider_.setLayoutName(connection.layout_.layoutName());
+          connection.publish(group);
         },
     .repeat_info = [](void*, wl_keyboard*, int32_t, int32_t) {},
 };
@@ -257,6 +259,35 @@ LabwcLayoutProvider::~LabwcLayoutProvider() = default;
 
 void LabwcLayoutProvider::start() {
   if (!connection_) {
+    controls_ = KeyboardLayout::create(this);
+    if (controls_) {
+      connect(controls_, &KeyboardLayout::changed, this, &LabwcLayoutProvider::layoutsChanged);
+      connect(controls_, &KeyboardLayout::result, this, [this](KeyboardLayout::Result result) {
+        emit selectionFinished(result == KeyboardLayout::Result::Success ? QString{}
+                                                                         : tr("Could not switch keyboard layout."));
+      });
+    }
     connection_ = std::make_unique<Connection>(*this);
   }
+}
+
+void LabwcLayoutProvider::publish(const QStringList& names, int active) {
+  if (layouts_ == names && active_index_ == active) return;
+  layouts_ = names;
+  active_index_ = active;
+  setLayoutName(names.value(active));
+  emit layoutsChanged();
+}
+
+bool LabwcLayoutProvider::canSwitch() const {
+  return controls_ && controls_->canSelect() && layouts_.size() > 1 &&
+         controls_->snapshot().layouts.size() == layouts_.size();
+}
+
+void LabwcLayoutProvider::selectLayout(int index) {
+  if (!canSwitch() || index < 0 || index >= layouts_.size()) {
+    emit selectionFinished(tr("Keyboard layout is unavailable."));
+    return;
+  }
+  controls_->selectLayout(controls_->snapshot().generation, index, layouts_.at(index));
 }

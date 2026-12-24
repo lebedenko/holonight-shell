@@ -548,6 +548,10 @@ session's instance from their own startup configuration.
 
 ## Keyboard layout indicator
 
+On HoloNight Desktop, open the top bar keyboard indicator to see all configured
+layouts and select one for the current application, window or session. Change
+the order, default and switching mode in **Settings → Keyboard**.
+
 The top bar and layout OSD follow switches configured in labwc, Sway, or
 Hyprland. On labwc, the indicator can first appear after a modifier change
 when multiple layouts are configured. On Sway, the shell follows the keyboard
