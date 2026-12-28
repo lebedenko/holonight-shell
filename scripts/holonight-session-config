@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 
@@ -189,7 +190,8 @@ def preflight(compositor, selected, config_home, data):
                 inspect_command(shlex.join(rest), path, number, depth + 1)
                 continue
             client = name == 'holonight-shell' and len(words) == 2 and words[1] in (
-                '--toggle-launcher', '--toggle-window-overview', '--toggle-workspace-overview')
+                '--toggle-launcher', '--toggle-window-overview', '--toggle-workspace-overview',
+                '--toggle-clipboard', '--open-sidebar')
             service_start = (name == 'systemctl' and
                              (any(w in ('start', 'restart', 'try-restart') for w in words[1:])
                               or ('enable' in words[1:] and '--now' in words[1:])))
@@ -225,6 +227,56 @@ def preflight(compositor, selected, config_home, data):
         raise ValueError('\n'.join(errors))
 
 
+# The fragment returns data. Only the compositor can inspect the actual
+# handles after all personal modules have run, including on each reload.
+PERSONAL_HYPRLAND = '''
+-- HoloNight personal shortcuts v1
+local bind, native = hl.bind, {}
+hl.bind = function(...)
+    local handle = bind(...)
+    native[#native + 1] = handle
+    return handle
+end
+local ok, err = pcall(function() require("hyprland") end)
+hl.bind = bind
+if not ok then error(err, 0) end
+
+local function ordinary(h)
+    return h.submap == "" and not next(h.devices) and
+        not (h.locked or h.release or h.repeating or h.non_consuming or h.transparent or
+             h.ignore_mods or h.dont_inhibit or h.long_press or h.submap_universal or
+             h.click or h.drag or h.allow_input_capture or h.mouse or h.catchall or h.auto_consuming)
+end
+
+local function register(candidate)
+    local owner, suffix = nil, ""
+    for _, h in ipairs(native) do
+        if h:is_enabled() and (h.ignore_mods or h.modmask == candidate.mask) then
+            local physical = h.keycode > 0
+            if h.catchall or (physical and h.keycode == candidate.code) or
+               (not physical and type(h.key) == "string" and h.key:lower() == candidate.key) then
+                if owner or not candidate.approved or not ordinary(h) then return end
+                owner = h
+                suffix = physical and " [code]" or " [symbol]"
+            end
+        end
+    end
+    if owner then owner:remove() end
+    bind(candidate.keys, candidate.dispatch, { description = "HoloNight managed: " .. candidate.id .. suffix })
+end
+
+local candidates = dofile(%s)
+if candidates then
+    local options = hl.get_config("input.kb_options") or ""
+    for _, candidate in ipairs(candidates) do
+        if candidate.combo ~= "Super+space" or not options:find("grp:win_space_toggle", 1, true) then
+            register(candidate)
+        end
+    end
+end
+'''
+
+
 def main():
     arguments = sys.argv[1:]
     check = '--check' in arguments
@@ -246,16 +298,36 @@ def main():
     if runtime.is_symlink() or runtime.stat().st_uid != os.getuid():
         raise ValueError('runtime directory must be owned by the current user and not a symlink')
     destination = Path(tempfile.mkdtemp(prefix='session-', dir=runtime))
+    # Keep a stable include for first activation and subsequent live saves.
+    # A broken profile must not make the user's native session unbootable.
+    fragment = destination / ('shortcuts.lua' if compositor == 'hyprland' else 'shortcuts.conf')
+    source = ':bundled:' if native.is_relative_to(data) else str(native.absolute())
+    (destination / 'shortcuts.native').write_text(source)
+    bindings = ''
+    if (config_home / 'holonight/shortcuts.toml').is_file():
+        try:
+            bindings = subprocess.run(['holonight-shortcut', 'render', compositor, source],
+                                      stdout=subprocess.PIPE, text=True,
+                                      check=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f'holonight-session-config: shortcuts inactive: {error}', file=sys.stderr)
+    fragment.write_text(bindings)
     if compositor == 'hyprland':
         config = destination / 'hyprland.lua'
         text = 'hl.config({ misc = { disable_xdg_env_checks = true } })\n'
         patterns = f'{native.parent}/?.lua;{native.parent}/?/init.lua;'
         text += 'package.path = ' + json.dumps(patterns, ensure_ascii=False) + ' .. package.path\n'
-        text += 'require("hyprland")\n'
+        quoted = json.dumps(str(fragment), ensure_ascii=False)
+        if source == ':bundled:':
+            text += 'require("hyprland")\n'
+            text += 'dofile(' + quoted + ')\n'
+        else:
+            text += PERSONAL_HYPRLAND % quoted
         text += 'hl.on("hyprland.start", function() hl.exec_cmd("holonight-session-finalize hyprland") end)\n'
     else:
         config = destination / 'sway.conf'
         text = 'include ' + json.dumps(str(native), ensure_ascii=False) + '\n'
+        text += 'include shortcuts.conf\n'
         text += 'exec holonight-session-finalize sway\n'
     config.write_text(text)
     print(config)

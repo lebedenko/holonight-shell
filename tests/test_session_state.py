@@ -93,6 +93,7 @@ class SessionState(unittest.TestCase):
             root = Path(directory)
             values = {'WAYLAND_DISPLAY': 'wayland-1', 'SWAYSOCK': '/tmp/sway socket',
                       'XDG_CURRENT_DESKTOP': 'HoloNight:Sway', 'QT_QPA_PLATFORMTHEME': '',
+                      'HOLONIGHT_SESSION_RUN_DIR': directory + '/holonight/session-test',
                       'XCURSOR_THEME': 'Україна \\ " \' $(touch ' + directory + '/executed)\nnext line'}
             bus = root / 'busctl'
             bus.write_text('#!/usr/bin/env python3\nimport json\nprint(' + repr(json.dumps({'type': 'as', 'data': [k+'='+v for k,v in values.items()]})) + ')\n')

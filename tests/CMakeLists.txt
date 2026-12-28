@@ -21,6 +21,10 @@ add_test(NAME test_qt_compatibility
   COMMAND ${HOLONIGHT_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_qt_compatibility.py
 )
 
+add_test(NAME test_shortcuts
+  COMMAND ${HOLONIGHT_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_shortcuts.py $<TARGET_FILE:holonight-shortcut>
+)
+
 add_test(NAME test_managed_sessions
   COMMAND ${HOLONIGHT_TEST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_managed_sessions.py
 )

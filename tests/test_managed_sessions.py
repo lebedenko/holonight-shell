@@ -412,6 +412,15 @@ assert(commands[2] == "holonight-session-finalize hyprland")
         text = Path(result.stdout.strip()).read_text()
         self.assertIn(str(native), text)
         self.assertNotIn('hl.bind(', text)
+        harness = self.root / 'failed-load.lua'
+        harness.write_text('''
+local function bind() end
+hl = {config = function() end, bind = bind}
+local ok, err = pcall(dofile, arg[1])
+assert(not ok and err:find("broken personal config", 1, true))
+assert(hl.bind == bind)
+''')
+        subprocess.run(['lua', harness, result.stdout.strip()], env=environment, check=True)
         if shutil.which('Hyprland'):
             checked = subprocess.run([shutil.which('Hyprland'), '--verify-config', '-c', result.stdout.strip()],
                                      env=environment, capture_output=True, text=True)

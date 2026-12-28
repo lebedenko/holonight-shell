@@ -201,6 +201,11 @@ add_subdirectory(qml/Authentication)
 add_subdirectory(apps/shell)
 add_subdirectory(apps/authentication)
 
+add_executable(holonight-shortcut apps/shortcut/main.cpp)
+target_link_libraries(holonight-shortcut PRIVATE holonight_services HoloNightSystem::Compositor HoloNight::Config)
+set_target_properties(holonight-shortcut PROPERTIES INSTALL_RPATH "$<TARGET_PROPERTY:holonight-shell,INSTALL_RPATH>")
+install(TARGETS holonight-shortcut RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
 if(HOLONIGHT_SHELL_PROFILE_SYMBOLS)
   foreach(target IN ITEMS holonight-shell holonight_app holonight_core holonight_services
                           holonight_surfaces holonight_platform holonight_compositor

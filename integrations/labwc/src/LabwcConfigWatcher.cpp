@@ -65,6 +65,9 @@ void LabwcConfigWatcher::reconcile() {
   }
   for (const auto& name : {"/rc.xml", "/menu.xml", "/themerc-override"}) watch(directory_ + name);
   watch(appearance_);
+  const auto config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/holonight/";
+  watch(config + "shortcuts.toml");
+  watch(config + "keyboard.ini");
   pending_digest_ = nativeDigest();
   QStringList args{"labwc-render", "--appearance", appearance_, "--json"};
   if (native_digest_ != pending_digest_) args << "--reload-native";

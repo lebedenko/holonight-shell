@@ -49,6 +49,7 @@ except (ValueError, TypeError, AttributeError, KeyError):
 
 [[ $# -eq 1 ]] || die "expected compositor hyprland, sway, labwc, or desktop"
 compositor="$1"
+session_variant="$1"
 case "${compositor}" in hyprland|sway|labwc|desktop) ;; *) die "expected compositor hyprland, sway, labwc, or desktop" ;; esac
 
 if [[ "${compositor}" == hyprland ]]; then
@@ -78,7 +79,7 @@ defaults="@CMAKE_INSTALL_FULL_DATADIR@/holonight/session/holonight-session-defau
 [[ "$defaults" != '@'* ]] || defaults="$script_directory/holonight-session-defaults"
 . "$defaults"
 have_command "${executable}" || die "${executable} was not found in PATH"
-stale_vars+=(HOLONIGHT_LABWC_CONFIG_DIR HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR HOLONIGHT_LABWC_EFFECTIVE_CONFIG)
+stale_vars+=(HOLONIGHT_SESSION_RUN_DIR HOLONIGHT_LABWC_VARIANT HOLONIGHT_LABWC_CONFIG_DIR HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR HOLONIGHT_LABWC_EFFECTIVE_CONFIG)
 unset "${stale_vars[@]}"
 case "$compositor" in
   hyprland) identity=HoloNight-Hyprland:HoloNight:Hyprland ;;
@@ -116,6 +117,7 @@ case "$mode" in
     systemctl --user cat xdg-desktop-portal.service >/dev/null 2>&1 || warn "install xdg-desktop-portal for desktop portals"
     config="$(holonight-session-config "$compositor")" || die "could not prepare managed configuration"
     if [[ "$compositor" == labwc ]]; then
+      export HOLONIGHT_LABWC_VARIANT="$session_variant"
       export HOLONIGHT_LABWC_CONFIG_DIR="$config"
       export HOLONIGHT_LABWC_PACKAGED_CONFIG_DIR="$installation_datadir/holonight/session/labwc"
       if [[ "$defaults" == "$script_directory/holonight-session-defaults" ]]; then
