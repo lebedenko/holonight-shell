@@ -44,6 +44,8 @@ class CalendarEventModel final : public QAbstractListModel {
     RelatedToRole,
     ResourcesRole,
     AlarmsRole,
+    CalendarIdRole,
+    CalendarColorRole,
   };
   Q_ENUM(Roles)
 

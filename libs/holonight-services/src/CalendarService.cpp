@@ -39,6 +39,10 @@ QAbstractListModel* CalendarService::upcomingEvents() const {
   return sync_manager_->eventModel();
 }
 
+QString CalendarService::indicatorColor(const QString& value, const QString& background) const {
+  return CalendarColors::contrast(value, background);
+}
+
 void CalendarService::notifySidebarOpened() {
   if (sync_manager_ != nullptr) {
     sync_manager_->notifySidebarOpened();
@@ -103,12 +107,14 @@ void CalendarService::onCalendarConfigChanged() {
   };
   for (const auto& acct : cal_cfg.caldav_accounts) {
     if (!credentials_) credentials_ = std::make_unique<LibsecretCredentialStorage>();
+    sync_manager_->setColors("caldav:" + acct.account_name, acct.colors);
     reconcile("caldav:" + acct.account_name,
               {acct.url, acct.username, acct.password_keyring_key, QJsonArray::fromStringList(acct.include),
                QJsonArray::fromStringList(acct.exclude)},
               [&] { return std::make_unique<CalDavProvider>(acct, credentials_.get()); });
   }
   for (const auto& acct : cal_cfg.ics_accounts) {
+    sync_manager_->setColors("ics:" + acct.account_name, acct.colors);
     reconcile("ics:" + acct.account_name,
               acct.url_keyring_key.isEmpty() ? QJsonArray{acct.url} : QJsonArray{acct.hostname, acct.url_keyring_key},
               [&] { return std::make_unique<IcsProvider>(acct); });
@@ -137,6 +143,8 @@ QVariantList CalendarService::eventsForDates(const QString& first_date, const QS
     const auto last = end > start ? end.addMSecs(-1).date() : start.date();
     result.append(QVariantMap{{"firstDate", start.date().toString(Qt::ISODate)},
                               {"lastDate", last.toString(Qt::ISODate)},
+                              {"calendarId", event.calendarId()},
+                              {"calendarColor", event.calendar_color},
                               {"startTime", start},
                               {"title", event.title},
                               {"location", event.location},

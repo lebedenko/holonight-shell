@@ -1,3 +1,4 @@
+#include <QRegularExpression>
 #include <QUrl>
 
 #include <algorithm>
@@ -309,6 +310,16 @@ void validateCollection(const toml::node* node, const std::string& name, std::ve
       if (secure ? (!hasText(*entry, "hostname") || entry->contains("url") || host.host().isEmpty())
                  : (!hasText(*entry, "url") || (name == "calendar.caldav" && !hasText(*entry, "username")))) {
         errors.push_back(invalid(entry_name + ": missing required account fields"));
+      }
+      checkStrings(entry->get("colors"), entry_name + ".colors", errors);
+      if (const auto* colors = (*entry)["colors"].as_array()) {
+        static const QRegularExpression dav("^[a-f0-9]{64}=#[0-9a-fA-F]{6}$");
+        static const QRegularExpression ics("^default=#[0-9a-fA-F]{6}$");
+        for (const auto& item : *colors) {
+          auto value = QString::fromStdString(item.value_or(std::string{}));
+          if (!(name == "calendar.ics" ? ics : dav).match(value).hasMatch())
+            errors.push_back(invalid(entry_name + ": invalid calendar color"));
+        }
       }
       checkStrings(entry->get("include"), entry_name + ".include", errors);
       checkStrings(entry->get("exclude"), entry_name + ".exclude", errors);

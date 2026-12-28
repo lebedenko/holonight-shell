@@ -51,6 +51,7 @@ class CalendarService : public QObject, public IActivityGate {
   [[nodiscard]] UpcomingState upcomingState() const { return upcoming_state_; }
   [[nodiscard]] QString lastError() const { return last_error_; }
 
+  Q_INVOKABLE QString indicatorColor(const QString& value, const QString& background) const;
   Q_INVOKABLE void notifySidebarOpened();
   [[nodiscard]] Q_INVOKABLE QVariantList eventsForDates(const QString& first_date, const QString& end_date) const;
 

@@ -2,6 +2,7 @@
 
 #include "ICalParser.h"
 
+#include <QCryptographicHash>
 #include <QDomDocument>
 #include <QLoggingCategory>
 #include <QNetworkRequest>
@@ -64,7 +65,8 @@ QString buildPropfindBody() {
   return QStringLiteral(
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
       "<D:propfind xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\">"
-      "  <D:prop><D:current-user-principal/><C:calendar-home-set/><D:resourcetype/><D:displayname/></D:prop>"
+      "  <D:prop><D:current-user-principal/><C:calendar-home-set/><D:resourcetype/><D:displayname/><A:calendar-color "
+      "xmlns:A=\"http://apple.com/ns/ical/\"/></D:prop>"
       "</D:propfind>");
 }
 
@@ -158,7 +160,13 @@ std::expected<QList<CalDavProvider::Collection>, SyncError> CalDavProvider::disc
     if (path.isEmpty() || !sameOrigin(server, target)) return invalid;
     auto name = property(item, "displayname").text().trimmed();
     if (name.isEmpty()) name = target.adjusted(QUrl::StripTrailingSlash).fileName();
-    if (!name.isEmpty()) collections.append({target.toString(), name});
+    if (name.contains("://") || name.startsWith('/')) name = QStringLiteral("Calendar %1").arg(i + 1);
+    auto normalized = target.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash | QUrl::RemoveFragment);
+    if (normalized.port() == (normalized.scheme() == "https" ? 443 : 80)) normalized.setPort(-1);
+    const auto id =
+        QString::fromLatin1(QCryptographicHash::hash(normalized.toEncoded(), QCryptographicHash::Sha256).toHex());
+    auto color = CalendarColors::normalize(property(item, "calendar-color", "http://apple.com/ns/ical/").text());
+    if (!name.isEmpty()) collections.append({target.toString(), name, id, color});
   }
   if (collections.isEmpty()) return invalid;
   return collections;
@@ -216,7 +224,9 @@ std::expected<QList<CalendarEvent>, SyncError> CalDavProvider::fetchEvents(const
 
   QList<CalendarEvent> all_events;
 
+  collections_.clear();
   for (const auto& collection : *calendars_result) {
+    collections_.append({collection.id, collection.name, collection.remote_color});
     if ((!config_.include.isEmpty() && !config_.include.contains(collection.name)) ||
         config_.exclude.contains(collection.name))
       continue;
@@ -227,6 +237,7 @@ std::expected<QList<CalendarEvent>, SyncError> CalDavProvider::fetchEvents(const
     }
     for (const auto& evt : *events_result) {
       all_events << evt;
+      all_events.last().collection_id = collection.id;
     }
   }
 

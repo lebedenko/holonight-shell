@@ -27,5 +27,14 @@ timestamp (empty before success) and a sanitized error. Refresh on
 `SourcesChanged()`. `SyncNow(s type, s account) → b` bypasses backoff while
 respecting activity gates. No URLs, credentials or events cross this interface.
 
+Schema 7 adds a collection key to events and stores collection names and remote
+colors separately. Old CalDAV events retain an empty collection until the first
+successful sync. Calendar1 Sources adds collections with id, name and remote.
+CalDAV IDs hash normalized collection URLs, scoped by provider and account.
+ICS uses default within its account. The colors array contains id=#RRGGBB
+overrides. Accent bars and dots identify calendars. The client resolves overrides,
+remote colors and deterministic palette hues in order and adjusts markers to
+3:1 contrast on the current surface. Colors never enter sync fingerprints.
+
 Verify with the installed client consumer, calendar service and HTTP tests,
 and the offscreen sidebar transition test. Recurrence expansion remains separate.

@@ -14,6 +14,8 @@
 #include <QFile>
 #include <QMutex>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -58,7 +60,7 @@ TEST(CalendarEventModel, RoleNamesExposeQmlContract) {
   EXPECT_EQ(roles.value(CalendarEventModel::RelatedToRole), "relatedTo");
   EXPECT_EQ(roles.value(CalendarEventModel::ResourcesRole), "resources");
   EXPECT_EQ(roles.value(CalendarEventModel::AlarmsRole), "alarms");
-  EXPECT_EQ(roles.size(), 30);
+  EXPECT_EQ(roles.size(), 32);
 }
 
 // ---------------------------------------------------------------------------
@@ -1264,4 +1266,61 @@ TEST(CalendarServiceTest, LiveConfigurationAndStatusContract) {
   EXPECT_EQ(changed.size(), 2);
   qunsetenv("XDG_CACHE_HOME");
   qunsetenv("XDG_CONFIG_HOME");
+}
+
+TEST(CalendarColors, RemotePropertiesAndContrast) {
+  EXPECT_EQ(
+      ICalParser::calendarColor("BEGIN:VCALENDAR\nBEGIN:VEVENT\nCOLOR:red\nEND:VEVENT\nCOLOR:blue\nEND:VCALENDAR"),
+      "#0000ff");
+  EXPECT_EQ(
+      ICalParser::calendarColor("BEGIN:VCALENDAR\nCOLOR:invalid\nX-APPLE-CALENDAR-COLOR:#abcdef88\nEND:VCALENDAR"),
+      "#abcdef");
+  EXPECT_TRUE(
+      ICalParser::calendarColor("BEGIN:VCALENDAR\nBEGIN:VEVENT\nCOLOR:red\nEND:VEVENT\nEND:VCALENDAR").isEmpty());
+  EXPECT_NE(CalendarColors::contrast("#ffffff", "#ffffff"), "#ffffff");
+  EXPECT_NE(CalendarColors::contrast("#000000", "#000000"), "#000000");
+}
+
+TEST(CalendarCacheTest, PreservesV6EventsAndSeparatesCollections) {
+  QTemporaryDir dir;
+  auto path = dir.filePath("calendar.sqlite");
+  CalendarCache cache;
+  ASSERT_TRUE(cache.open(path));
+  auto events = ICalParser::parseEvents(kBasicVevent, "work", "caldav");
+  ASSERT_TRUE(cache.upsertEvents(events));
+  cache.close();
+  {
+    auto db = QSqlDatabase::addDatabase("QSQLITE", "upgrade");
+    db.setDatabaseName(path);
+    ASSERT_TRUE(db.open());
+    QSqlQuery q(db);
+    ASSERT_TRUE(q.exec("CREATE TABLE legacy AS SELECT * FROM events"));
+    ASSERT_TRUE(q.exec("ALTER TABLE legacy DROP COLUMN collection_id"));
+    ASSERT_TRUE(q.exec("DROP TABLE events"));
+    ASSERT_TRUE(q.exec("ALTER TABLE legacy RENAME TO events"));
+    ASSERT_TRUE(q.exec("DROP TABLE collections"));
+    ASSERT_TRUE(q.exec("UPDATE schema_version SET version=6"));
+    db.close();
+  }
+  QSqlDatabase::removeDatabase("upgrade");
+  ASSERT_TRUE(cache.open(path));
+  auto read = [&] { return cache.queryRange(events.first().start_time, events.first().end_time); };
+  ASSERT_EQ(read().size(), 1);
+  EXPECT_EQ(read().first().title, "Team Meeting");
+  events.first().collection_id = "a";
+  auto other = events.first();
+  other.collection_id = "b";
+  events.append(other);
+  ASSERT_TRUE(cache.replaceCollections("caldav", "work", {{"a", "Work", "#112233"}, {"b", "Other", {}}}));
+  ASSERT_TRUE(cache.upsertEvents(events));
+  ASSERT_TRUE(cache.reconcileAccountEvents("caldav", "work", events));
+  ASSERT_EQ(read().size(), 2);
+  ASSERT_TRUE(cache.reconcileAccountEvents("caldav", "work", {events.first()}));
+  ASSERT_EQ(read().size(), 1);
+  EXPECT_EQ(read().first().calendar_color, "#112233");
+  cache.setColors("caldav:work", {"a=#abcdef"});
+  ASSERT_TRUE(cache.replaceCollections("caldav", "work", {{"a", "Renamed", "#112233"}}));
+  EXPECT_EQ(read().first().calendar_color, "#abcdef");
+  cache.setColors("caldav:work", {});
+  EXPECT_EQ(read().first().calendar_color, "#112233");
 }

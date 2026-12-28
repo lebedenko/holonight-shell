@@ -62,7 +62,7 @@ install(FILES
 )
 
 # The standalone provider build also ships a separate, opt-in client package.
-find_package(Qt6 6.11 REQUIRED COMPONENTS Network Concurrent Xml)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Network Concurrent Xml Gui)
 if(NOT TARGET PkgConfig::LIBSECRET)
     pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
 endif()
@@ -70,13 +70,14 @@ set(calendar_dir "${CMAKE_CURRENT_SOURCE_DIR}/../holonight-services/src/calendar
 add_library(holonight_calendar_client STATIC
     ${calendar_dir}/CalDavProvider.cpp
     ${calendar_dir}/IcsProvider.cpp
+    ${calendar_dir}/CalendarColors.cpp
     ${calendar_dir}/ICalParser.cpp
     ${calendar_dir}/HttpSyncClient.cpp
     ${calendar_dir}/LibsecretCredentialStorage.cpp
 )
 set_target_properties(holonight_calendar_client PROPERTIES EXPORT_NAME Client)
 target_link_libraries(holonight_calendar_client PUBLIC HoloNightShellConfig::Config Qt6::Network Qt6::Concurrent
-    PRIVATE Qt6::Xml PkgConfig::LIBSECRET)
+    PRIVATE Qt6::Gui Qt6::Xml PkgConfig::LIBSECRET)
 target_include_directories(holonight_calendar_client PUBLIC
     $<BUILD_INTERFACE:${calendar_dir}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/holonight_calendar>)

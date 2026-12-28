@@ -116,6 +116,7 @@ struct CalendarCaldavAccountConfig {
   QStringList include;           // empty = include all calendars
   QStringList exclude;           // applied after include filter
 
+  QStringList colors{};
   bool operator==(const CalendarCaldavAccountConfig&) const = default;
 };
 
@@ -126,6 +127,7 @@ struct CalendarIcsAccountConfig {
 
   QString hostname{};
   QString url_keyring_key{};
+  QStringList colors{};
   bool operator==(const CalendarIcsAccountConfig&) const = default;
 };
 

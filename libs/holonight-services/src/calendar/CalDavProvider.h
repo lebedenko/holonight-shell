@@ -29,6 +29,8 @@ class CalDavProvider final : public ICalendarProvider {
   struct Collection {
     QString url;
     QString name;
+    QString id;
+    QString remote_color;
   };
   [[nodiscard]] std::expected<QList<Collection>, SyncError> discover(const QString& password) const;
 

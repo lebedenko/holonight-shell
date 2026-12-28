@@ -10,6 +10,7 @@
 // Thread-safe: pure static utility with no mutable state.
 class ICalParser {
  public:
+  static QString calendarColor(const QString& text);
   // Parses iCalendar text and returns all valid VEVENT instances found.
   // Events with missing UID or DTSTART are skipped (qCDebug logged).
   // RRULE properties are silently ignored (out of scope per design).

@@ -102,7 +102,8 @@ QVariantMap CalendarSyncManager::statuses() const {
   QVariantMap result;
   for (const auto& key : providers_.keys()) {
     const auto state = cache_.loadSyncState(key.first, key.second);
-    result.insert(key.first + ":" + key.second, QVariantMap{{"offline", offline_.contains(key)},
+    result.insert(key.first + ":" + key.second, QVariantMap{{"collections", cache_.collections(key.first, key.second)},
+                                                            {"offline", offline_.contains(key)},
                                                             {"busy", in_progress_.value(key)},
                                                             {"last", state.last_sync_time.toString(Qt::ISODate)},
                                                             {"error", errors_.value(key)}});
@@ -209,7 +210,8 @@ void CalendarSyncManager::onSyncFinished(const QString& provider_type, const QSt
     return;
   }
 
-  if (!cache_.upsertEvents(*result) || !cache_.reconcileAccountEvents(provider_type, account, *result)) {
+  if (!cache_.replaceCollections(provider_type, account, providers_.value(key)->collections()) ||
+      !cache_.upsertEvents(*result) || !cache_.reconcileAccountEvents(provider_type, account, *result)) {
     handle_error(SyncError{
         .kind = SyncError::Kind::StorageError,
         .message = QStringLiteral("Failed to persist calendar sync results"),

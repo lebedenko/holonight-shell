@@ -11,6 +11,18 @@ struct DateRange {
   QDateTime end_utc;
 };
 
+struct CalendarCollection {
+  QString id;
+  QString name;
+  QString remote_color;
+};
+
+namespace CalendarColors {
+QString normalize(QString value);
+QString resolve(const QString& account, const QString& collection, const QString& remote, const QStringList& overrides);
+QString contrast(const QString& value, const QString& background);
+}  // namespace CalendarColors
+
 struct CalendarEvent {
   QString uid;
   QString provider_type;  // "caldav" | "ics"
@@ -47,6 +59,9 @@ struct CalendarEvent {
   QStringList resources;
   QStringList alarms;
 
+  QString collection_id{};
+  QString calendar_color{};
+  QString calendarId() const { return provider_type + ":" + account_name + ":" + collection_id; }
   bool operator==(const CalendarEvent&) const = default;
 };
 

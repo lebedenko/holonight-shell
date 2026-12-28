@@ -37,6 +37,10 @@ class ICalendarProvider {
   // ICS: HTTP GET + parse full feed (filter by range in-memory).
   [[nodiscard]] virtual std::expected<QList<CalendarEvent>, SyncError> fetchEvents(const DateRange& range) = 0;
 
+  // Read only after the worker has completed a successful fetch.
+  const QList<CalendarCollection>& collections() const { return collections_; }
+
  protected:
+  QList<CalendarCollection> collections_;
   ICalendarProvider() = default;
 };

@@ -40,6 +40,12 @@ ColumnLayout {
             id: eventRow
             required property var modelData
             Layout.fillWidth: true
+            Rectangle {
+                implicitWidth: 8
+                implicitHeight: 8
+                radius: width / 2
+                color: CalendarService.indicatorColor(eventRow.modelData.calendarColor, HoloniightPalette.surface.toString())
+            }
             HnLabel {
                 rawText: eventRow.modelData.isAllDay ? qsTr("All day") : Qt.formatTime(eventRow.modelData.startTime, "hh:mm")
                 color: HoloniightPalette.textSecondary

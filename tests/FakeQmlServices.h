@@ -1102,6 +1102,7 @@ class FakeCalendarService : public QObject {
   bool configured_{false};
   int state_{Ready};
   [[nodiscard]] QString lastError() const { return {}; }
+  Q_INVOKABLE QString indicatorColor(const QString& value, const QString&) const { return value; }
   Q_INVOKABLE void notifySidebarOpened() {}
   Q_INVOKABLE QVariantList eventsForDates(const QString&, const QString&) const { return calendar_events_; }
 

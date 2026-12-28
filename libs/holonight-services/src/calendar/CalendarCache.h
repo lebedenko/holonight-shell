@@ -3,11 +3,13 @@
 #include "CalendarTypes.h"
 
 #include <QDateTime>
+#include <QHash>
 #include <QList>
 #include <QString>
+#include <QVariantList>
 
 // SQLite-backed local cache for calendar events.
-// Schema version 6 — WAL mode, file at $XDG_CACHE_HOME/holonight-shell/calendar/calendar.sqlite.
+// Schema version 7 — WAL mode, file at $XDG_CACHE_HOME/holonight-shell/calendar/calendar.sqlite.
 // Retains events from (now - 30d) to (now + 180d); pruned after each sync.
 // Use a separate CalendarCache instance per thread (UUID-named QSqlDatabase connection).
 class CalendarCache {
@@ -30,7 +32,11 @@ class CalendarCache {
 
   [[nodiscard]] QList<CalendarEvent> queryDates(const QDate& first, const QDate& end) const;
 
-  // Inserts or replaces events. Primary key is (uid, provider_type, account_name).
+  void setColors(const QString& account, const QStringList& colors) { colors_[account] = colors; }
+  bool replaceCollections(const QString& type, const QString& account, const QList<CalendarCollection>& collections);
+  QVariantList collections(const QString& type, const QString& account) const;
+
+  // Inserts or replaces events within a provider, account and collection.
   bool upsertEvents(const QList<CalendarEvent>& events);
 
   // Upserts the account row and returns whether the config_hash changed (triggers cache invalidation).
@@ -77,6 +83,7 @@ class CalendarCache {
   [[nodiscard]] QList<CalendarEvent> readEvents(const QDateTime& from, const QDateTime& until, const QDate& first = {},
                                                 const QDate& end = {}) const;
 
+  QHash<QString, QStringList> colors_;
   QString connection_name_;
   bool open_{false};
 };

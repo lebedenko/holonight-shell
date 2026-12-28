@@ -207,14 +207,14 @@ std::optional<CalendarEvent> buildCalendarEvent(const VEventData& vevt, const QS
     return std::nullopt;
   }
   if (vevt.dtstart_value.isEmpty()) {
-    qCDebug(lcICalParser) << "Skipping VEVENT uid=" << vevt.uid << ": missing DTSTART";
+    qCDebug(lcICalParser) << "Skipping VEVENT: missing DTSTART";
     return std::nullopt;
   }
 
   bool is_all_day = false;
   const QDateTime start = parseDtValue(vevt.dtstart_value, vevt.dtstart_params, is_all_day);
   if (!start.isValid()) {
-    qCDebug(lcICalParser) << "Skipping VEVENT uid=" << vevt.uid << ": unparseable DTSTART" << vevt.dtstart_value;
+    qCDebug(lcICalParser) << "Skipping VEVENT: unparseable DTSTART";
     return std::nullopt;
   }
 
@@ -512,4 +512,23 @@ QList<CalendarEvent> ICalParser::parseEvents(const QString& ical_text, const QSt
   }
 
   return result;
+}
+
+QString ICalParser::calendarColor(const QString& text) {
+  QString apple;
+  int depth = 0;
+  for (const auto& line : unfoldLines(text)) {
+    const auto property = parsePropLine(line);
+    if (property.name == "BEGIN")
+      ++depth;
+    else if (property.name == "END")
+      --depth;
+    else if (depth == 1 && (property.name == "COLOR" || property.name == "X-APPLE-CALENDAR-COLOR")) {
+      const auto color = CalendarColors::normalize(property.value);
+      if (color.isEmpty()) continue;
+      if (property.name == "COLOR") return color;
+      apple = color;
+    }
+  }
+  return apple;
 }

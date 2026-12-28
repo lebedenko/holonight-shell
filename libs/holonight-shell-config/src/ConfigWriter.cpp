@@ -118,6 +118,11 @@ void writeCalendar(QTextStream& out, const CalendarConfig& cfg) {
       writeStringArray(out, account.exclude);
       out << "\n";
     }
+    if (!account.colors.isEmpty()) {
+      out << "colors = ";
+      writeStringArray(out, account.colors);
+      out << "\n";
+    }
     out << "\n";
   }
   for (const auto& account : cfg.ics_accounts) {
@@ -129,6 +134,11 @@ void writeCalendar(QTextStream& out, const CalendarConfig& cfg) {
           << "\nurl_keyring_key = " << tomlQuote(account.url_keyring_key) << "\n";
     if (!account.label.isEmpty()) {
       out << "label = " << tomlQuote(account.label) << "\n";
+    }
+    if (!account.colors.isEmpty()) {
+      out << "colors = ";
+      writeStringArray(out, account.colors);
+      out << "\n";
     }
     out << "\n";
   }

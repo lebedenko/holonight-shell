@@ -579,6 +579,7 @@ QList<CalendarCaldavAccountConfig> parseCalendarCaldavAccounts(toml::node_view<c
       continue;
     }
     CalendarCaldavAccountConfig account;
+    account.colors = parseStringArray((*entry)["colors"], "calendar.colors");
     account.account_name = QString::fromStdString(std::string{key.str()});
     if (const auto val = (*entry)["url"].value<std::string>()) {
       account.url = QString::fromStdString(*val);
@@ -621,6 +622,7 @@ QList<CalendarIcsAccountConfig> parseCalendarIcsAccounts(toml::node_view<const t
       continue;
     }
     CalendarIcsAccountConfig account;
+    account.colors = parseStringArray((*entry)["colors"], "calendar.colors");
     account.account_name = QString::fromStdString(std::string{key.str()});
     if (const auto val = (*entry)["url"].value<std::string>()) {
       account.url = QString::fromStdString(*val);

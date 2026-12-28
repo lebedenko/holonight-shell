@@ -103,6 +103,7 @@ std::expected<QList<CalendarEvent>, SyncError> IcsProvider::fetchEvents(const Da
     return std::unexpected(makeConnectError(config_.account_name, QStringLiteral("response is not a VCALENDAR")));
   }
 
+  collections_ = {{"default", {}, ICalParser::calendarColor(text)}};
   QList<CalendarEvent> events = ICalParser::parseEvents(text, config_.account_name, QStringLiteral("ics"));
   events = deduplicateByUid(std::move(events));
 
@@ -112,6 +113,7 @@ std::expected<QList<CalendarEvent>, SyncError> IcsProvider::fetchEvents(const Da
   for (const auto& evt : events) {
     if (evt.start_time >= range.start_utc && evt.start_time < range.end_utc) {
       in_range << evt;
+      in_range.last().collection_id = "default";
     }
   }
 

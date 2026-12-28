@@ -56,6 +56,17 @@ ColumnLayout {
         return Qt.formatDate(date, "yyyy-MM-dd")
     }
 
+    function dayColors(date) {
+        const colors = []
+        for (const event of events) {
+            if (!onDate(event, date)) continue
+            const color = event.calendarColor || HoloniightPalette.accentViolet.toString()
+            if (!colors.includes(color)) colors.push(color)
+            if (colors.length === 3) break
+        }
+        return colors
+    }
+
     function onDate(event, date) {
         return event.firstDate <= date && event.lastDate >= date
     }
@@ -178,6 +189,7 @@ ColumnLayout {
                 }
 
                 background: Rectangle {
+                    id: daySurface
                     radius: 4
                     readonly property bool hot: dayButton.hovered && dayButton.HnInputInteraction.hoverAllowed
                     color: dayButton.selected ? (hot || dayButton.down ? HoloniightPalette.surfaceSelectedHover : HoloniightPalette.surfaceSelected)
@@ -188,16 +200,25 @@ ColumnLayout {
                                   : dayButton.modelData.isToday ? HoloniightPalette.borderPassive : "transparent"
                 }
 
-                Rectangle {
+                Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 3
                     objectName: "eventMarker"
-                    width: 4
-                    height: 4
-                    radius: 2
-                    color: HoloniightPalette.accentViolet
-                    visible: root.events.some(event => root.onDate(event, dayButton.modelData.key))
+                    spacing: 2
+                    visible: markers.count > 0
+                    Repeater {
+                        id: markers
+                        model: root.dayColors(dayButton.modelData.key)
+                        Rectangle {
+                            required property string modelData
+                            width: 4
+                            height: 4
+                            radius: 2
+                            color: CalendarService.indicatorColor(modelData, (dayButton.selected
+                                   ? daySurface.color : HoloniightPalette.surface).toString())
+                        }
+                    }
                 }
             }
         }

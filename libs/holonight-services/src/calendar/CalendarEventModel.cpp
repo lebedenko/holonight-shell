@@ -17,6 +17,10 @@ QVariant CalendarEventModel::data(const QModelIndex& index, int role) const {
   }
   const auto& evt = events_.at(index.row());
   switch (role) {
+    case CalendarIdRole:
+      return evt.calendarId();
+    case CalendarColorRole:
+      return evt.calendar_color;
     case EventIdRole:
       return evt.uid;
     case TitleRole:
@@ -84,6 +88,8 @@ QVariant CalendarEventModel::data(const QModelIndex& index, int role) const {
 
 QHash<int, QByteArray> CalendarEventModel::roleNames() const {
   static const QHash<int, QByteArray> kRoles{
+      {CalendarIdRole, "calendarId"},
+      {CalendarColorRole, "calendarColor"},
       {EventIdRole, "eventId"},
       {TitleRole, "title"},
       {StartTimeRole, "startTime"},

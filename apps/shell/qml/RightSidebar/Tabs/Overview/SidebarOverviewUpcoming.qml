@@ -295,6 +295,8 @@ ColumnLayout {
                 required property date endTime
                 required property bool isAllDay
                 required property string title
+                required property string calendarColor
+                readonly property color marker: CalendarService.indicatorColor(calendarColor, HoloniightPalette.surface.toString())
                 required property string location
                 required property int index
 
@@ -321,7 +323,7 @@ ColumnLayout {
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         width: 4
-                        color: eventRow.eventState.color
+                        color: eventRow.marker
                     }
 
                     ColumnLayout {
@@ -357,7 +359,7 @@ ColumnLayout {
                                     rawText: eventRow.eventState.text
                                     role: HnTypographyRole.Caption
                                     font.bold: eventRow.eventState.isHighlighted
-                                    color: eventRow.eventState.color
+                                    color: eventRow.eventState.name === "soon" ? HoloniightPalette.warning : HoloniightPalette.textSecondary
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                 }
@@ -457,13 +459,13 @@ ColumnLayout {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         height: 4
-                        color: Qt.rgba(HoloniightPalette.success.r, HoloniightPalette.success.g, HoloniightPalette.success.b, 0.20)
+                        color: HoloniightPalette.borderPassive
 
                         Rectangle {
                             id: progressBar
                             width: parent.width * eventRow.eventState.progress
                             height: parent.height
-                            color: HoloniightPalette.success
+                            color: eventRow.marker
                         }
                     }
                 }

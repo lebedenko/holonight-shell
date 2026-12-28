@@ -60,6 +60,7 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   void setIdlePaused(bool paused);
 
   void addAccount(std::unique_ptr<ICalendarProvider> provider, const QString& hash);
+  void setColors(const QString& account, const QStringList& colors) { cache_.setColors(account, colors); }
   void pruneAccounts(const QStringList& active);
   [[nodiscard]] QVariantMap statuses() const;
   Q_SCRIPTABLE Q_INVOKABLE QString Sources() const;

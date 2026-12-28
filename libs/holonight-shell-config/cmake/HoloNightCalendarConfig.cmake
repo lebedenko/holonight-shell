@@ -1,6 +1,6 @@
 include(CMakeFindDependencyMacro)
 find_dependency(HoloNightShellConfig CONFIG REQUIRED)
-find_dependency(Qt6 6.11 COMPONENTS Network Concurrent Xml)
+find_dependency(Qt6 6.11 COMPONENTS Network Concurrent Xml Gui)
 find_dependency(PkgConfig)
 pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
 include("${CMAKE_CURRENT_LIST_DIR}/CalendarTargets.cmake")

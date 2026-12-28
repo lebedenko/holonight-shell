@@ -57,6 +57,45 @@ QStringList jsonToStringList(const QString& json_str) {
   return list;
 }
 
+constexpr auto kCreateEvents =
+    "CREATE TABLE IF NOT EXISTS events ("
+    "  uid           TEXT    NOT NULL,"
+    "  provider_type TEXT    NOT NULL,"
+    "  account_name  TEXT    NOT NULL,"
+    "  title         TEXT    NOT NULL,"
+    "  dtstart       TEXT    NOT NULL,"
+    "  dtend         TEXT,"
+    "  is_all_day    INTEGER NOT NULL DEFAULT 0,"
+    "  description   TEXT    NOT NULL DEFAULT '',"
+    "  location      TEXT    NOT NULL DEFAULT '',"
+    "  dtstamp       TEXT,"
+    "  rrule         TEXT,"
+    "  duration      TEXT,"
+    "  access_class  TEXT,"
+    "  created       TEXT,"
+    "  last_modified TEXT,"
+    "  organizer     TEXT,"
+    "  attendees     TEXT    NOT NULL DEFAULT '[]',"
+    "  categories    TEXT    NOT NULL DEFAULT '[]',"
+    "  status        TEXT,"
+    "  transparency  TEXT,"
+    "  url           TEXT,"
+    "  geo           TEXT,"
+    "  sequence      INTEGER NOT NULL DEFAULT 0,"
+    "  recurrence_id TEXT,"
+    "  exdates       TEXT    NOT NULL DEFAULT '[]',"
+    "  rdates        TEXT    NOT NULL DEFAULT '[]',"
+    "  attachments   TEXT    NOT NULL DEFAULT '[]',"
+    "  comments      TEXT    NOT NULL DEFAULT '[]',"
+    "  contacts      TEXT    NOT NULL DEFAULT '[]',"
+    "  related_to    TEXT    NOT NULL DEFAULT '[]',"
+    "  resources     TEXT    NOT NULL DEFAULT '[]',"
+    "  alarms        TEXT    NOT NULL DEFAULT '[]',"
+    "  cached_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),"
+    "  collection_id TEXT NOT NULL DEFAULT '',"
+    "  PRIMARY KEY (uid, provider_type, account_name,collection_id)"
+    ")";
+
 bool createSchemaV2(QSqlDatabase& database) {
   if (!execDdl(database, "PRAGMA journal_mode=WAL")) {
     return false;
@@ -73,42 +112,7 @@ bool createSchemaV2(QSqlDatabase& database) {
       "  PRIMARY KEY(provider_type, account_name)"
       ")",
 
-      "CREATE TABLE IF NOT EXISTS events ("
-      "  uid           TEXT    NOT NULL,"
-      "  provider_type TEXT    NOT NULL,"
-      "  account_name  TEXT    NOT NULL,"
-      "  title         TEXT    NOT NULL,"
-      "  dtstart       TEXT    NOT NULL,"
-      "  dtend         TEXT,"
-      "  is_all_day    INTEGER NOT NULL DEFAULT 0,"
-      "  description   TEXT    NOT NULL DEFAULT '',"
-      "  location      TEXT    NOT NULL DEFAULT '',"
-      "  dtstamp       TEXT,"
-      "  rrule         TEXT,"
-      "  duration      TEXT,"
-      "  access_class  TEXT,"
-      "  created       TEXT,"
-      "  last_modified TEXT,"
-      "  organizer     TEXT,"
-      "  attendees     TEXT    NOT NULL DEFAULT '[]',"
-      "  categories    TEXT    NOT NULL DEFAULT '[]',"
-      "  status        TEXT,"
-      "  transparency  TEXT,"
-      "  url           TEXT,"
-      "  geo           TEXT,"
-      "  sequence      INTEGER NOT NULL DEFAULT 0,"
-      "  recurrence_id TEXT,"
-      "  exdates       TEXT    NOT NULL DEFAULT '[]',"
-      "  rdates        TEXT    NOT NULL DEFAULT '[]',"
-      "  attachments   TEXT    NOT NULL DEFAULT '[]',"
-      "  comments      TEXT    NOT NULL DEFAULT '[]',"
-      "  contacts      TEXT    NOT NULL DEFAULT '[]',"
-      "  related_to    TEXT    NOT NULL DEFAULT '[]',"
-      "  resources     TEXT    NOT NULL DEFAULT '[]',"
-      "  alarms        TEXT    NOT NULL DEFAULT '[]',"
-      "  cached_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),"
-      "  PRIMARY KEY (uid, provider_type, account_name)"
-      ")",
+      kCreateEvents,
 
       "CREATE INDEX IF NOT EXISTS idx_events_dtstart ON events (dtstart, dtend)",
       "CREATE INDEX IF NOT EXISTS idx_events_account ON events (provider_type, account_name)",
@@ -241,6 +245,28 @@ bool initOrMigrate(QSqlDatabase& database) {  // NOLINT(readability-function-cog
     writeSchemaVersion(database, 6);
     if (!database.commit()) return false;
   }
+  if (version < 7) {
+    if (!database.transaction()) return false;
+    // Older ALTER TABLE migrations appended columns in different orders.
+    if ((version >= 2 &&
+         (!execDdl(database, "ALTER TABLE events RENAME TO old_events") || !execDdl(database, kCreateEvents) ||
+          !execDdl(database,
+                   "INSERT INTO events SELECT "
+                   "uid,provider_type,account_name,title,dtstart,dtend,is_all_day,description,location,dtstamp,rrule,"
+                   "duration,access_class,created,last_modified,organizer,attendees,categories,status,transparency,url,"
+                   "geo,sequence,recurrence_id,exdates,rdates,attachments,comments,contacts,related_to,resources,"
+                   "alarms,cached_at,CASE WHEN provider_type='ics' THEN 'default' ELSE '' END FROM old_events") ||
+          !execDdl(database, "DROP TABLE old_events") ||
+          !execDdl(database, "CREATE INDEX idx_events_dtstart ON events (dtstart,dtend)") ||
+          !execDdl(database, "CREATE INDEX idx_events_account ON events (provider_type,account_name)"))) ||
+        !execDdl(database,
+                 "CREATE TABLE collections(provider_type TEXT, account_name TEXT, collection_id TEXT, name TEXT, "
+                 "remote_color TEXT, PRIMARY KEY(provider_type,account_name,collection_id))") ||
+        !execDdl(database, "UPDATE schema_version SET version=7") || !database.commit()) {
+      database.rollback();
+      return false;
+    }
+  }
   execDdl(database, "PRAGMA journal_mode=WAL");
   return true;
 }
@@ -318,8 +344,8 @@ QList<CalendarEvent> CalendarCache::readEvents(const QDateTime& from, const QDat
       "SELECT uid, provider_type, account_name, title, dtstart, dtend, is_all_day, description, location, dtstamp, "
       "rrule, duration, access_class, created, last_modified, organizer, attendees, categories, status, "
       "transparency, url, geo, sequence, recurrence_id, exdates, rdates, attachments, comments, contacts, "
-      "related_to, resources, alarms"
-      " FROM events WHERE ");
+      "related_to, resources, alarms, collection_id, remote_color"
+      " FROM events LEFT JOIN collections USING (provider_type,account_name,collection_id) WHERE ");
   const QString where = first.isValid()
                             ? QStringLiteral(
                                   "(is_all_day = 0 AND dtstart < :until AND (dtstart >= :from OR dtend > :from)) "
@@ -383,6 +409,10 @@ QList<CalendarEvent> CalendarCache::readEvents(const QDateTime& from, const QDat
     evt.related_to = jsonToStringList(query.value(29).toString());
     evt.resources = jsonToStringList(query.value(30).toString());
     evt.alarms = jsonToStringList(query.value(31).toString());
+    evt.collection_id = query.value(32).toString();
+    const QString key = evt.provider_type + ":" + evt.account_name;
+    evt.calendar_color =
+        CalendarColors::resolve(key, evt.collection_id, query.value(33).toString(), colors_.value(key));
     result.append(evt);
   }
   return result;
@@ -405,11 +435,11 @@ bool CalendarCache::upsertEvents(  // NOLINT(readability-function-cognitive-comp
       "dtstamp, "
       "rrule, duration, access_class, created, last_modified, organizer, attendees, categories, status, "
       "transparency, url, geo, sequence, recurrence_id, exdates, rdates, attachments, comments, contacts, "
-      "related_to, resources, alarms)"
+      "related_to, resources, alarms,collection_id)"
       " VALUES (:uid, :ptype, :acct, :title, :start, :end, :allday, :desc, :loc, :dtstamp, "
       ":rrule, :dur, :aclass, :created, :lmod, :org, :att, :cat, :status, :trans, :url, :geo, :seq, :recid, :exd, :rd, "
-      ":attch, :comm, :cont, :rel, :res, :alarm)"
-      " ON CONFLICT(uid, provider_type, account_name) DO UPDATE SET"
+      ":attch, :comm, :cont, :rel, :res, :alarm,:collection)"
+      " ON CONFLICT(uid, provider_type, account_name,collection_id) DO UPDATE SET"
       "   title = excluded.title, dtstart = excluded.dtstart, dtend = excluded.dtend,"
       "   is_all_day = excluded.is_all_day, description = excluded.description,"
       "   location = excluded.location, dtstamp = excluded.dtstamp,"
@@ -424,6 +454,7 @@ bool CalendarCache::upsertEvents(  // NOLINT(readability-function-cognitive-comp
       "   cached_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')"));
 
   for (const auto& evt : events) {
+    upsert.bindValue(":collection", evt.collection_id.isEmpty() ? QStringLiteral("") : evt.collection_id);
     upsert.bindValue(QStringLiteral(":uid"), evt.uid);
     upsert.bindValue(QStringLiteral(":ptype"), evt.provider_type);
     upsert.bindValue(QStringLiteral(":acct"), evt.account_name);
@@ -517,22 +548,23 @@ bool CalendarCache::reconcileAccountEvents(const QString& provider_type, const Q
   QSqlDatabase database = QSqlDatabase::database(connection_name_, false);
 
   QSqlQuery cached(database);
-  cached.prepare(QStringLiteral("SELECT uid FROM events WHERE provider_type = :ptype AND account_name = :acct"));
+  cached.prepare(
+      QStringLiteral("SELECT uid,collection_id FROM events WHERE provider_type = :ptype AND account_name = :acct"));
   cached.bindValue(QStringLiteral(":ptype"), provider_type);
   cached.bindValue(QStringLiteral(":acct"), account_name);
   if (!execQuery(cached, "reconcileAccountEvents:select")) {
     return false;
   }
 
-  QSet<QString> fresh_uids;
+  QSet<QPair<QString, QString>> fresh_uids;
   fresh_uids.reserve(fresh_events.size());
   for (const CalendarEvent& evt : fresh_events) {
-    fresh_uids.insert(evt.uid);
+    fresh_uids.insert({evt.uid, evt.collection_id});
   }
 
-  QStringList stale_uids;
+  QList<QPair<QString, QString>> stale_uids;
   while (cached.next()) {
-    const QString uid = cached.value(0).toString();
+    const auto uid = qMakePair(cached.value(0).toString(), cached.value(1).toString());
     if (!fresh_uids.contains(uid)) {
       stale_uids.append(uid);
     }
@@ -549,12 +581,14 @@ bool CalendarCache::reconcileAccountEvents(const QString& provider_type, const Q
 
   QSqlQuery del(database);
   del.prepare(
-      QStringLiteral("DELETE FROM events WHERE provider_type = :ptype AND account_name = :acct AND uid = :uid"));
+      QStringLiteral("DELETE FROM events WHERE provider_type = :ptype AND account_name = :acct AND uid = :uid AND "
+                     "collection_id=:collection"));
   bool all_ok = true;
-  for (const QString& uid : stale_uids) {
+  for (const auto& [uid, collection] : stale_uids) {
     del.bindValue(QStringLiteral(":ptype"), provider_type);
     del.bindValue(QStringLiteral(":acct"), account_name);
     del.bindValue(QStringLiteral(":uid"), uid);
+    del.bindValue(":collection", collection);
     all_ok = execQuery(del, "reconcileAccountEvents:delete") && all_ok;
   }
 
@@ -656,7 +690,8 @@ bool CalendarCache::removeStaleAccounts(const QStringList& active_provider_accou
 
   QSqlQuery sel(database);
   if (!sel.exec(QStringLiteral("SELECT provider_type, account_name FROM accounts UNION SELECT provider_type, "
-                               "account_name FROM events UNION SELECT provider_type, account_name FROM sync_state"))) {
+                               "account_name FROM collections UNION SELECT provider_type,account_name FROM events "
+                               "UNION SELECT provider_type, account_name FROM sync_state"))) {
     return false;
   }
   // Build list of (provider_type, account_name) pairs for stale accounts.
@@ -680,7 +715,7 @@ bool CalendarCache::forgetAccount(const QString& type, const QString& name) {
   if (!open_) return false;
   auto db = QSqlDatabase::database(connection_name_, false);
   if (!db.transaction()) return false;
-  for (const auto* table : {"events", "sync_state", "accounts"}) {
+  for (const auto* table : {"collections", "events", "sync_state", "accounts"}) {
     QSqlQuery query(db);
     query.prepare(QStringLiteral("DELETE FROM %1 WHERE provider_type=? AND account_name=?").arg(table));
     query.addBindValue(type);
@@ -696,4 +731,46 @@ bool CalendarCache::forgetAccount(const QString& type, const QString& name) {
 QString CalendarCache::configHash(const QString& url, const QString& extra) {
   const QString input = url + extra;
   return QString::fromLatin1(QCryptographicHash::hash(input.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+bool CalendarCache::replaceCollections(const QString& type, const QString& account,
+                                       const QList<CalendarCollection>& collections) {
+  if (!open_) return false;
+  auto db = QSqlDatabase::database(connection_name_, false);
+  if (!db.transaction()) return false;
+  QSqlQuery q(db);
+  q.prepare("DELETE FROM collections WHERE provider_type=? AND account_name=?");
+  q.addBindValue(type);
+  q.addBindValue(account);
+  if (!q.exec()) {
+    db.rollback();
+    return false;
+  }
+  q.prepare("INSERT OR REPLACE INTO collections VALUES(?,?,?,?,?)");
+  for (const auto& c : collections) {
+    q.addBindValue(type);
+    q.addBindValue(account);
+    q.addBindValue(c.id);
+    q.addBindValue(c.name);
+    q.addBindValue(c.remote_color);
+    if (!q.exec()) {
+      db.rollback();
+      return false;
+    }
+  }
+  return db.commit();
+}
+
+QVariantList CalendarCache::collections(const QString& type, const QString& account) const {
+  QVariantList result;
+  if (!open_) return result;
+  QSqlQuery q(QSqlDatabase::database(connection_name_, false));
+  q.prepare(
+      "SELECT collection_id,name,remote_color FROM collections WHERE provider_type=? AND account_name=? ORDER BY "
+      "name,collection_id");
+  q.addBindValue(type);
+  q.addBindValue(account);
+  if (q.exec())
+    while (q.next()) result.append(QVariantMap{{"id", q.value(0)}, {"name", q.value(1)}, {"remote", q.value(2)}});
+  return result;
 }

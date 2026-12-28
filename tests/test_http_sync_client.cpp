@@ -130,9 +130,11 @@ TEST(HttpSyncClientTest, CalDavResolvesPrincipalHomeAndRelativeCollections) {
   QTcpServer server;
   ASSERT_TRUE(server.listen(QHostAddress::LocalHost));
   QList<QByteArray> requests;
-  const QList<QByteArray> props{"<d:current-user-principal><d:href>/users/me/</d:href></d:current-user-principal>",
-                                "<c:calendar-home-set><d:href>home/</d:href></c:calendar-home-set>",
-                                "<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Work</d:displayname>"};
+  const QList<QByteArray> props{
+      "<d:current-user-principal><d:href>/users/me/</d:href></d:current-user-principal>",
+      "<c:calendar-home-set><d:href>home/</d:href></c:calendar-home-set>",
+      "<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Work</d:displayname><a:calendar-color "
+      "xmlns:a=\"http://apple.com/ns/ical/\">#123456FF</a:calendar-color>"};
   QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
     auto* socket = server.nextPendingConnection();
     QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
@@ -161,6 +163,9 @@ TEST(HttpSyncClientTest, CalDavResolvesPrincipalHomeAndRelativeCollections) {
   ASSERT_TRUE(result);
   ASSERT_EQ(result->size(), 1);
   EXPECT_EQ(result->first().name, "Work");
+  EXPECT_EQ(result->first().remote_color, "#123456");
+  EXPECT_EQ(result->first().id.size(), 64);
+  EXPECT_TRUE(requests.last().contains("calendar-color"));
   EXPECT_EQ(result->first().url, url + "users/me/home/work/");
   ASSERT_EQ(requests.size(), 3);
   EXPECT_TRUE(requests[1].startsWith("PROPFIND /users/me/ "));
