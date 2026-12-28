@@ -139,13 +139,19 @@ TEST(HttpSyncClientTest, CalDavResolvesPrincipalHomeAndRelativeCollections) {
     auto* socket = server.nextPendingConnection();
     QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
       const auto request = socket->readAll();
-      const auto prop = props.value(requests.size());
+      const auto prop = props.value(requests.size() % props.size());
       requests.append(request);
-      const auto xml =
-          QByteArray(
-              "<d:multistatus xmlns:d='DAV:' "
-              "xmlns:c='urn:ietf:params:xml:ns:caldav'><d:response><d:href>work/</d:href><d:propstat><d:prop>") +
-          prop + "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>";
+      auto xml = QByteArray(
+                     "<d:multistatus xmlns:d='DAV:' "
+                     "xmlns:c='urn:ietf:params:xml:ns:caldav'><d:response><d:href>work/</d:href><d:propstat><d:prop>") +
+                 prop + "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>";
+      if (requests.size() % 3 == 0) {
+        xml.replace("</d:multistatus>",
+                    "<d:response><d:href>personal/</d:href><d:propstat><d:prop>"
+                    "<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Personal</d:displayname>"
+                    "</d:prop></d:propstat></d:response></d:multistatus>");
+        if (requests.size() == 6) xml.replace("Work", "Renamed").replace("work/", "./work");
+      }
       socket->write("HTTP/1.1 207 Multi-Status\r\nConnection: close\r\nContent-Length: " +
                     QByteArray::number(xml.size()) + "\r\n\r\n" + xml);
       socket->disconnectFromHost();
@@ -161,7 +167,10 @@ TEST(HttpSyncClientTest, CalDavResolvesPrincipalHomeAndRelativeCollections) {
                           nullptr);
   const auto result = provider.discover("fixture");
   ASSERT_TRUE(result);
-  ASSERT_EQ(result->size(), 1);
+  ASSERT_EQ(result->size(), 2);
+  EXPECT_EQ(result->last().name, "Personal");
+  EXPECT_NE(result->last().id, result->first().id);
+  EXPECT_TRUE(result->last().remote_color.isEmpty());
   EXPECT_EQ(result->first().name, "Work");
   EXPECT_EQ(result->first().remote_color, "#123456");
   EXPECT_EQ(result->first().id.size(), 64);
@@ -170,6 +179,11 @@ TEST(HttpSyncClientTest, CalDavResolvesPrincipalHomeAndRelativeCollections) {
   ASSERT_EQ(requests.size(), 3);
   EXPECT_TRUE(requests[1].startsWith("PROPFIND /users/me/ "));
   EXPECT_TRUE(requests[2].startsWith("PROPFIND /users/me/home/ "));
+  const auto renamed = provider.discover("fixture");
+  ASSERT_TRUE(renamed);
+  ASSERT_EQ(renamed->size(), 2);
+  EXPECT_EQ(renamed->first().name, "Renamed");
+  EXPECT_EQ(renamed->first().id, result->first().id);
 }
 
 TEST(HttpSyncClientTest, RetiringProviderAbortsAndStopsFurtherRequests) {

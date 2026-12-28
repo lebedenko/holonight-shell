@@ -32,6 +32,10 @@ CalendarService::CalendarService(QObject* parent) : QObject(parent) {
 
 QString CalendarService::weekStartDay() const { return week_start_day_; }
 
+QAbstractListModel* CalendarService::activeEvents() const {
+  return sync_manager_ ? sync_manager_->activeModel() : nullptr;
+}
+
 QAbstractListModel* CalendarService::upcomingEvents() const {
   if (sync_manager_ == nullptr) {
     return nullptr;

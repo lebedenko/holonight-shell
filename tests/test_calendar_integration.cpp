@@ -1352,3 +1352,88 @@ TEST(CalendarSyncManagerTest, ReminderBoundariesAndIdentity) {
   event.is_all_day = true;
   EXPECT_FALSE(take(0));
 }
+
+TEST(CalendarCacheTest, ActiveIntervalsAndUpcomingRemainDisjoint) {
+  QTemporaryDir dir;
+  CalendarCache cache;
+  ASSERT_TRUE(cache.open(dir.filePath("calendar.sqlite")));
+  const QDateTime now(QDate(2026, 12, 28), QTime(0, 10), QTimeZone::utc());
+  auto events = ICalParser::parseEvents(R"(BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:overnight
+DTSTART:20261227T234500Z
+DURATION:PT45M
+END:VEVENT
+BEGIN:VEVENT
+UID:starting
+DTSTART:20261228T001000Z
+DTEND:20261228T002000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:expired
+DTSTART:20261227T220000Z
+DTEND:20261228T001000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:missing
+DTSTART:20261228T000000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:all
+DTSTART;VALUE=DATE:20261227
+DTEND;VALUE=DATE:20261229
+END:VEVENT
+END:VCALENDAR)",
+                                        "work", "ics");
+  ASSERT_EQ(events.size(), 5);
+  ASSERT_TRUE(cache.upsertEvents(events));
+  auto active = cache.queryActive(now);
+  ASSERT_EQ(active.size(), 2);
+  EXPECT_EQ(active.first().uid, "starting");
+  EXPECT_EQ(active.last().uid, "overnight");
+  EXPECT_TRUE(cache.queryUpcoming(now).isEmpty());
+  EXPECT_EQ(cache.queryRange(now, now.addDays(1)).size(), 1);
+  EXPECT_EQ(cache.queryActive(now.addSecs(600)).size(), 1);
+  EXPECT_TRUE(cache.queryActive(now.addSecs(1200)).isEmpty());
+  EXPECT_TRUE(std::ranges::any_of(cache.queryDates(now.date(), now.date().addDays(1)),
+                                  [](const auto& e) { return e.is_all_day; }));
+  auto future = makeCacheEvent("later", "work", "ics", now.addSecs(1));
+  ASSERT_TRUE(cache.upsertEvents({future}));
+  EXPECT_EQ(cache.queryUpcoming(now).size(), 1);
+  EXPECT_EQ(cache.queryUpcoming(now.addSecs(1)).size(), 0);
+}
+
+TEST(CalendarSyncManagerTest, OfflineBoundariesAndResumeUseCachedRows) {
+  QTemporaryDir dir;
+  qputenv("XDG_CACHE_HOME", dir.path().toUtf8());
+  CalendarCache cache;
+  ASSERT_TRUE(
+      cache.open(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/calendar/calendar.sqlite"));
+  auto event = makeCacheEvent("live", "fixture", "ics", QDateTime::currentDateTimeUtc().addSecs(2));
+  event.end_time = event.start_time.addSecs(2);
+  event.collection_id = "default";
+  ASSERT_TRUE(cache.upsertEvents({event}));
+  ASSERT_TRUE(cache.replaceCollections("ics", "fixture", {{"default", {}, "#334455"}}));
+  CalendarSyncManager manager({}, {}, nullptr);
+  qunsetenv("XDG_CACHE_HOME");
+  QSignalSpy error(&manager, &CalendarSyncManager::syncError);
+  manager.addAccount(std::make_unique<FailingCalendarProvider>("fixture", "ics", SyncError::Kind::CredentialError), {});
+  ASSERT_TRUE(error.wait(2000));
+  EXPECT_TRUE(manager.Sources().contains("keyring"));
+  EXPECT_TRUE(manager.Sources().contains("#334455"));
+  EXPECT_EQ(manager.eventModel()->events().value(0).calendar_color, "#334455");
+  EXPECT_FALSE(manager.Sources().contains(event.title));
+  ASSERT_EQ(manager.eventModel()->rowCount(), 1);
+  manager.setColors("ics:fixture", {"default=#123456"});
+  manager.pruneAccounts({"ics:fixture"});
+  EXPECT_EQ(manager.eventModel()->events().first().calendar_color, "#123456");
+  EXPECT_EQ(error.size(), 1);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return manager.activeModel()->rowCount() == 1; }, 3000));
+  EXPECT_EQ(manager.eventModel()->rowCount(), 0);
+  manager.pauseActivity();
+  manager.resumeActivity();
+  EXPECT_EQ(manager.activeModel()->rowCount(), 1);
+  ASSERT_TRUE(QTest::qWaitFor([&] { return manager.activeModel()->rowCount() == 0; }, 3000));
+  manager.notifySidebarOpened();
+  EXPECT_EQ(manager.eventModel()->rowCount(), 0);
+}

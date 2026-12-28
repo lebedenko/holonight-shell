@@ -125,6 +125,7 @@ QHash<int, QByteArray> CalendarEventModel::roleNames() const {
 }
 
 void CalendarEventModel::setEvents(const QList<CalendarEvent>& events) {
+  if (events_ == events) return;
   beginResetModel();
   events_ = events;
   endResetModel();

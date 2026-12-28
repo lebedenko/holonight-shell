@@ -326,6 +326,14 @@ QList<CalendarEvent> CalendarCache::queryRange(const QDateTime& from, const QDat
   return readEvents(from, until);
 }
 
+QList<CalendarEvent> CalendarCache::queryActive(const QDateTime& now) const {
+  return readEvents(now, {}, {}, {}, Window::Active);
+}
+
+QList<CalendarEvent> CalendarCache::queryUpcoming(const QDateTime& now) const {
+  return readEvents(now, now.addDays(7), {}, {}, Window::Upcoming);
+}
+
 QList<CalendarEvent> CalendarCache::queryDates(const QDate& first, const QDate& end) const {
   if (!first.isValid() || !end.isValid() || first.daysTo(end) < 1 || first.daysTo(end) > 42) {
     return {};
@@ -334,7 +342,7 @@ QList<CalendarEvent> CalendarCache::queryDates(const QDate& first, const QDate& 
 }
 
 QList<CalendarEvent> CalendarCache::readEvents(const QDateTime& from, const QDateTime& until, const QDate& first,
-                                               const QDate& end) const {
+                                               const QDate& end, Window window) const {
   if (!open_) {
     return {};
   }
@@ -346,18 +354,33 @@ QList<CalendarEvent> CalendarCache::readEvents(const QDateTime& from, const QDat
       "transparency, url, geo, sequence, recurrence_id, exdates, rdates, attachments, comments, contacts, "
       "related_to, resources, alarms, collection_id, remote_color"
       " FROM events LEFT JOIN collections USING (provider_type,account_name,collection_id) WHERE ");
-  const QString where = first.isValid()
-                            ? QStringLiteral(
-                                  "(is_all_day = 0 AND dtstart < :until AND (dtstart >= :from OR dtend > :from)) "
-                                  "OR (is_all_day = 1 AND dtstart < :end AND (dtstart >= :first OR dtend > :first))")
-                            : QStringLiteral("dtstart >= :from AND dtstart < :until");
-  query.prepare(fields + where + QStringLiteral(" ORDER BY dtstart ASC"));
+  QString where;
+  if (window == Window::Active) {
+    where = QStringLiteral("is_all_day=0 AND dtstart<=:from AND dtend>:from ORDER BY dtend,dtstart,uid");
+  } else if (window == Window::Upcoming) {
+    where = QStringLiteral(
+        "(is_all_day=0 AND dtstart>:from AND dtstart<:until) OR "
+        "(is_all_day=1 AND dtstart>:today AND dtstart<:limit) ORDER BY dtstart");
+  } else if (first.isValid()) {
+    where = QStringLiteral(
+        "(is_all_day = 0 AND dtstart < :until AND (dtstart >= :from OR dtend > :from)) "
+        "OR (is_all_day = 1 AND dtstart < :end AND (dtstart >= :first OR dtend > :first)) ORDER BY dtstart");
+  } else {
+    where = QStringLiteral("dtstart >= :from AND dtstart < :until ORDER BY dtstart");
+  }
+  query.prepare(fields + where);
+  if (window == Window::Upcoming) {
+    // Date-only values are stored as midnight UTC, independent of the local offset.
+    const auto today = from.toLocalTime().date().startOfDay(QTimeZone::utc());
+    query.bindValue(":today", today.toString(Qt::ISODate));
+    query.bindValue(":limit", today.addDays(7).toString(Qt::ISODate));
+  }
   if (first.isValid()) {
     query.bindValue(QStringLiteral(":first"), first.startOfDay(QTimeZone::utc()).toString(Qt::ISODate));
     query.bindValue(QStringLiteral(":end"), end.startOfDay(QTimeZone::utc()).toString(Qt::ISODate));
   }
   query.bindValue(QStringLiteral(":from"), from.toUTC().toString(Qt::ISODate));
-  query.bindValue(QStringLiteral(":until"), until.toUTC().toString(Qt::ISODate));
+  if (window != Window::Active) query.bindValue(QStringLiteral(":until"), until.toUTC().toString(Qt::ISODate));
   if (!query.exec()) {
     qCWarning(lcCalendarCache) << "queryRange failed:" << query.lastError().text();
     return {};
@@ -458,7 +481,7 @@ bool CalendarCache::upsertEvents(  // NOLINT(readability-function-cognitive-comp
     upsert.bindValue(QStringLiteral(":uid"), evt.uid);
     upsert.bindValue(QStringLiteral(":ptype"), evt.provider_type);
     upsert.bindValue(QStringLiteral(":acct"), evt.account_name);
-    upsert.bindValue(QStringLiteral(":title"), evt.title);
+    upsert.bindValue(QStringLiteral(":title"), evt.title.isNull() ? QStringLiteral("") : evt.title);
     upsert.bindValue(QStringLiteral(":start"), evt.start_time.toUTC().toString(Qt::ISODate));
     upsert.bindValue(QStringLiteral(":end"),
                      evt.end_time.isValid() ? QVariant{evt.end_time.toUTC().toString(Qt::ISODate)} : QVariant{});
@@ -624,7 +647,8 @@ bool CalendarCache::pruneExpired() {
   const QDateTime cutoff_past = QDateTime::currentDateTimeUtc().addDays(-kRetainPastDays);
   const QDateTime cutoff_future = QDateTime::currentDateTimeUtc().addDays(kRetainFutureDays);
   QSqlQuery query(database);
-  query.prepare(QStringLiteral("DELETE FROM events WHERE dtstart < :past OR dtstart > :future"));
+  query.prepare(QStringLiteral(
+      "DELETE FROM events WHERE (dtstart < :past AND (dtend IS NULL OR dtend < :past)) OR dtstart > :future"));
   query.bindValue(QStringLiteral(":past"), cutoff_past.toString(Qt::ISODate));
   query.bindValue(QStringLiteral(":future"), cutoff_future.toString(Qt::ISODate));
   return execQuery(query, "pruneExpired");

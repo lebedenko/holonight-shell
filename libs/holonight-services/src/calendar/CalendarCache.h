@@ -30,6 +30,8 @@ class CalendarCache {
   // Returns events with start_time >= from and start_time < until, ordered by start_time.
   [[nodiscard]] QList<CalendarEvent> queryRange(const QDateTime& from, const QDateTime& until) const;
 
+  [[nodiscard]] QList<CalendarEvent> queryActive(const QDateTime& now) const;
+  [[nodiscard]] QList<CalendarEvent> queryUpcoming(const QDateTime& now) const;
   [[nodiscard]] QList<CalendarEvent> queryDates(const QDate& first, const QDate& end) const;
 
   void setColors(const QString& account, const QStringList& colors) { colors_[account] = colors; }
@@ -80,8 +82,9 @@ class CalendarCache {
   static constexpr int kRetainFutureDays{180};
 
  private:
+  enum class Window { Range, Active, Upcoming };
   [[nodiscard]] QList<CalendarEvent> readEvents(const QDateTime& from, const QDateTime& until, const QDate& first = {},
-                                                const QDate& end = {}) const;
+                                                const QDate& end = {}, Window window = Window::Range) const;
 
   QHash<QString, QStringList> colors_;
   QString connection_name_;

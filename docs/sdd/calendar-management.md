@@ -36,5 +36,13 @@ overrides. Accent bars and dots identify calendars. The client resolves override
 remote colors and deterministic palette hues in order and adjusts markers to
 3:1 contrast on the current surface. Colors never enter sync fingerprints.
 
+The start-based reminder query remains independent of the active and future
+models. Deduplicate each reminder phase by account, collection, UID and start.
+For timed cards use start <= now < end, ordered by end. A local timer revisits
+the models at midnight and at the next timed start or end even while offline.
+Resume and opening the sidebar also refresh them. The shared event card updates
+its progress from the visible section clock. Check overlapping, overnight,
+duration-only and expired events with fixed times and a live cache transition.
+
 Verify with the installed client consumer, calendar service and HTTP tests,
 and the offscreen sidebar transition test. Recurrence expansion remains separate.

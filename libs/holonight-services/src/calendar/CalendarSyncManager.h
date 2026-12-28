@@ -48,6 +48,7 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   CalendarSyncManager(CalendarSyncManager&&) = delete;
   CalendarSyncManager& operator=(CalendarSyncManager&&) = delete;
 
+  [[nodiscard]] CalendarEventModel* activeModel() { return &active_; }
   [[nodiscard]] CalendarEventModel* eventModel() { return &model_; }
 
   [[nodiscard]] QList<CalendarEvent> eventsForDates(const QDate& first, const QDate& end) const {
@@ -116,6 +117,8 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   BatteryService* battery_service_{nullptr};
   CalendarCache cache_;
   CalendarEventModel model_;
+  CalendarEventModel active_;
+  QTimer boundary_timer_;
 
   QTimer caldav_timer_;
   QTimer ics_timer_;

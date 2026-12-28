@@ -20,19 +20,24 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 8
 
-    property int tickCounter: 0
+    property date now: new Date()
+    readonly property bool hasEvents: activeRepeater.count > 0 || eventRepeater.count > 0
 
-    // Only ticks while the sidebar is visible — avoids updating off-screen.
     Timer {
-        interval: 60000
+        interval: activeRepeater.count ? 1000 : 30000
         repeat: true
-        running: root.visible
-        onTriggered: root.tickCounter++
+        triggeredOnStart: true
+        running: root.visible && root.hasEvents
+        onTriggered: root.now = new Date()
     }
 
-    Component.onCompleted: {
-        CalendarService.notifySidebarOpened()
+    onVisibleChanged: {
+        if (visible) {
+            now = new Date()
+            CalendarService.notifySidebarOpened()
+        }
     }
+    Component.onCompleted: if (visible) CalendarService.notifySidebarOpened()
 
     function formatDuration(startTime, endTime) {
         const start = new Date(startTime)
@@ -69,120 +74,42 @@ ColumnLayout {
         return "mark-location-symbolic";
     }
 
-    function getEventState(startTime, endTime, isAllDay, index) {
-        const dummy = root.tickCounter // force re-evaluation on timer tick
-        const now = new Date()
-        const start = new Date(startTime)
-        const end = new Date(endTime)
+    function countdown(milliseconds: real): string {
+        if (milliseconds < 60000) return qsTr("Ending soon")
+        const total = Math.floor(milliseconds / 60000)
+        if (total < 60) return qsTr("Ends in %1 min").arg(total)
+        const hours = Math.floor(total / 60)
+        const minutes = total % 60
+        return minutes ? qsTr("Ends in %1h %2m").arg(hours).arg(minutes) : qsTr("Ends in %1h").arg(hours)
+    }
 
-        if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-            return {
-                name: "upcoming",
-                color: HoloniightPalette.borderPassive,
-                text: "",
-                progress: 0,
-                isHighlighted: false
-            }
+    function upcomingText(start: date, end: date, allDay: bool): string {
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+        if (allDay) {
+            const first = allDayLocalDate(start)
+            const last = end > start ? allDayLocalDate(end) : new Date(first.getFullYear(), first.getMonth(), first.getDate() + 1)
+            return formatAllDaySecondary(first, last, today)
         }
+        const minutes = Math.ceil((start - now) / 60000)
+        if (minutes <= 15 || start.toDateString() === today.toDateString())
+            return minutes < 60 ? qsTr("In %1 min").arg(Math.max(1, minutes)) : qsTr("In %1 h").arg(Math.floor(minutes / 60))
+        const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+        return start.toDateString() === tomorrow.toDateString() ? qsTr("Tomorrow") : Qt.formatDate(start, "d MMM")
+    }
 
-        if (isAllDay) {
-            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-            const firstDay = root.allDayLocalDate(start)
-            const endDay = end > start ? root.allDayLocalDate(end)
-                                       : new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() + 1)
-            const isCurrentlyActive = today >= firstDay && today < endDay
-            const text = root.formatAllDaySecondary(firstDay, endDay, today)
-            const isHighlighted = isCurrentlyActive || (index === 0)
-            const col = isCurrentlyActive ? HoloniightPalette.success
-                        : (isHighlighted ? HoloniightPalette.accentBlue
-                                         : Qt.rgba(HoloniightPalette.accentBlue.r, HoloniightPalette.accentBlue.g, HoloniightPalette.accentBlue.b, 0.4))
-            return {
-                name: isCurrentlyActive ? "active" : "upcoming",
-                color: col,
-                text: text,
-                progress: isCurrentlyActive ? 1.0 : 0,
-                isHighlighted: isHighlighted
-            }
-        }
+    HnLabel {
+        objectName: "inProgressHeading"
+        Layout.fillWidth: true
+        visible: activeRepeater.count > 0
+        rawText: qsTr("In progress")
+        role: HnTypographyRole.Subheading
+    }
 
-        const isActive = now >= start && now < end
-        if (isActive) {
-            const diffMs = end - now
-            const totalMin = Math.round(diffMs / 60000)
-            let text = ""
-            if (totalMin <= 0) {
-                text = "Ending"
-            } else if (totalMin < 60) {
-                text = "Ends in " + totalMin + " min"
-            } else {
-                const hrs = Math.floor(totalMin / 60)
-                const mins = totalMin % 60
-                text = "Ends in " + hrs + "h" + (mins > 0 ? " " + mins + "m" : "")
-            }
-
-            let progress = 0.0
-            const durationMs = end - start
-            if (durationMs > 0) {
-                progress = (now - start) / durationMs
-            }
-
-            return {
-                name: "active",
-                color: HoloniightPalette.success,
-                text: text,
-                progress: Math.min(1.0, Math.max(0.0, progress)),
-                isHighlighted: true
-            }
-        }
-
-        const diffMs = start - now
-        const diffMin = Math.round(diffMs / 60000)
-
-        const isHighlighted = (index === 0)
-
-        if (diffMin > 0 && diffMin <= 15) {
-            return {
-                name: "soon",
-                color: isHighlighted ? HoloniightPalette.warning : Qt.rgba(HoloniightPalette.warning.r, HoloniightPalette.warning.g, HoloniightPalette.warning.b, 0.4),
-                text: "In " + diffMin + " min",
-                progress: 0,
-                isHighlighted: isHighlighted
-            }
-        }
-
-        // General upcoming
-        let text = ""
-        const todayDate = now.getDate()
-        const tomorrow = new Date()
-        tomorrow.setDate(now.getDate() + 1)
-        const tomorrowDate = tomorrow.getDate()
-
-        const startDay = start.getDate()
-
-        if (start.getFullYear() === now.getFullYear() && start.getMonth() === now.getMonth()) {
-            if (startDay === todayDate) {
-                if (diffMin >= 60) {
-                    const hrs = Math.floor(diffMin / 60)
-                    text = "In " + hrs + " h"
-                } else {
-                    text = "In " + diffMin + " min"
-                }
-            } else if (startDay === tomorrowDate) {
-                text = "Tomorrow"
-            } else {
-                text = Qt.formatDate(start, "d MMM")
-            }
-        } else {
-            text = Qt.formatDate(start, "d MMM")
-        }
-
-        return {
-            name: "upcoming",
-            color: isHighlighted ? HoloniightPalette.accentBlue : Qt.rgba(HoloniightPalette.accentBlue.r, HoloniightPalette.accentBlue.g, HoloniightPalette.accentBlue.b, 0.4),
-            text: text,
-            progress: 0,
-            isHighlighted: isHighlighted
-        }
+    Repeater {
+        id: activeRepeater
+        model: CalendarService.activeEvents
+        onCountChanged: root.now = new Date()
+        delegate: EventCard { ongoing: true }
     }
 
     RowLayout {
@@ -208,7 +135,7 @@ ColumnLayout {
         objectName: "upcomingLoadingState"
         Layout.fillWidth: true
         visible: CalendarService.upcomingState === CalendarService.Loading &&
-                 CalendarService.upcomingEvents !== null && eventRepeater.count === 0
+                 CalendarService.upcomingEvents !== null && !root.hasEvents
         running: visible
         titleText: qsTr("Loading upcoming events")
     }
@@ -254,7 +181,7 @@ ColumnLayout {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            rawText: eventRepeater.count ? qsTr("No connection — showing cached events") : qsTr("No connection")
+            rawText: root.hasEvents ? qsTr("No connection — showing cached events") : qsTr("No connection")
             role: HnTypographyRole.Caption
             color: HoloniightPalette.textSecondary
             elide: Text.ElideRight
@@ -266,7 +193,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: Math.max(32, emptyLabel.implicitHeight + 8)
         objectName: "upcomingEmpty"
-        visible: eventRepeater.count === 0 && CalendarService.upcomingState === CalendarService.Ready
+        visible: !root.hasEvents && CalendarService.upcomingState === CalendarService.Ready
 
         HnLabel {
             id: emptyLabel
@@ -277,197 +204,196 @@ ColumnLayout {
         }
     }
 
-    // Event list
-    ColumnLayout {
-        id: listContainer
+    Repeater {
+        id: eventRepeater
+        model: CalendarService.upcomingEvents
+        onCountChanged: root.now = new Date()
+        delegate: EventCard { ongoing: false }
+    }
+
+    component EventCard: Item {
+        id: eventRow
+
+        required property bool ongoing
+        objectName: (ongoing ? "activeCard-" : "futureCard-") + index
+        required property date startTime
+        required property date endTime
+        required property bool isAllDay
+        required property string title
+        required property string calendarColor
+        readonly property color marker: CalendarService.indicatorColor(calendarColor, HoloniightPalette.surface.toString())
+        required property string location
+        required property int index
+
         Layout.fillWidth: true
-        spacing: 8
-        visible: eventRepeater.count > 0
+        visible: ongoing || !root.compact || index < 3
+        implicitHeight: visible ? cardColumn.implicitHeight + 24 : 0
 
-        Repeater {
-            id: eventRepeater
-            model: CalendarService.upcomingEvents
+        readonly property real progress: ongoing && endTime > startTime
+            ? Math.max(0, Math.min(1, (root.now - startTime) / (endTime - startTime))) : 0
+        readonly property bool soon: !ongoing && !isAllDay && startTime - root.now <= 900000
+        property string _duration: root.formatDuration(startTime, endTime)
+        property string _locationIcon: root.getLocationIcon(location)
 
-            delegate: Item {
-                id: eventRow
+        Rectangle {
+            id: cardRect
+            anchors.fill: parent
+            radius: 8
+            color: Qt.rgba(HoloniightPalette.surface.r, HoloniightPalette.surface.g, HoloniightPalette.surface.b, 0.45)
+            border.color: Qt.rgba(HoloniightPalette.borderPassive.r, HoloniightPalette.borderPassive.g, HoloniightPalette.borderPassive.b, 0.05)
+            border.width: 1
+            clip: true
 
-                required property date startTime
-                required property date endTime
-                required property bool isAllDay
-                required property string title
-                required property string calendarColor
-                readonly property color marker: CalendarService.indicatorColor(calendarColor, HoloniightPalette.surface.toString())
-                required property string location
-                required property int index
+            Rectangle {
+                id: accentBar
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 4
+                color: eventRow.marker
+            }
 
-                Layout.fillWidth: true
-                visible: !root.compact || index < 3
-                implicitHeight: visible ? cardColumn.implicitHeight + 24 : 0
+            ColumnLayout {
+                id: cardColumn
+                anchors.left: parent.left
+                anchors.leftMargin: 16
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.top: parent.top
+                anchors.topMargin: 12
+                spacing: 8
 
-                property var eventState: root.getEventState(startTime, endTime, isAllDay, index)
-                property string _duration: root.formatDuration(startTime, endTime)
-                property string _locationIcon: root.getLocationIcon(location)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 16
 
-                Rectangle {
-                    id: cardRect
-                    anchors.fill: parent
-                    radius: 8
-                    color: Qt.rgba(HoloniightPalette.surface.r, HoloniightPalette.surface.g, HoloniightPalette.surface.b, 0.45)
-                    border.color: Qt.rgba(HoloniightPalette.borderPassive.r, HoloniightPalette.borderPassive.g, HoloniightPalette.borderPassive.b, 0.05)
-                    border.width: 1
-                    clip: true
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.preferredWidth: Math.max(75, Math.min(cardColumn.width * 0.35, eventTime.implicitWidth))
+                        spacing: 2
 
-                    Rectangle {
-                        id: accentBar
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: 4
-                        color: eventRow.marker
+                        HnLabel {
+                            id: eventTime
+                            rawText: eventRow.isAllDay ? qsTr("All day") : Qt.formatTime(eventRow.startTime, "hh:mm")
+                            role: HnTypographyRole.Subheading
+                            font.bold: true
+                            color: HoloniightPalette.textPrimary
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                        }
                     }
 
                     ColumnLayout {
-                        id: cardColumn
-                        anchors.left: parent.left
-                        anchors.leftMargin: 16
-                        anchors.right: parent.right
-                        anchors.rightMargin: 16
-                        anchors.top: parent.top
-                        anchors.topMargin: 12
-                        spacing: 8
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 6
+
+                        HnLabel {
+                            rawText: eventRow.title
+                            role: HnTypographyRole.Body
+                            font.bold: true
+                            color: HoloniightPalette.textPrimary
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+
+                        HnLabel {
+                            rawText: eventRow.ongoing ? root.countdown(eventRow.endTime - root.now)
+                                                     : root.upcomingText(eventRow.startTime, eventRow.endTime, eventRow.isAllDay)
+                            role: HnTypographyRole.Caption
+                            font.bold: eventRow.ongoing || eventRow.index === 0
+                            color: eventRow.soon ? HoloniightPalette.warning : HoloniightPalette.textSecondary
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 16
+                            spacing: 12
 
-                            ColumnLayout {
-                                Layout.alignment: Qt.AlignTop
-                                Layout.preferredWidth: Math.max(75, Math.min(cardColumn.width * 0.35, eventTime.implicitWidth))
-                                spacing: 2
+                            RowLayout {
+                                spacing: 4
+                                visible: eventRow._duration !== ""
 
-                                HnLabel {
-                                    id: eventTime
-                                    rawText: eventRow.isAllDay ? qsTr("All day") : Qt.formatTime(eventRow.startTime, "hh:mm")
-                                    role: HnTypographyRole.Subheading
-                                    font.bold: true
-                                    color: HoloniightPalette.textPrimary
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
+                                Item {
+                                    Layout.preferredWidth: 14
+                                    Layout.preferredHeight: 14
+
+                                    Image {
+                                        id: durIcon
+                                        anchors.fill: parent
+                                        source: "image://icon/preferences-system-time-symbolic"
+                                        fillMode: Image.PreserveAspectFit
+                                        visible: false
+                                    }
+
+                                    MultiEffect {
+                                        anchors.fill: parent
+                                        source: durIcon
+                                        colorization: 1.0
+                                        colorizationColor: HoloniightPalette.textSecondary
+                                    }
                                 }
 
                                 HnLabel {
-                                    rawText: eventRow.eventState.text
+                                    rawText: eventRow._duration
                                     role: HnTypographyRole.Caption
-                                    font.bold: eventRow.eventState.isHighlighted
-                                    color: eventRow.eventState.name === "soon" ? HoloniightPalette.warning : HoloniightPalette.textSecondary
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
+                                    color: HoloniightPalette.textMuted
                                 }
                             }
 
-                            ColumnLayout {
+                            RowLayout {
+                                spacing: 4
+                                visible: eventRow.location !== ""
                                 Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignTop
-                                spacing: 6
+
+                                Item {
+                                    Layout.preferredWidth: 14
+                                    Layout.preferredHeight: 14
+
+                                    Image {
+                                        id: locIcon
+                                        anchors.fill: parent
+                                        source: eventRow._locationIcon ? "image://icon/" + eventRow._locationIcon : ""
+                                        fillMode: Image.PreserveAspectFit
+                                        visible: false
+                                    }
+
+                                    MultiEffect {
+                                        anchors.fill: parent
+                                        source: locIcon
+                                        colorization: 1.0
+                                        colorizationColor: HoloniightPalette.textSecondary
+                                    }
+                                }
 
                                 HnLabel {
-                                    rawText: eventRow.title
-                                    role: HnTypographyRole.Body
-                                    font.bold: true
-                                    color: HoloniightPalette.textPrimary
+                                    rawText: eventRow.location
+                                    role: HnTypographyRole.Caption
+                                    color: HoloniightPalette.textMuted
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 12
-
-                                    RowLayout {
-                                        spacing: 4
-                                        visible: eventRow._duration !== ""
-
-                                        Item {
-                                            Layout.preferredWidth: 14
-                                            Layout.preferredHeight: 14
-
-                                            Image {
-                                                id: durIcon
-                                                anchors.fill: parent
-                                                source: "image://icon/preferences-system-time-symbolic"
-                                                fillMode: Image.PreserveAspectFit
-                                                visible: false
-                                            }
-
-                                            MultiEffect {
-                                                anchors.fill: parent
-                                                source: durIcon
-                                                colorization: 1.0
-                                                colorizationColor: HoloniightPalette.textSecondary
-                                            }
-                                        }
-
-                                        HnLabel {
-                                            rawText: eventRow._duration
-                                            role: HnTypographyRole.Caption
-                                            color: HoloniightPalette.textMuted
-                                        }
-                                    }
-
-                                    RowLayout {
-                                        spacing: 4
-                                        visible: eventRow.location !== ""
-                                        Layout.fillWidth: true
-
-                                        Item {
-                                            Layout.preferredWidth: 14
-                                            Layout.preferredHeight: 14
-
-                                            Image {
-                                                id: locIcon
-                                                anchors.fill: parent
-                                                source: "image://icon/" + eventRow._locationIcon
-                                                fillMode: Image.PreserveAspectFit
-                                                visible: false
-                                            }
-
-                                            MultiEffect {
-                                                anchors.fill: parent
-                                                source: locIcon
-                                                colorization: 1.0
-                                                colorizationColor: HoloniightPalette.textSecondary
-                                            }
-                                        }
-
-                                        HnLabel {
-                                            rawText: eventRow.location
-                                            role: HnTypographyRole.Caption
-                                            color: HoloniightPalette.textMuted
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
-                                        }
-                                    }
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    Rectangle {
-                        id: progressTrack
-                        visible: eventRow.eventState.name === "active" && !eventRow.isAllDay
-                        anchors.bottom: parent.bottom
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        height: 4
-                        color: HoloniightPalette.borderPassive
+            Rectangle {
+                id: progressTrack
+                visible: eventRow.ongoing
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 4
+                color: HoloniightPalette.borderPassive
 
-                        Rectangle {
-                            id: progressBar
-                            width: parent.width * eventRow.eventState.progress
-                            height: parent.height
-                            color: eventRow.marker
-                        }
-                    }
+                Rectangle {
+                    id: progressBar
+                    width: parent.width * eventRow.progress
+                    height: parent.height
+                    color: eventRow.marker
                 }
             }
         }

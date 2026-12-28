@@ -111,7 +111,7 @@ std::expected<QList<CalendarEvent>, SyncError> IcsProvider::fetchEvents(const Da
   QList<CalendarEvent> in_range;
   in_range.reserve(events.size());
   for (const auto& evt : events) {
-    if (evt.start_time >= range.start_utc && evt.start_time < range.end_utc) {
+    if ((evt.start_time >= range.start_utc || evt.end_time > range.start_utc) && evt.start_time < range.end_utc) {
       in_range << evt;
       in_range.last().collection_id = "default";
     }

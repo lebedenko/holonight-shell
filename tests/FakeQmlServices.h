@@ -28,6 +28,7 @@
 #include "WorkspacePresentation.h"
 #include "WorkspaceWindowMover.h"
 #include "WorkspaceWindowPlacer.h"
+#include "calendar/CalendarEventModel.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -1090,6 +1091,7 @@ class FakeCalendarService : public QObject {
   Q_PROPERTY(bool hasCalendars MEMBER configured_ NOTIFY cachedEventsChanged)
   Q_PROPERTY(QString weekStartDay READ weekStartDay CONSTANT)
   Q_PROPERTY(QVariantList calendarEvents MEMBER calendar_events_ NOTIFY cachedEventsChanged)
+  Q_PROPERTY(QAbstractItemModel* activeEvents READ activeEvents CONSTANT)
   Q_PROPERTY(QAbstractItemModel* upcomingEvents READ upcomingEvents CONSTANT)
   Q_PROPERTY(int upcomingState MEMBER state_ NOTIFY cachedEventsChanged)
   Q_PROPERTY(QString lastError READ lastError CONSTANT)
@@ -1098,11 +1100,30 @@ class FakeCalendarService : public QObject {
   enum State { Ready, Loading, ConnectError, Offline };
   Q_ENUM(State)
   [[nodiscard]] QString weekStartDay() const { return QStringLiteral("Mon"); }
+  [[nodiscard]] QAbstractItemModel* activeEvents() { return &active_; }
+  Q_INVOKABLE void setCards(int active, int upcoming) {
+    auto cards = [](int count, int offset) {
+      QList<CalendarEvent> result;
+      for (int i = 0; i < count; ++i) {
+        CalendarEvent event;
+        event.title = QStringLiteral("Meeting %1").arg(i);
+        event.start_time = QDateTime::currentDateTimeUtc().addSecs(offset);
+        event.end_time = event.start_time.addSecs(3600);
+        event.calendar_color = "#654321";
+        result.append(event);
+      }
+      return result;
+    };
+    active_.setEvents(cards(active, -1800));
+    events_.setEvents(cards(upcoming, 1800));
+  }
   [[nodiscard]] QAbstractItemModel* upcomingEvents() { return &events_; }
   bool configured_{false};
   int state_{Ready};
   [[nodiscard]] QString lastError() const { return {}; }
-  Q_INVOKABLE QString indicatorColor(const QString& value, const QString&) const { return value; }
+  Q_INVOKABLE QString indicatorColor(const QString& value, const QString& background) const {
+    return CalendarColors::contrast(value, background);
+  }
   Q_INVOKABLE void notifySidebarOpened() {}
   Q_INVOKABLE QVariantList eventsForDates(const QString&, const QString&) const { return calendar_events_; }
 
@@ -1110,7 +1131,7 @@ class FakeCalendarService : public QObject {
   void cachedEventsChanged();
 
  private:
-  QStringListModel events_;
+  CalendarEventModel events_, active_;
   QVariantList calendar_events_;
 };
 

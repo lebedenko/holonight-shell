@@ -34,6 +34,9 @@ CalendarSyncManager::CalendarSyncManager(std::vector<std::unique_ptr<ICalendarPr
     qCWarning(lcCalendarSync) << "Failed to open calendar cache at" << db_path;
   }
 
+  boundary_timer_.setSingleShot(true);
+  boundary_timer_.setTimerType(Qt::PreciseTimer);
+  connect(&boundary_timer_, &QTimer::timeout, this, &CalendarSyncManager::refreshModel);
   connect(&caldav_timer_, &QTimer::timeout, this, &CalendarSyncManager::onCalDavTimer);
   connect(&ics_timer_, &QTimer::timeout, this, &CalendarSyncManager::onIcsTimer);
   connect(&notification_timer_, &QTimer::timeout, this, &CalendarSyncManager::onNotificationTimer);
@@ -253,7 +256,20 @@ void CalendarSyncManager::removeAccount(const QString& provider_type, const QStr
 
 void CalendarSyncManager::refreshModel() {
   const QDateTime now = QDateTime::currentDateTimeUtc();
-  model_.setEvents(cache_.queryRange(now, now.addDays(7)));
+  boundary_timer_.stop();
+  active_.setEvents(cache_.queryActive(now));
+  model_.setEvents(cache_.queryUpcoming(now));
+  if (providers_.isEmpty() || idle_paused_ || lid_paused_) return;
+  // Local membership changes are independent of network availability and backoff.
+  auto next = now.toLocalTime().date().addDays(1).startOfDay().toUTC();
+  if (!active_.events().isEmpty()) next = std::min(next, active_.events().first().end_time);
+  for (const auto& event : model_.events()) {
+    if (!event.is_all_day) {
+      next = std::min(next, event.start_time);
+      break;
+    }
+  }
+  boundary_timer_.start(static_cast<int>(std::max<qint64>(1, QDateTime::currentDateTimeUtc().msecsTo(next))));
 }
 
 void CalendarSyncManager::onCalDavTimer() {
@@ -328,6 +344,7 @@ void CalendarSyncManager::onBatteryChanged() {
     qCInfo(lcCalendarSync) << "Calendar sync paused: battery" << pct << "% discharging";
   } else if (timers_paused_ && should_resume) {
     timers_paused_ = false;
+    refreshModel();
     if (!providers_.isEmpty() && !idle_paused_ && !lid_paused_) {
       caldav_timer_.start();
       ics_timer_.start();
@@ -342,7 +359,9 @@ void CalendarSyncManager::setIdlePaused(bool paused) {
     return;
   }
   idle_paused_ = paused;
+  if (!paused) refreshModel();
   if (paused) {
+    boundary_timer_.stop();
     caldav_timer_.stop();
     ics_timer_.stop();
     notification_timer_.stop();
@@ -362,6 +381,7 @@ void CalendarSyncManager::pauseActivity() {
     return;
   }
   lid_paused_ = true;
+  boundary_timer_.stop();
   caldav_timer_.stop();
   ics_timer_.stop();
   notification_timer_.stop();
@@ -373,6 +393,7 @@ void CalendarSyncManager::resumeActivity() {
     return;
   }
   lid_paused_ = false;
+  refreshModel();
   if (!providers_.isEmpty() && !timers_paused_ && !idle_paused_) {
     onCalDavTimer();
     onIcsTimer();

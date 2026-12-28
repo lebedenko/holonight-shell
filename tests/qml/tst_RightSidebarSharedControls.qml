@@ -82,6 +82,7 @@ TestCase {
     Component { id: overviewTab; SidebarOverview { width: 380 } }
 
     function cleanup() {
+        CalendarService.setCards(0, 0)
         CalendarService.calendarEvents = []
         CalendarService.hasCalendars = false
         CalendarService.upcomingState = CalendarService.Ready
@@ -104,6 +105,33 @@ TestCase {
         tryCompare(overview.children[1], "y", 0)
     }
 
+    function test_calendarActiveAndFutureCards() {
+        CalendarService.hasCalendars = true
+        const overview = createTemporaryObject(overviewTab, this)
+        const calendar = createTemporaryObject(calendarTab, this)
+        const section = findChild(overview, "sidebarUpcoming")
+        compare(section.countdown(135 * 60000), "Ends in 2h 15m")
+        compare(section.countdown(3600000), "Ends in 1h")
+        compare(section.countdown(23 * 60000), "Ends in 23 min")
+        compare(section.countdown(59999), "Ending soon")
+        verify(findChild(section, "upcomingEmpty").visible)
+        CalendarService.setCards(2, 0)
+        verify(findChild(section, "inProgressHeading").visible)
+        verify(!findChild(section, "upcomingEmpty").visible)
+        const second = findChild(section, "activeCard-1")
+        verify(second.visible && second.progress > 0 && second.progress < 1)
+        const previous = second.progress
+        tryVerify(() => second.progress > previous)
+        CalendarService.upcomingState = CalendarService.Offline
+        CalendarService.setCards(2, 4)
+        verify(findChild(section, "activeCard-1").visible)
+        verify(findChild(section, "futureCard-2").visible)
+        verify(!findChild(section, "futureCard-3").visible)
+        verify(findChild(calendar, "futureCard-3").visible)
+        CalendarService.setCards(0, 1)
+        verify(!findChild(section, "inProgressHeading").visible)
+    }
+
     function test_calendarFocusPreservesTodayAndEvents() {
         const grid = createTemporaryObject(calendarComponent, this)
         const days = grid.dayModel.map((day, index) => findChild(grid, "sidebarDay-" + index))
@@ -113,6 +141,10 @@ TestCase {
         CalendarService.calendarEvents = [{firstDate: grid.selectedDate, lastDate: grid.selectedDate}]
         verify(today.contentItem.font.bold)
         verify(findChild(today, "eventMarker").visible)
+        CalendarService.calendarEvents = ["#112233", "#112233", "#334455", "#556677", "#778899"].map(
+            color => ({firstDate: grid.selectedDate, lastDate: grid.selectedDate, calendarColor: color}))
+        compare(grid.dayColors(grid.selectedDate).length, 3)
+        compare(grid.agenda.length, 5)
         other.forceActiveFocus(Qt.TabFocusReason)
         compare(other.background.border.color, HoloniightPalette.borderFocus)
         verify(today.selected && !other.selected)

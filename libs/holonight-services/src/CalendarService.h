@@ -24,6 +24,7 @@ class CalendarService : public QObject, public IActivityGate {
 
   Q_PROPERTY(bool hasCalendars READ hasCalendars NOTIFY hasCalendarsChanged FINAL)
   Q_PROPERTY(QString weekStartDay READ weekStartDay NOTIFY weekStartDayChanged FINAL)
+  Q_PROPERTY(QAbstractListModel* activeEvents READ activeEvents CONSTANT FINAL)
   Q_PROPERTY(QAbstractListModel* upcomingEvents READ upcomingEvents NOTIFY upcomingEventsChanged FINAL)
   Q_PROPERTY(UpcomingState upcomingState READ upcomingState NOTIFY upcomingStateChanged FINAL)
   Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged FINAL)
@@ -47,6 +48,7 @@ class CalendarService : public QObject, public IActivityGate {
 
   [[nodiscard]] bool hasCalendars() const { return !hashes_.isEmpty(); }
   [[nodiscard]] QString weekStartDay() const;
+  [[nodiscard]] QAbstractListModel* activeEvents() const;
   [[nodiscard]] QAbstractListModel* upcomingEvents() const;
   [[nodiscard]] UpcomingState upcomingState() const { return upcoming_state_; }
   [[nodiscard]] QString lastError() const { return last_error_; }
