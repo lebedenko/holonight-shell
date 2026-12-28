@@ -11,6 +11,9 @@ import HolonightShell
 ColumnLayout {
     id: root
 
+    objectName: "sidebarUpcoming"
+    visible: CalendarService.hasCalendars
+    enabled: visible
     signal switchTab(string tabId)
     property bool compact: true
 
@@ -251,7 +254,7 @@ ColumnLayout {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            rawText: qsTr("No connection — showing cached events")
+            rawText: eventRepeater.count ? qsTr("No connection — showing cached events") : qsTr("No connection")
             role: HnTypographyRole.Caption
             color: HoloniightPalette.textSecondary
             elide: Text.ElideRight
@@ -262,9 +265,8 @@ ColumnLayout {
     Item {
         Layout.fillWidth: true
         implicitHeight: Math.max(32, emptyLabel.implicitHeight + 8)
-        visible: eventRepeater.count === 0
-                 && (CalendarService.upcomingEvents === null || CalendarService.upcomingState !== CalendarService.Loading)
-                 && CalendarService.upcomingState !== CalendarService.ConnectError
+        objectName: "upcomingEmpty"
+        visible: eventRepeater.count === 0 && CalendarService.upcomingState === CalendarService.Ready
 
         HnLabel {
             id: emptyLabel

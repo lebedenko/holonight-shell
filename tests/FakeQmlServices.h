@@ -1087,10 +1087,11 @@ class FakeNotificationService : public QObject {
 
 class FakeCalendarService : public QObject {
   Q_OBJECT
+  Q_PROPERTY(bool hasCalendars MEMBER configured_ NOTIFY cachedEventsChanged)
   Q_PROPERTY(QString weekStartDay READ weekStartDay CONSTANT)
   Q_PROPERTY(QVariantList calendarEvents MEMBER calendar_events_ NOTIFY cachedEventsChanged)
   Q_PROPERTY(QAbstractItemModel* upcomingEvents READ upcomingEvents CONSTANT)
-  Q_PROPERTY(int upcomingState READ upcomingState CONSTANT)
+  Q_PROPERTY(int upcomingState MEMBER state_ NOTIFY cachedEventsChanged)
   Q_PROPERTY(QString lastError READ lastError CONSTANT)
  public:
   // NOLINTNEXTLINE(cppcoreguidelines-use-enum-class,performance-enum-size): Qt role API.
@@ -1098,7 +1099,8 @@ class FakeCalendarService : public QObject {
   Q_ENUM(State)
   [[nodiscard]] QString weekStartDay() const { return QStringLiteral("Mon"); }
   [[nodiscard]] QAbstractItemModel* upcomingEvents() { return &events_; }
-  [[nodiscard]] int upcomingState() const { return Ready; }
+  bool configured_{false};
+  int state_{Ready};
   [[nodiscard]] QString lastError() const { return {}; }
   Q_INVOKABLE void notifySidebarOpened() {}
   Q_INVOKABLE QVariantList eventsForDates(const QString&, const QString&) const { return calendar_events_; }

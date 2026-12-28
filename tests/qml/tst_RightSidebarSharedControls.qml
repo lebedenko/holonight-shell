@@ -78,7 +78,31 @@ TestCase {
         SidebarCalendarGrid { width: 380 }
     }
 
-    function cleanup() { CalendarService.calendarEvents = [] }
+    Component { id: calendarTab; SidebarCalendar { width: 380 } }
+    Component { id: overviewTab; SidebarOverview { width: 380 } }
+
+    function cleanup() {
+        CalendarService.calendarEvents = []
+        CalendarService.hasCalendars = false
+        CalendarService.upcomingState = CalendarService.Ready
+    }
+
+    function test_calendarConfigurationTransitions() {
+        const calendar = createTemporaryObject(calendarTab, this)
+        const overview = createTemporaryObject(overviewTab, this)
+        const upcoming = findChild(overview, "sidebarUpcoming")
+        const empty = findChild(calendar, "emptyDay")
+        verify(!upcoming.visible && !upcoming.enabled && !empty.visible)
+        verify(!findChild(calendar, "sidebarUpcoming").visible)
+        tryCompare(overview.children[1], "y", 0)
+        CalendarService.hasCalendars = true
+        verify(upcoming.visible && empty.visible)
+        CalendarService.upcomingState = CalendarService.Offline
+        verify(!findChild(overview, "upcomingEmpty").visible && !empty.visible)
+        CalendarService.hasCalendars = false
+        verify(!upcoming.visible && !upcoming.enabled)
+        tryCompare(overview.children[1], "y", 0)
+    }
 
     function test_calendarFocusPreservesTodayAndEvents() {
         const grid = createTemporaryObject(calendarComponent, this)

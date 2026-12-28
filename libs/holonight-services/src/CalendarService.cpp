@@ -157,7 +157,11 @@ void CalendarService::onCalendarConfigChanged() {
       sync_manager_->removeAccount(provider_type, account_name);
     }
   }
+  const bool had_accounts = hasCalendars();
   known_account_keys_ = current_keys;
+  if (had_accounts != hasCalendars()) {
+    emit hasCalendarsChanged();
+  }
 
   const bool has_accounts = !current_keys.isEmpty();
   if (sync_manager_ == nullptr && has_accounts) {

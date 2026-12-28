@@ -22,6 +22,7 @@ class CalendarService : public QObject, public IActivityGate {
   QML_ELEMENT
   QML_SINGLETON
 
+  Q_PROPERTY(bool hasCalendars READ hasCalendars NOTIFY hasCalendarsChanged FINAL)
   Q_PROPERTY(QString weekStartDay READ weekStartDay NOTIFY weekStartDayChanged FINAL)
   Q_PROPERTY(QAbstractListModel* upcomingEvents READ upcomingEvents NOTIFY upcomingEventsChanged FINAL)
   Q_PROPERTY(UpcomingState upcomingState READ upcomingState NOTIFY upcomingStateChanged FINAL)
@@ -44,6 +45,7 @@ class CalendarService : public QObject, public IActivityGate {
   CalendarService(CalendarService&&) = delete;
   CalendarService& operator=(CalendarService&&) = delete;
 
+  [[nodiscard]] bool hasCalendars() const { return !known_account_keys_.isEmpty(); }
   [[nodiscard]] QString weekStartDay() const;
   [[nodiscard]] QAbstractListModel* upcomingEvents() const;
   [[nodiscard]] UpcomingState upcomingState() const { return upcoming_state_; }
@@ -60,6 +62,7 @@ class CalendarService : public QObject, public IActivityGate {
   void resumeActivity() override;
 
  Q_SIGNALS:
+  void hasCalendarsChanged();
   void weekStartDayChanged();
   void upcomingEventsChanged();
   void cachedEventsChanged();

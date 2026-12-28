@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Holonight.Core
+import HolonightShell
 import "../Overview"
 
 ColumnLayout {
@@ -26,7 +27,9 @@ ColumnLayout {
     }
 
     HnLabel {
-        visible: grid.agenda.length === 0
+        objectName: "emptyDay"
+        visible: CalendarService.hasCalendars && grid.agenda.length === 0
+                 && CalendarService.upcomingState === CalendarService.Ready
         rawText: qsTr("No events")
         color: HoloniightPalette.textSecondary
     }
