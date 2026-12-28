@@ -88,6 +88,124 @@ TestCase {
         CalendarService.upcomingState = CalendarService.Ready
     }
 
+    function test_calendarHeader() {
+        const grid = createTemporaryObject(calendarComponent, this)
+        const previous = findChild(grid, "previousMonth")
+        const month = findChild(grid, "displayedMonth")
+        const next = findChild(grid, "nextMonth")
+        const today = findChild(grid, "selectToday")
+        tryVerify(() => previous.x < month.x && month.x < next.x && next.x < today.x)
+        compare(previous.icon.name, "chevron-left")
+        compare(next.icon.name, "chevron-right")
+        compare(month.horizontalAlignment, Text.AlignHCenter)
+        previous.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Tab)
+        verify(next.activeFocus)
+        compare(today.x + today.width, grid.width)
+        verify(!today.enabled)
+        compare(today.contentItem.color, HoloniightPalette.textDisabled)
+        const current = grid.dateKey(grid.month)
+        mouseClick(previous)
+        verify(grid.dateKey(grid.month) !== current)
+        verify(today.enabled)
+        compare(today.contentItem.color, HoloniightPalette.primary)
+        next.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Tab)
+        verify(today.activeFocus)
+        mouseClick(next)
+        compare(grid.dateKey(grid.month), current)
+        mouseClick(next)
+        mouseClick(today)
+        compare(grid.dateKey(grid.month), current)
+        compare(grid.selectedDate, grid.dateKey(new Date()))
+        verify(!today.enabled)
+    }
+
+    function test_calendarWeekCounts() {
+        const grid = createTemporaryObject(calendarComponent, this)
+        // February 2021 fits in four weeks. January 2027 ends on a Sunday.
+        compare(grid.buildDayModel(2021, 1, "Mon").length, 35)
+        compare(grid.buildDayModel(2027, 0, "Mon").length, 35)
+        compare(grid.buildDayModel(2027, 0, "Sun").length, 42)
+    }
+
+    function test_calendarSquareDays_data() {
+        return [
+            {tag: "five weeks", month: 11, rows: 5},
+            {tag: "six weeks", month: 7, rows: 6}
+        ]
+    }
+
+    function test_calendarSquareDays(data) {
+        const grid = createTemporaryObject(calendarComponent, this)
+        grid.month = new Date(2026, data.month, 1)
+        compare(grid.dayModel.length, data.rows * 7)
+        const first = findChild(grid, "sidebarDay-0")
+        for (const width of [315, 380]) {
+            grid.width = width
+            tryCompare(first.parent, "width", width)
+            tryVerify(() => Math.abs(first.parent.height - data.rows * width / 7) < 1)
+            for (let i = 0; i < grid.dayModel.length; ++i) {
+                const day = findChild(grid, "sidebarDay-" + i)
+                compare(day.width, width / 7)
+                compare(day.height, day.width)
+                compare(day.x, (i % 7) * day.width)
+                compare(day.y, Math.floor(i / 7) * day.height)
+            }
+        }
+    }
+
+    function test_calendarSelectedDate_data() {
+        return [
+            {tag: "December", month: 11, key: "2026-12-14", yearVisible: false},
+            {tag: "next year", month: 11, key: "2027-01-01", yearVisible: true},
+            {tag: "previous year", month: 12, key: "2026-12-31", yearVisible: true},
+            {tag: "January", month: 12, key: "2027-01-01", yearVisible: false},
+            {tag: "next month", month: 14, key: "2027-04-01", yearVisible: false}
+        ]
+    }
+
+    function test_calendarSelectedDate(data) {
+        const calendar = createTemporaryObject(calendarTab, this)
+        const grid = findChild(calendar, "sidebarCalendarGrid")
+        const heading = findChild(calendar, "selectedDateHeading")
+        const displayed = new Date(2026, data.month, 1)
+        grid.month = displayed
+        const index = grid.dayModel.findIndex(day => day.key === data.key)
+        verify(index >= 0)
+        const button = findChild(grid, "sidebarDay-" + index)
+        tryVerify(() => button.width > 0)
+        mouseClick(button)
+        compare(grid.selectedDate, data.key)
+        compare(grid.dateKey(grid.month), grid.dateKey(displayed))
+        const date = new Date(button.modelData.year, button.modelData.month, button.modelData.day)
+        verify(heading.text.includes(Qt.formatDate(date, "dddd")))
+        compare(heading.text.includes(Qt.formatDate(date, "yyyy")), data.yearVisible)
+        if (data.yearVisible)
+            compare(heading.text, Qt.formatDate(date, Qt.locale().dateFormat(Locale.LongFormat)))
+    }
+
+    function test_calendarSeparators() {
+        const calendar = createTemporaryObject(calendarTab, this)
+        const grid = findChild(calendar, "sidebarCalendarGrid")
+        const upcoming = findChild(calendar, "upcomingSeparator")
+        verify(findChild(calendar, "calendarGridSeparator").visible)
+        verify(!upcoming.visible)
+        CalendarService.hasCalendars = true
+        verify(upcoming.visible)
+        verify(!findChild(calendar, "agendaSeparator-0"))
+        const events = ["Design review", "Team sync"].map(title => ({
+            firstDate: grid.selectedDate, lastDate: grid.selectedDate, title: title,
+            calendarColor: "#112233", isAllDay: true
+        }))
+        CalendarService.calendarEvents = events
+        verify(!findChild(calendar, "agendaSeparator-0").visible)
+        verify(findChild(calendar, "agendaSeparator-1").visible)
+        CalendarService.calendarEvents = events.slice(0, 1)
+        verify(!findChild(calendar, "agendaSeparator-0").visible)
+        verify(!findChild(calendar, "agendaSeparator-1"))
+    }
+
     function test_calendarConfigurationTransitions() {
         const calendar = createTemporaryObject(calendarTab, this)
         const overview = createTemporaryObject(overviewTab, this)
@@ -135,12 +253,14 @@ TestCase {
     function test_calendarFocusPreservesTodayAndEvents() {
         const grid = createTemporaryObject(calendarComponent, this)
         const days = grid.dayModel.map((day, index) => findChild(grid, "sidebarDay-" + index))
-        compare(days.length, 42)
         const today = days.find(day => day.modelData.isToday)
         const other = days.find(day => !day.modelData.isToday && day.modelData.isCurrentMonth)
         CalendarService.calendarEvents = [{firstDate: grid.selectedDate, lastDate: grid.selectedDate}]
         verify(today.contentItem.font.bold)
-        verify(findChild(today, "eventMarker").visible)
+        const marker = findChild(today, "eventMarker")
+        verify(marker.visible)
+        tryCompare(marker, "height", 6)
+        compare(marker.anchors.bottomMargin, 5)
         CalendarService.calendarEvents = ["#112233", "#112233", "#334455", "#556677", "#778899"].map(
             color => ({firstDate: grid.selectedDate, lastDate: grid.selectedDate, calendarColor: color}))
         compare(grid.dayColors(grid.selectedDate).length, 3)
