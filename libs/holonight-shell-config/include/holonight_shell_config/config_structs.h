@@ -124,6 +124,8 @@ struct CalendarIcsAccountConfig {
   QString url;           // ICS feed URL (may contain embedded auth token)
   QString label;         // optional display name override
 
+  QString hostname{};
+  QString url_keyring_key{};
   bool operator==(const CalendarIcsAccountConfig&) const = default;
 };
 

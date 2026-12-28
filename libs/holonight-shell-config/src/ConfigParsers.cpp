@@ -628,7 +628,9 @@ QList<CalendarIcsAccountConfig> parseCalendarIcsAccounts(toml::node_view<const t
     if (const auto val = (*entry)["label"].value<std::string>()) {
       account.label = QString::fromStdString(*val);
     }
-    if (account.url.isEmpty()) {
+    account.hostname = QString::fromStdString((*entry)["hostname"].value_or(std::string{}));
+    account.url_keyring_key = QString::fromStdString((*entry)["url_keyring_key"].value_or(std::string{}));
+    if (account.url.isEmpty() && account.url_keyring_key.isEmpty()) {
       qCWarning(lcConfigParsers) << "Config: calendar.ics." << account.account_name << "requires url; skipping";
       continue;
     }

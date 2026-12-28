@@ -170,7 +170,8 @@ void CalendarSyncManager::onSyncFinished(const QString& provider_type, const QSt
         message = tr("Authentication failed");
         break;
       case SyncError::Kind::CredentialError:
-        message = tr("Check the keyring or enter a password");
+        message = provider_type == "ics" ? tr("Unlock the keyring or replace the subscription URL")
+                                         : tr("Check the keyring or enter a password");
         break;
       case SyncError::Kind::NetworkError:
         message = tr("No connection");

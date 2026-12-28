@@ -1,3 +1,5 @@
+#include <QUrl>
+
 #include <algorithm>
 #include <cmath>
 #include <holonight_shell_config/config_schema.h>
@@ -299,8 +301,13 @@ void validateCollection(const toml::node* node, const std::string& name, std::ve
         errors.push_back(invalid(entry_name + ": requires an icon and at least one match selector"));
       }
     } else {
-      checkFields(*entry, entry_name, {"url", "username", "password_keyring_key", "label"}, {}, errors);
-      if (!hasText(*entry, "url") || (name == "calendar.caldav" && !hasText(*entry, "username"))) {
+      checkFields(*entry, entry_name,
+                  {"url", "username", "password_keyring_key", "label", "hostname", "url_keyring_key"}, {}, errors);
+      QUrl host;
+      host.setHost(QString::fromStdString((*entry)["hostname"].value_or(std::string{})), QUrl::StrictMode);
+      const bool secure = name == "calendar.ics" && hasText(*entry, "url_keyring_key");
+      if (secure ? (!hasText(*entry, "hostname") || entry->contains("url") || host.host().isEmpty())
+                 : (!hasText(*entry, "url") || (name == "calendar.caldav" && !hasText(*entry, "username")))) {
         errors.push_back(invalid(entry_name + ": missing required account fields"));
       }
       checkStrings(entry->get("include"), entry_name + ".include", errors);

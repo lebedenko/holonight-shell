@@ -75,7 +75,8 @@ std::optional<QString> LibsecretCredentialStorage::lookupPassword(const QString&
 }
 
 bool LibsecretCredentialStorage::storePassword(const QString& key, const QString& password) {
-  return secret_password_store_sync(&kSchema, SECRET_COLLECTION_DEFAULT, "HoloNight CalDAV",
+  return secret_password_store_sync(&kSchema, SECRET_COLLECTION_DEFAULT,
+                                    key.startsWith("holonight-settings/ics/") ? "HoloNight ICS" : "HoloNight CalDAV",
                                     password.toUtf8().constData(), nullptr, nullptr, "key", key.toUtf8().constData(),
                                     nullptr);
 }

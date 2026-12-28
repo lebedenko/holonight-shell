@@ -109,7 +109,9 @@ void CalendarService::onCalendarConfigChanged() {
               [&] { return std::make_unique<CalDavProvider>(acct, credentials_.get()); });
   }
   for (const auto& acct : cal_cfg.ics_accounts) {
-    reconcile("ics:" + acct.account_name, {acct.url}, [&] { return std::make_unique<IcsProvider>(acct); });
+    reconcile("ics:" + acct.account_name,
+              acct.url_keyring_key.isEmpty() ? QJsonArray{acct.url} : QJsonArray{acct.hostname, acct.url_keyring_key},
+              [&] { return std::make_unique<IcsProvider>(acct); });
   }
   for (const auto& key : hashes_.keys()) {
     if (!next.contains(key)) sync_manager_->removeAccount(key.section(':', 0, 0), key.section(':', 1));

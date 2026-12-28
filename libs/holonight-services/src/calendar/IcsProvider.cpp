@@ -1,6 +1,7 @@
 #include "IcsProvider.h"
 
 #include "ICalParser.h"
+#include "LibsecretCredentialStorage.h"
 
 #include <QHash>
 #include <QLoggingCategory>
@@ -36,6 +37,14 @@ IcsProvider::IcsProvider(HoloNight::ShellConfig::CalendarIcsAccountConfig config
 
 std::expected<QByteArray, SyncError> IcsProvider::httpGet() const {
   QUrl feed_url(config_.url);
+  if (!config_.url_keyring_key.isEmpty()) {
+    const auto secret = LibsecretCredentialStorage{}.lookupPassword(config_.url_keyring_key);
+    if (!secret || secret->isEmpty()) return std::unexpected(SyncError{SyncError::Kind::CredentialError, {}});
+    feed_url = QUrl(*secret, QUrl::StrictMode);
+    if (!feed_url.isValid() || feed_url.scheme() != "https" || !feed_url.userInfo().isEmpty() ||
+        feed_url.host() != config_.hostname)
+      return std::unexpected(makeConnectError(config_.account_name, "Invalid subscription"));
+  }
   if (feed_url.scheme() == "webcal") feed_url.setScheme("https");
   if (feed_url.scheme() != "https" && feed_url.scheme() != "http")
     return std::unexpected(makeConnectError(config_.account_name, "Invalid calendar URL"));

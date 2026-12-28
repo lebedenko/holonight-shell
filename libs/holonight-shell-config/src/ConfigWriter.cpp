@@ -122,7 +122,11 @@ void writeCalendar(QTextStream& out, const CalendarConfig& cfg) {
   }
   for (const auto& account : cfg.ics_accounts) {
     out << "[calendar.ics." << account.account_name << "]\n";
-    out << "url = " << tomlQuote(account.url) << "\n";
+    if (account.url_keyring_key.isEmpty())
+      out << "url = " << tomlQuote(account.url) << "\n";
+    else
+      out << "hostname = " << tomlQuote(account.hostname)
+          << "\nurl_keyring_key = " << tomlQuote(account.url_keyring_key) << "\n";
     if (!account.label.isEmpty()) {
       out << "label = " << tomlQuote(account.label) << "\n";
     }
