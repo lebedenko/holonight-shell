@@ -4,6 +4,7 @@ add_library(holonight_platform STATIC
 )
 
 qt6_generate_wayland_protocol_client_sources(holonight_platform
+    PRIVATE_CODE
     FILES
         ${PROJECT_SOURCE_DIR}/protocols/ext-idle-notify-v1.xml
         ${XDG_SHELL_PROTOCOL}

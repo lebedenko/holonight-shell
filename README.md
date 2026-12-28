@@ -197,7 +197,7 @@ control. HoloNight history works independently of the helper.
 
 ## Requirements
 
-- Qt ≥6.11 (`Core`, `Gui`, `Quick`, `Qml`, `QuickControls2`, `WaylandClient`, matching `WaylandClientPrivate`, `DBus`, `Network`, `Concurrent`, `Sql`)
+- Qt ≥6.11 (`Core`, `Gui`, `Quick`, `Qml`, `QuickControls2`, `WaylandClient`, `DBus`, `Network`, `Concurrent`, `Sql`, `Xml`)
 - CMake 3.25+
 - **hypridle ≥ 0.2.0** or swayidle — recommended; shell runs without them but idle detection and Teams/Zoom "Away" status are disabled
 - Ninja

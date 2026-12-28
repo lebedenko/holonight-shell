@@ -44,7 +44,7 @@ install(
 # targets, so avoid auto-linking QML plugins during executable finalization.
 set(QT_SKIP_AUTO_QML_PLUGIN_INCLUSION ON)
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Quick Qml DBus Network Concurrent Sql QuickControls2 WaylandClient)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Quick Qml DBus Network Concurrent Sql Xml QuickControls2 WaylandClient)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/holonight-shell.qt-build"
   CONTENT "${Qt6_VERSION}\n$<TARGET_SONAME_FILE:Qt6::Core>\n")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/holonight-shell.qt-build"
@@ -54,7 +54,6 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(HolonightQt REQUIRED COMPONENTS Wayland)
 find_package(HoloNightSystemServices REQUIRED COMPONENTS Audio Storage Bluetooth Compositor)
 include(cmake/QuickControlsRuntime.cmake)
-find_package(Qt6 ${Qt6_VERSION} EXACT REQUIRED COMPONENTS WaylandClientPrivate)
 find_package(Qt6WaylandScannerTools REQUIRED)
 if(NOT COMMAND qt6_generate_wayland_protocol_client_sources)
   include("${Qt6WaylandScannerTools_DIR}/Qt6WaylandClientMacros.cmake" OPTIONAL)
