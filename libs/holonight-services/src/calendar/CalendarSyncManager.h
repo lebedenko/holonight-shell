@@ -17,6 +17,7 @@
 
 #include <expected>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -55,6 +56,12 @@ class CalendarSyncManager : public QObject, public IActivityGate {
 
   // Refreshes the model from cache; triggers sync for any account past its next_sync_time.
   void notifySidebarOpened();
+
+  struct Reminder {
+    QString body;
+    int expiration_ms;
+  };
+  [[nodiscard]] std::optional<Reminder> takeReminder(const CalendarEvent& event, const QDateTime& now);
 
   // Pause all sync timers on idle; restart them (plus an immediate sync) on resume.
   void setIdlePaused(bool paused);
@@ -117,7 +124,7 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   QHash<SyncKey, bool> in_progress_;
   QHash<SyncKey, BackoffState> backoff_;
 
-  QHash<SyncKey, QSet<std::pair<QString, QString>>> fired_notifications_;
+  QHash<SyncKey, QSet<QByteArray>> fired_notifications_;
 
   bool timers_paused_{false};
   bool idle_paused_{false};

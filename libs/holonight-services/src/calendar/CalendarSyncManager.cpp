@@ -5,6 +5,7 @@
 
 #include <QDBusInterface>
 #include <QFutureWatcher>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QLoggingCategory>
 #include <QStandardPaths>
@@ -269,34 +270,31 @@ void CalendarSyncManager::onNotificationTimer() { dispatchNotifications(); }
 
 void CalendarSyncManager::dispatchNotifications() {
   const QDateTime now = QDateTime::currentDateTimeUtc();
-  const QList<CalendarEvent> events = cache_.queryRange(now.addSecs(-60), now.addSecs(kNotifyWindowSecs));
-
-  for (const auto& evt : events) {
-    if (evt.is_all_day) {
-      continue;
-    }
-
-    const qint64 secs_to_start = now.secsTo(evt.start_time);
-    auto& fired = fired_notifications_[{evt.provider_type, evt.account_name}];
-    const QString dedup_key = evt.uid;
-
-    if (secs_to_start > 0 && secs_to_start <= kNotifyWindowSecs) {
-      const auto key = std::make_pair(dedup_key, QStringLiteral("15min"));
-      if (!fired.contains(key)) {
-        fired.insert(key);
-        sendNotification(QStringLiteral("Calendar reminder"),
-                         QStringLiteral("%1 starts in %2 min").arg(evt.title).arg(secs_to_start / 60), 5000);
-      }
-    }
-
-    if (secs_to_start >= -60 && secs_to_start <= 0) {
-      const auto key = std::make_pair(dedup_key, QStringLiteral("now"));
-      if (!fired.contains(key)) {
-        fired.insert(key);
-        sendNotification(QStringLiteral("Calendar reminder"), QStringLiteral("%1 starts in 0 min").arg(evt.title), 0);
-      }
-    }
+  // The range is half open and the cache stores whole seconds.
+  const auto events = cache_.queryRange(now.addSecs(-60), now.addSecs(kNotifyWindowSecs + 1));
+  for (const auto& event : events) {
+    if (const auto reminder = takeReminder(event, now))
+      sendNotification(QStringLiteral("Calendar reminder"), reminder->body, reminder->expiration_ms);
   }
+}
+
+std::optional<CalendarSyncManager::Reminder> CalendarSyncManager::takeReminder(const CalendarEvent& event,
+                                                                               const QDateTime& now) {
+  const qint64 remaining = now.msecsTo(event.start_time);
+  if (event.is_all_day || !event.start_time.isValid() || remaining < -60000 || remaining > kNotifyWindowSecs * 1000)
+    return std::nullopt;
+  const bool advance = remaining > 0;
+  const auto key =
+      QJsonDocument(QJsonArray{event.collection_id, event.uid, event.start_time.toMSecsSinceEpoch(), advance})
+          .toJson(QJsonDocument::Compact);
+  auto& fired = fired_notifications_[{event.provider_type, event.account_name}];
+  if (fired.contains(key)) return std::nullopt;
+  fired.insert(key);
+
+  if (!advance) return Reminder{tr("%1 starts now").arg(event.title), 0};
+  if (remaining < 60000) return Reminder{tr("%1 starts in less than a minute").arg(event.title), 5000};
+  const auto minutes = (remaining + 59999) / 60000;
+  return Reminder{tr("%1 starts in %2 min").arg(event.title, QString::number(minutes)), 5000};
 }
 
 void CalendarSyncManager::sendNotification(const QString& summary, const QString& body, int expire_timeout_ms) {

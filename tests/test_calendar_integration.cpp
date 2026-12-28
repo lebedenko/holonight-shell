@@ -1324,3 +1324,31 @@ TEST(CalendarCacheTest, PreservesV6EventsAndSeparatesCollections) {
   cache.setColors("caldav:work", {});
   EXPECT_EQ(read().first().calendar_color, "#112233");
 }
+
+TEST(CalendarSyncManagerTest, ReminderBoundariesAndIdentity) {
+  QTemporaryDir dir;
+  qputenv("XDG_CACHE_HOME", dir.path().toUtf8());
+  CalendarSyncManager manager({}, {}, nullptr);
+  qunsetenv("XDG_CACHE_HOME");
+  auto event = ICalParser::parseEvents(kBasicVevent, "work", "caldav").first();
+  event.collection_id = "a";
+  auto take = [&](int ms) { return manager.takeReminder(event, event.start_time.addMSecs(-ms)); };
+  EXPECT_FALSE(take(900001));
+  const auto early = take(900000);
+  ASSERT_TRUE(early);
+  EXPECT_EQ(early->body, "Team Meeting starts in 15 min");
+  EXPECT_EQ(early->expiration_ms, 5000);
+  EXPECT_FALSE(take(840000));
+  const auto start = take(0);
+  ASSERT_TRUE(start);
+  EXPECT_EQ(start->body, "Team Meeting starts now");
+  EXPECT_EQ(start->expiration_ms, 0);
+  EXPECT_FALSE(take(-1000));
+  event.collection_id = "b";
+  ASSERT_EQ(take(60000).value().body, "Team Meeting starts in 1 min");
+  event.start_time = event.start_time.addDays(1);
+  ASSERT_EQ(take(59999).value().body, "Team Meeting starts in less than a minute");
+  EXPECT_FALSE(take(-60001));
+  event.is_all_day = true;
+  EXPECT_FALSE(take(0));
+}

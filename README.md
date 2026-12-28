@@ -130,7 +130,7 @@ mounted local filesystem. Rows follow the configured order.
 
 **Overview** shows the next three events when calendars are configured and the three most recent notification groups, with links to Calendar and Notifications.
 
-**Calendar** shows a month grid with event dots, a Today shortcut, and an agenda for the selected day. Without accounts, only the month and selected date appear. Add subscriptions or CalDAV accounts in **Settings → Calendar**. The upcoming list covers the next seven days of cached CalDAV and ICS events. The first calendar view opened in the drawer refreshes the cache when sync is overdue.
+**Calendar** shows a month grid with event dots, a Today shortcut, and an agenda for the selected day. Without accounts, only the month and selected date appear. Add subscriptions or CalDAV accounts in **Settings → Calendar**. Timed reminders announce the time remaining within 15 minutes of the start and say “starts now” at the start. The upcoming list covers the next seven days of cached CalDAV and ICS events. The first calendar view opened in the drawer refreshes the cache when sync is overdue.
 
 **Notifications** groups stored history by app within Today and Earlier. Do Not Disturb mutes non-critical toasts, and Clear all erases stored history while active toasts stay visible. Open **App rules and diagnostics** for per-app urgency filters and notification daemon conflict details.
 
