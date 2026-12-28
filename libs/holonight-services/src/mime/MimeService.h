@@ -63,6 +63,7 @@ class MimeService : public QObject {
   MimeService& operator=(MimeService&&) = delete;
 
   [[nodiscard]] QString defaultBrowser() const;
+  static void queryDefaultTerminal(std::function<void(QString)> callback);
   [[nodiscard]] QString defaultTerminal() const;
   [[nodiscard]] QString defaultFileManager() const;
   [[nodiscard]] QString defaultImageViewer() const;

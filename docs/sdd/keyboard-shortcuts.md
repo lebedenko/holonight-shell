@@ -13,6 +13,10 @@ The personal Hyprland wrapper collects handles by temporarily forwarding
 with a fresh collection. The wrapper restores the function even on a load
 error, ignores removed and disabled handles and checks the effective keyboard
 options. It can remove one ordinary matching handle with explicit approval.
+The v2 wrapper also recognizes an ordinary Super+Return with the exact
+description `HoloNight default: app.terminal`. With management enabled,
+an absent override runs the terminal helper, while an explicit override
+removes the marked binding and registers the requested alternatives.
 Duplicate, flagged, device-specific and submap bindings retain ownership.
 Registrations made later by callbacks, plugins or IPC are outside this guard.
 
@@ -23,6 +27,11 @@ appearance inputs. The appearance adapter owns XML generation and reloads.
 
 ## Helper contract
 
+* `holonight-shortcut terminal` queries `application/x-terminal-emulator` on
+  each invocation independently of the profile. It scans the current desktop
+  entries and submits the selected entry to ApplicationLaunchService. Before
+  submission only, an unavailable selection falls back to an executable
+  `$TERMINAL`, then `lab-sensible-terminal`. Launch errors are final.
 * `holonight-shortcut applications` lists visible desktop entries as JSON with
   the launcher's desktop identifier and display name.
 * `holonight-shortcut dispatch ACTION` reads a fresh, validated Config profile.

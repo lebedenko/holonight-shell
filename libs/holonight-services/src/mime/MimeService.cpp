@@ -417,6 +417,10 @@ MimeService::MimeService(const QStringList& app_dirs, std::unique_ptr<IMimeResol
 MimeService::~MimeService() = default;
 
 QString MimeService::defaultBrowser() const { return browser_default_; }
+void MimeService::queryDefaultTerminal(std::function<void(QString)> callback) {
+  ProcessMimeResolver{}.queryDefault(kTerminalMimes.first(), std::move(callback));
+}
+
 QString MimeService::defaultTerminal() const { return resolveRole(terminal_role_mimes_); }
 QString MimeService::defaultFileManager() const { return resolveRole(file_manager_role_mimes_); }
 QString MimeService::defaultImageViewer() const { return resolveRole(image_viewer_role_mimes_); }
