@@ -36,6 +36,7 @@
 #include "NotificationRuleStore.h"
 #include "NotificationServer.h"
 #include "NotificationService.h"
+#include "NotificationSettings.h"
 #include "OsdController.h"
 #include "OsdSurface.h"
 #include "OverviewThumbnails.h"
@@ -72,6 +73,7 @@ using namespace HoloNight::ShellConfig;
 #include "WindowActivationServer.h"
 
 #include <QCoreApplication>
+#include <QDBusConnection>
 #include <QGuiApplication>
 #include <QLoggingCategory>
 #include <QMouseEvent>
@@ -502,6 +504,12 @@ void ShellApplication::startServices() {
   });
 
   compositor_->start();
+  if (!QDBusConnection::sessionBus().registerObject(
+          "/org/holonight/Shell/NotificationSettings1",
+          new NotificationSettings(notification_rule_model_, notification_service_),
+          QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)) {
+    qWarning() << "Failed to export notification settings";
+  }
   (void)window_activation_server_->start();
   keyboard_layout_->start();
   battery_->start();

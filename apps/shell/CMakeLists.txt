@@ -16,6 +16,8 @@ add_library(holonight_app STATIC
     app/ResourceMonitorService.cpp
     app/ShellApplication.h
     app/ShellApplication.cpp
+    app/NotificationSettings.h
+    app/NotificationSettings.cpp
     app/SettingsNavigationService.h
     app/SettingsNavigationService.cpp
 )

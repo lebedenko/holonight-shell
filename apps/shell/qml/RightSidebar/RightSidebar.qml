@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Controls as Controls
+import Holonight.Controls
 import Holonight.Core
 import HolonightShell
 import "../Utility" as Utility
@@ -141,7 +143,7 @@ Item {
             anchors.left: rail.right
             anchors.leftMargin: 20
             anchors.right: parent.right
-            anchors.rightMargin: 20
+            anchors.rightMargin: 20 + (notificationSettings.visible ? notificationSettings.width + 8 : 0)
             anchors.top: parent.top
             height: 64
             verticalAlignment: Text.AlignVCenter
@@ -150,12 +152,30 @@ Item {
             role: HnTypographyRole.Heading
         }
 
+        HnIconButton {
+            id: notificationSettings
+            objectName: "sidebarNotificationSettings"
+            visible: root.page.id === "notifications"
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: pageTitle.verticalCenter
+            icon.name: "preferences-system-symbolic"
+            Accessible.name: qsTr("Notification settings")
+            Controls.ToolTip.text: Accessible.name
+            Controls.ToolTip.visible: hovered || visualFocus
+            onClicked: {
+                SidebarManager.close(root.barMonitorName)
+                SettingsNavigationService.openPage("notifications")
+            }
+        }
+
         SidebarContent {
             anchors.top: pageTitle.bottom
             anchors.bottom: footer.top
             anchors.bottomMargin: 8
             anchors.left: pageTitle.left
-            anchors.right: pageTitle.right
+            anchors.right: parent.right
+            anchors.rightMargin: 20
             page: root.page
             active: root.active || closeAnimation.running
             resetResources: !root.active

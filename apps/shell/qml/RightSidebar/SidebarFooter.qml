@@ -24,9 +24,7 @@ Item {
         id: button
         required property string label
         required property string iconName
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        implicitWidth: 44
+        implicitWidth: 40
         implicitHeight: 40
         contentItem: Item {
             HnIcon {
@@ -141,9 +139,8 @@ Item {
                 visible: avatarImage.status === Image.Ready
             }
         }
+        Item { Layout.fillWidth: true }
         Item {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
             Layout.preferredWidth: screenshot.implicitWidth
             implicitHeight: screenshot.implicitHeight
             HoverHandler { id: screenshotHover }
@@ -152,6 +149,7 @@ Item {
 
             FooterButton {
                 id: screenshot
+                objectName: "sidebarScreenshotButton"
                 anchors.fill: parent
                 label: qsTr("Screenshot")
                 iconName: "camera-photo-symbolic"
@@ -160,6 +158,7 @@ Item {
             }
         }
         FooterButton {
+            objectName: "sidebarSettingsButton"
             label: qsTr("Settings")
             iconName: "preferences-system-symbolic"
             onClicked: {
@@ -167,7 +166,6 @@ Item {
                 SettingsNavigationService.activate()
             }
         }
-        Item { Layout.fillWidth: true }
         FooterButton {
             objectName: "sidebarSessionButton"
             label: qsTr("Session")

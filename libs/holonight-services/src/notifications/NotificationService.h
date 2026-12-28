@@ -31,8 +31,8 @@ class NotificationService : public QAbstractListModel {
   Q_PROPERTY(int unreadCount READ unreadCount NOTIFY unreadCountChanged FINAL)
   Q_PROPERTY(QString unreadAppNames READ unreadAppNames NOTIFY unreadCountChanged FINAL)
   Q_PROPERTY(bool dndEnabled READ dndEnabled WRITE setDndEnabled NOTIFY dndEnabledChanged FINAL)
-  Q_PROPERTY(bool daemonConflict READ daemonConflict CONSTANT FINAL)
-  Q_PROPERTY(QString daemonConflictOwner READ daemonConflictOwner CONSTANT FINAL)
+  Q_PROPERTY(bool daemonConflict READ daemonConflict NOTIFY daemonConflictChanged FINAL)
+  Q_PROPERTY(QString daemonConflictOwner READ daemonConflictOwner NOTIFY daemonConflictChanged FINAL)
 
  public:
   enum Roles : quint16 {  // NOLINT(cppcoreguidelines-use-enum-class): Qt model roles are int-compatible.
@@ -124,6 +124,7 @@ class NotificationService : public QAbstractListModel {
   void setDaemonConflict(const QString& owner);
 
  Q_SIGNALS:
+  void daemonConflictChanged();
   void dndEnabledChanged();
   void notificationAdded(uint notif_id, const QString& monitor_name);
   void notificationUpdated(uint notif_id);

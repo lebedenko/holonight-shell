@@ -23,15 +23,6 @@ TestCase {
     }
 
     Component {
-        id: notificationsComponent
-
-        SidebarNotifications {
-            width: 380
-            height: 640
-        }
-    }
-
-    Component {
         id: brightnessComponent
 
         BrightnessSlider {
@@ -279,6 +270,7 @@ TestCase {
         const tab = createTemporaryObject(tabComponent, this)
         verify(tab)
         const fallback = findChild(tab, "sidebarTabFallback")
+        tab.iconName = "overview"
         verify(fallback.visible)
 
         tab.iconSource = Qt.resolvedUrl("fixtures/sidebar-tools.svg")
@@ -305,16 +297,45 @@ TestCase {
         verify(fallback.visible)
     }
 
-    function test_notification_rules_use_shared_rows_and_combos() {
-        const notifications = createTemporaryObject(notificationsComponent, this)
-        verify(notifications)
-        notifications.showRules = true
-        tryVerify(function() {
-            return findChild(notifications, "notificationRuleRow") !== null
-        })
-        verify(findChild(notifications, "notificationRuleEnabled"))
-        verify(findChild(notifications, "notificationUrgencyCombo"))
-        verify(findChild(notifications, "notificationEmptyState"))
+    function test_notification_tab_and_footer() {
+        const tab = createTemporaryObject(tabComponent, this)
+        const bell = findChild(tab, "sidebarTabArtwork")
+        compare(bell.name, "notifications-normal")
+        tryCompare(bell, "resolvedName", "notifications-normal")
+        verify(!findChild(tab, "sidebarTabFallback").visible)
+        verify(findChild(tab, "sidebarUnreadDot").visible)
+        compare(tab.Accessible.name, "Notifications, 3 unread")
+        tab.badgeCount = 0
+        verify(!findChild(tab, "sidebarUnreadDot").visible)
+        compare(tab.Accessible.name, "Notifications")
+
+        const sidebar = createTemporaryObject(sidebarComponent, this)
+        const gear = findChild(sidebar, "sidebarNotificationSettings")
+        verify(!gear.visible)
+        sidebar.selectTab("notifications")
+        verify(gear.visible)
+        const footer = findChild(sidebar, "sidebarFooter")
+        const buttons = ["Screenshot", "Settings", "Session"].map(
+            name => findChild(footer, "sidebar" + name + "Button"))
+        for (const width of [420, 280]) {
+            sidebar.width = width
+            waitForRendering(sidebar)
+            for (let i = 0; i < buttons.length; ++i) {
+                const button = buttons[i]
+                compare(button.width, 40)
+                compare(button.height, 40)
+                compare(button.mapToItem(footer, 0, 0).x, footer.width - 52 - (2 - i) * 44)
+            }
+            verify(findChild(sidebar, "sidebarPageTitle").x < gear.x)
+        }
+        buttons[1].forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Tab)
+        verify(buttons[2].activeFocus)
+        gear.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        compare(SettingsNavigationService.lastOpenedPage, "notifications")
+        sidebar.selectTab("overview")
+        verify(!gear.visible)
     }
 
     function test_clear_updates_history_and_overview() {

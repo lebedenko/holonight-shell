@@ -814,6 +814,7 @@ void NotificationService::setDndEnabled(bool enabled) {
 void NotificationService::setDaemonConflict(const QString& owner) {
   daemon_conflict_ = true;
   daemon_conflict_owner_ = owner;
+  emit daemonConflictChanged();
 }
 
 void NotificationService::onConfigChanged() {
