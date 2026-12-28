@@ -167,8 +167,10 @@ TestCase {
         compare(artwork.size, 24)
         verify(!artwork.hasError)
         verify(!fallback.visible)
-        const center = artwork.mapToItem(tab, 12, 12)
-        const pixel = () => grabImage(tab).pixel(Math.round(center.x), Math.round(center.y))
+        const pixel = () => {
+            const image = controlsEvidence.captureItem(artwork)
+            return image.pixel(Math.floor(image.width / 2), Math.floor(image.height / 2))
+        }
         tryVerify(() => Qt.colorEqual(pixel(), HoloniightPalette.selectionIndicator))
         compare(artwork.width, 24)
 
