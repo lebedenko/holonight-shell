@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Andrii L <lebeden@gmail.com>
 #include "ApplicationLaunchService.h"
+#include "MimeService.h"
 #include "launcher/DesktopEntryScanner.h"
 
 #include <QCoreApplication>
@@ -11,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTextStream>
 
 #include <holonight/config/path.h>
@@ -33,6 +35,35 @@ int applications() {
   }
   QTextStream(stdout) << QJsonDocument(entries).toJson(QJsonDocument::Compact) << '\n';
   return 0;
+}
+
+int terminal(QCoreApplication& app) {
+  ApplicationLaunchService service;
+  MimeService::queryDefaultTerminal([&](const QString& desktop) {
+    const auto done = [](const QString&, const QString& error) {
+      QCoreApplication::exit(error.isEmpty() ? 0 : failure(error));
+    };
+    if (!desktop.isEmpty()) {
+      for (const auto& entry : DesktopEntryScanner().scanForDefaultApps()) {
+        if (QFileInfo(entry.desktop_file).fileName() != desktop) continue;
+        const auto command = commandForDesktopEntry(entry);
+        if (!command.isValid() || QStandardPaths::findExecutable(command.program).isEmpty()) break;
+        service.launchDesktop(entry, {}, &app, done);
+        return;
+      }
+    }
+    for (const auto& candidate :
+         {qEnvironmentVariable("TERMINAL").trimmed(), QStringLiteral("lab-sensible-terminal")}) {
+      if (candidate.isEmpty()) continue;
+      LauncherCommand command;
+      command.program = QStandardPaths::findExecutable(candidate);
+      if (!command.isValid()) continue;
+      service.launch(std::move(command), &app, done);
+      return;
+    }
+    QCoreApplication::exit(failure("No terminal emulator is available"));
+  });
+  return QCoreApplication::exec();
 }
 
 int dispatch(QCoreApplication& app, const ShortcutProfile& profile, const std::string& id) {
@@ -111,7 +142,7 @@ int project(const QString& session, const ShortcutProfile& profile, QString path
     path = *marker;
     if (session == "hyprland" && path != ":bundled:") {
       const auto wrapper = readSource(runtime.filePath("hyprland.lua"));
-      if (!wrapper || !wrapper->contains("\n-- HoloNight personal shortcuts v1\n")) return pending;
+      if (!wrapper || !wrapper->contains("\n-- HoloNight personal shortcuts v2\n")) return pending;
     }
   }
   if (session != "sway" && session != "hyprland") return failure("Unknown shortcut backend");
@@ -152,11 +183,12 @@ int project(const QString& session, const ShortcutProfile& profile, QString path
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
   const auto args = QCoreApplication::arguments();
+  if (args.size() == 2 && args[1] == "terminal") return terminal(app);
   if (args.size() == 2 && args[1] == "applications") return applications();
   const auto profile = HoloNight::Config::readShortcuts();
   if (!profile) return failure("Cannot read shortcut profile");
   if (args.size() == 3 && args[1] == "dispatch") return dispatch(app, *profile.value, args[2].toStdString());
   if (args.size() == 3 && args[1] == "apply") return project(args[2], *profile.value, {}, true);
   if (args.size() == 4 && args[1] == "render") return project(args[2], *profile.value, args[3], false);
-  return failure("Expected applications, dispatch ACTION, apply SESSION or render SESSION SOURCE");
+  return failure("Expected terminal, applications, dispatch ACTION, apply SESSION or render SESSION SOURCE");
 }

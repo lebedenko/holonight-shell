@@ -230,7 +230,7 @@ def preflight(compositor, selected, config_home, data):
 # The fragment returns data. Only the compositor can inspect the actual
 # handles after all personal modules have run, including on each reload.
 PERSONAL_HYPRLAND = '''
--- HoloNight personal shortcuts v1
+-- HoloNight personal shortcuts v2
 local bind, native = hl.bind, {}
 hl.bind = function(...)
     local handle = bind(...)
@@ -248,6 +248,11 @@ local function ordinary(h)
              h.click or h.drag or h.allow_input_capture or h.mouse or h.catchall or h.auto_consuming)
 end
 
+local function terminalDefault(h)
+    return h.description == "HoloNight default: app.terminal" and ordinary(h) and
+        h.modmask == 64 and h.keycode == 0 and h.key:lower() == "return"
+end
+
 local function register(candidate)
     local owner, suffix = nil, ""
     for _, h in ipairs(native) do
@@ -255,9 +260,11 @@ local function register(candidate)
             local physical = h.keycode > 0
             if h.catchall or (physical and h.keycode == candidate.code) or
                (not physical and type(h.key) == "string" and h.key:lower() == candidate.key) then
-                if owner or not candidate.approved or not ordinary(h) then return end
+                if owner or not ordinary(h) then return end
+                if not candidate.approved and not (candidate.id == "app.terminal" and terminalDefault(h)) then return end
                 owner = h
                 suffix = physical and " [code]" or " [symbol]"
+                if terminalDefault(h) then suffix = " [terminal]" end
             end
         end
     end
@@ -267,10 +274,22 @@ end
 
 local candidates = dofile(%s)
 if candidates then
+    local terminal
+    for _, h in ipairs(native) do
+        if h:is_enabled() and terminalDefault(h) then terminal = h end
+    end
     local options = hl.get_config("input.kb_options") or ""
     for _, candidate in ipairs(candidates) do
         if candidate.combo ~= "Super+space" or not options:find("grp:win_space_toggle", 1, true) then
             register(candidate)
+        end
+    end
+    if terminal and terminal:is_enabled() then
+        if candidates.terminalDefault then
+            register({mask = 64, key = "return", code = 36, keys = "SUPER + Return",
+                      id = "app.terminal", dispatch = candidates.terminalDefault})
+        else
+            terminal:remove()
         end
     end
 end

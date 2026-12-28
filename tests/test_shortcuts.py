@@ -49,6 +49,71 @@ class Shortcuts(unittest.TestCase):
             time.sleep(.02)
         self.fail("Shortcut did not deliver expected arguments")
 
+    def test_terminal_queries_each_time_and_only_falls_back_before_submission(self):
+        self.profile.write_text("invalid")
+        self.env.update(PATH=str(self.root), TERMINAL=str(self.program))
+        mime = self.root / "xdg-mime"
+        mime.write_text('#!/bin/sh\n[ "$*" = "query default application/x-terminal-emulator" ] && echo "$DEFAULT"\n')
+        mime.chmod(0o755)
+        apps = self.root / "applications"
+        apps.mkdir()
+        for name in ("one", "two"):
+            entry = apps / f"{name}.desktop"
+            entry.write_text(f'[Desktop Entry]\nType=Application\nName=Test\nExec="{self.program}" "{name} argument" %U\n')
+            self.env["DEFAULT"] = entry.name
+            self.run_helper("terminal")
+            self.check_output(f"{name} argument\n")
+            self.result.unlink()
+
+        entry.write_text('[Desktop Entry]\nType=Application\nName=Test\nExec=missing-terminal\n')
+        self.run_helper("terminal")
+        self.check_output("\n")
+        self.result.unlink()
+        entry.write_text(f'[Desktop Entry]\nType=Application\nName=Test\nExec="{self.program}"\nPath=/nonexistent\n')
+        self.run_helper("terminal", expected=1)
+        self.assertFalse(self.result.exists())
+        entry.unlink()
+        self.env["TERMINAL"] = "missing"
+        self.run_helper("terminal", expected=1)
+        self.env.pop("DEFAULT")
+        (self.root / "lab-sensible-terminal").symlink_to(self.program)
+        self.run_helper("terminal")
+        self.check_output("\n")
+
+    @unittest.skipUnless(shutil.which("Hyprland"), "requires Hyprland Lua configuration verification")
+    def test_marked_terminal_default(self):
+        native = self.root / "hypr/hyprland.lua"
+        native.parent.mkdir()
+        native.write_text('hl.bind("SUPER + Return", hl.dsp.exec_cmd("native"), '
+                          '{description = "HoloNight default: app.terminal"})\n')
+        for keys, enabled, expected in [(None, True, "default"), ([], True, "disabled"),
+                                        (["Super+t"], True, "moved"), ([], False, "native"),
+                                        ([], None, "native")]:
+            if keys is not None:
+                self.action = dict(id="app.terminal", keys=keys)
+            self.save(enabled)
+            wrapper = Path(subprocess.check_output([WRAPPER, "hyprland"], env=self.env, text=True).strip())
+            wrapper.write_text("""
+local bindOriginal, handles = hl.bind, {}
+hl.bind = function(...)
+    local h = bindOriginal(...)
+    handles[#handles+1] = h
+    return h
+end
+""" + wrapper.read_text() + f"""
+local expected = "{expected}"
+assert((not handles[1]:is_enabled()) == (expected ~= "native"))
+local count = 0
+for _, h in ipairs(handles) do
+    if h:is_enabled() and h.description and h.description:find("HoloNight managed: app.terminal", 1, true) then
+        count = count + 1
+        assert((expected == "default" and h.key:lower() == "return") or (expected == "moved" and h.keycode == 28))
+    end
+end
+assert(count == ((expected == "default" or expected == "moved") and 1 or 0))
+""")
+            subprocess.run(["Hyprland", "--verify-config", "-c", wrapper], env=self.env, check=True, timeout=10)
+
     def test_dispatch_preserves_arguments_and_rejects_inactive_actions(self):
         self.save(False)
         self.run_helper("dispatch", "custom.test", expected=1)
