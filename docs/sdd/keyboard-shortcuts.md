@@ -25,6 +25,15 @@ UWSM exports the private session directory and, on labwc, the selected
 the keyboard and shortcut files in managed labwc sessions alongside existing
 appearance inputs. The appearance adapter owns XML generation and reloads.
 
+## Helper linkage
+
+The launch observer and MIME service compile their Qt meta-objects in their
+own translation units. Otherwise resolving either meta-object can pull the
+entire services archive into the helper through the combined AUTOMOC object.
+Link the helper with `--as-needed` so unused transitive desktop libraries stay
+out of process startup. Keep profile reads and backend selection per request.
+See the [M13d measurements](../../../docs/sdd/ecosystem-performance.md).
+
 ## Helper contract
 
 * `holonight-shortcut terminal` queries `application/x-terminal-emulator` on

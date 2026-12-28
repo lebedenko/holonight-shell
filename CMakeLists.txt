@@ -202,6 +202,8 @@ add_subdirectory(apps/authentication)
 
 add_executable(holonight-shortcut apps/shortcut/main.cpp)
 target_link_libraries(holonight-shortcut PRIVATE holonight_services HoloNightSystem::Compositor HoloNight::Config)
+# The service archive also exports Qt and desktop dependencies used only by the full shell.
+target_link_options(holonight-shortcut PRIVATE "LINKER:--as-needed")
 set_target_properties(holonight-shortcut PROPERTIES INSTALL_RPATH "$<TARGET_PROPERTY:holonight-shell,INSTALL_RPATH>")
 install(TARGETS holonight-shortcut RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 

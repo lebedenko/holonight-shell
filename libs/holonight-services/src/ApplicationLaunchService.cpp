@@ -386,3 +386,6 @@ QProcessEnvironment ApplicationLaunchService::nativeEnvironment(QProcessEnvironm
   }
   return environment;
 }
+
+// Keep this meta-object out of the aggregate services object linked by holonight-shortcut.
+#include "moc_ApplicationLaunchService.cpp"

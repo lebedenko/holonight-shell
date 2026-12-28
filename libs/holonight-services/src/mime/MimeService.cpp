@@ -584,3 +584,6 @@ void MimeService::updateMimeCache(const QString& mime_type, const QString& deskt
     emit defaultVideoPlayerChanged();
   }
 }
+
+// Keep this meta-object out of the aggregate services object linked by holonight-shortcut.
+#include "moc_MimeService.cpp"
