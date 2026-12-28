@@ -5,6 +5,7 @@
 
 #include <QDBusInterface>
 #include <QFutureWatcher>
+#include <QJsonDocument>
 #include <QLoggingCategory>
 #include <QStandardPaths>
 #include <QtConcurrent/QtConcurrentRun>
@@ -26,10 +27,7 @@ QString calendarDbPath() {
 CalendarSyncManager::CalendarSyncManager(std::vector<std::unique_ptr<ICalendarProvider>> caldav_providers,
                                          std::vector<std::unique_ptr<ICalendarProvider>> ics_providers,
                                          BatteryService* battery_service, QObject* parent)
-    : QObject(parent),
-      caldav_providers_(std::move(caldav_providers)),
-      ics_providers_(std::move(ics_providers)),
-      battery_service_(battery_service) {
+    : QObject(parent), battery_service_(battery_service) {
   const QString db_path = calendarDbPath();
   if (!cache_.open(db_path)) {
     qCWarning(lcCalendarSync) << "Failed to open calendar cache at" << db_path;
@@ -48,13 +46,16 @@ CalendarSyncManager::CalendarSyncManager(std::vector<std::unique_ptr<ICalendarPr
     connect(battery_service_, &BatteryService::chargingChanged, this, &CalendarSyncManager::onBatteryChanged);
   }
 
-  QTimer::singleShot(0, this, &CalendarSyncManager::runTestConnections);
+  for (auto* list : {&caldav_providers, &ics_providers}) {
+    for (auto& provider : *list) addAccount(std::move(provider), {});
+  }
 }
 
 CalendarSyncManager::~CalendarSyncManager() {
   caldav_timer_.stop();
   ics_timer_.stop();
   notification_timer_.stop();
+  for (const auto& provider : providers_) provider->retire();
   // Wait for any in-flight sync workers so they finish before providers are destroyed.
   const auto watchers = findChildren<QFutureWatcherBase*>();
   for (auto* watcher : watchers) {
@@ -66,73 +67,64 @@ void CalendarSyncManager::notifySidebarOpened() {
   refreshModel();
 
   const QDateTime now = QDateTime::currentDateTimeUtc();
-  for (const auto& provider : caldav_providers_) {
-    const auto state = cache_.loadSyncState(QStringLiteral("caldav"), provider->accountName());
-    if (!state.next_sync_time.isValid() || state.next_sync_time <= now) {
-      runCalDavSync(*provider);
-    }
-  }
-  for (const auto& provider : ics_providers_) {
-    const auto state = cache_.loadSyncState(QStringLiteral("ics"), provider->accountName());
-    if (!state.next_sync_time.isValid() || state.next_sync_time <= now) {
-      runIcsSync(*provider);
-    }
+  for (const auto& key : providers_.keys()) {
+    const auto state = cache_.loadSyncState(key.first, key.second);
+    if (!state.next_sync_time.isValid() || state.next_sync_time <= now) runProviderSync(key);
   }
 }
 
-void CalendarSyncManager::runTestConnections() {
-  auto shared_errors = std::make_shared<QList<SyncError>>();
-  auto* watcher = new QFutureWatcher<void>(this);
-  sync_watchers_.append(watcher);
-  connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, shared_errors] {
-    sync_watchers_.removeOne(watcher);
-    watcher->deleteLater();
-    for (const SyncError& err : *shared_errors) {
-      qCWarning(lcCalendarSync) << "testConnection failed:" << err.message;
-      emit syncError(err.kind, err.message);
-    }
-    if (!timers_paused_) {
-      caldav_timer_.start();
-      ics_timer_.start();
-      notification_timer_.start();
-    }
-    for (const auto& provider : caldav_providers_) {
-      runCalDavSync(*provider);
-    }
-    for (const auto& provider : ics_providers_) {
-      runIcsSync(*provider);
-    }
+void CalendarSyncManager::pruneAccounts(const QStringList& active) {
+  cache_.removeStaleAccounts(active);
+  refreshModel();
+}
+
+void CalendarSyncManager::addAccount(std::unique_ptr<ICalendarProvider> provider, const QString& hash) {
+  const SyncKey key{provider->providerType(), provider->accountName()};
+  if (providers_.contains(key)) removeAccount(key.first, key.second);
+  if (!hash.isEmpty() && cache_.upsertAccount(key.first, key.second, hash)) {
+    cache_.forgetAccount(key.first, key.second);
+    cache_.upsertAccount(key.first, key.second, hash);
+  }
+  providers_.insert(key, std::shared_ptr<ICalendarProvider>(std::move(provider)));
+  if (!idle_paused_ && !lid_paused_ && !timers_paused_) {
+    if (!caldav_timer_.isActive()) caldav_timer_.start();
+    if (!ics_timer_.isActive()) ics_timer_.start();
+    if (!notification_timer_.isActive()) notification_timer_.start();
+  }
+  refreshModel();
+  emit SourcesChanged();
+  QTimer::singleShot(0, this, [this, key, added = providers_.value(key)] {
+    if (providers_.value(key) == added) runProviderSync(key);
   });
-
-  watcher->setFuture(QtConcurrent::run([this, shared_errors] {
-    for (const auto& provider : caldav_providers_) {
-      const auto result = provider->testConnection();
-      if (!result) {
-        *shared_errors << result.error();
-      }
-    }
-    for (const auto& provider : ics_providers_) {
-      const auto result = provider->testConnection();
-      if (!result) {
-        *shared_errors << result.error();
-      }
-    }
-  }));
 }
 
-void CalendarSyncManager::runCalDavSync(ICalendarProvider& provider) {
-  runProviderSync(provider, QStringLiteral("caldav"));
-}
-
-void CalendarSyncManager::runIcsSync(ICalendarProvider& provider) { runProviderSync(provider, QStringLiteral("ics")); }
-
-void CalendarSyncManager::runProviderSync(ICalendarProvider& provider, const QString& provider_type) {
-  if (isBatteryLow()) {
-    return;
+QVariantMap CalendarSyncManager::statuses() const {
+  QVariantMap result;
+  for (const auto& key : providers_.keys()) {
+    const auto state = cache_.loadSyncState(key.first, key.second);
+    result.insert(key.first + ":" + key.second, QVariantMap{{"offline", offline_.contains(key)},
+                                                            {"busy", in_progress_.value(key)},
+                                                            {"last", state.last_sync_time.toString(Qt::ISODate)},
+                                                            {"error", errors_.value(key)}});
   }
+  return result;
+}
 
-  const QString account = provider.accountName();
-  const SyncKey key = syncKey(provider_type, account);
+QString CalendarSyncManager::Sources() const {
+  return QString::fromUtf8(QJsonDocument::fromVariant(statuses()).toJson(QJsonDocument::Compact));
+}
+
+bool CalendarSyncManager::SyncNow(const QString& type, const QString& account) {
+  const SyncKey key{type, account};
+  if (!providers_.contains(key) || in_progress_.value(key)) return false;
+  backoff_.remove(key);
+  runProviderSync(key);
+  return in_progress_.value(key);
+}
+
+void CalendarSyncManager::runProviderSync(const SyncKey& key) {
+  if (isBatteryLow() || idle_paused_ || lid_paused_ || timers_paused_ || !providers_.contains(key)) return;
+  const auto provider = providers_.value(key);
   if (in_progress_.value(key, false)) {
     return;
   }
@@ -143,6 +135,7 @@ void CalendarSyncManager::runProviderSync(ICalendarProvider& provider, const QSt
   }
 
   in_progress_.insert(key, true);
+  emit SourcesChanged();
 
   const QDateTime now = QDateTime::currentDateTimeUtc();
   const DateRange range{
@@ -152,15 +145,15 @@ void CalendarSyncManager::runProviderSync(ICalendarProvider& provider, const QSt
 
   auto shared_result = std::make_shared<std::expected<QList<CalendarEvent>, SyncError>>();
   auto* watcher = new QFutureWatcher<void>(this);
-  sync_watchers_.append(watcher);
-  auto* ptr = &provider;
-
-  connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, account, provider_type, shared_result] {
-    sync_watchers_.removeOne(watcher);
+  // Workers own the retired provider until completion. Identity also protects remove/re-add.
+  connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, key, provider, shared_result] {
     watcher->deleteLater();
-    onSyncFinished(provider_type, account, std::move(*shared_result));
+    if (providers_.value(key) != provider) return;
+    onSyncFinished(key.first, key.second, std::move(*shared_result));
+    emit SourcesChanged();
   });
-  watcher->setFuture(QtConcurrent::run([ptr, range, shared_result] { *shared_result = ptr->fetchEvents(range); }));
+  watcher->setFuture(
+      QtConcurrent::run([provider, range, shared_result] { *shared_result = provider->fetchEvents(range); }));
 }
 
 void CalendarSyncManager::onSyncFinished(const QString& provider_type, const QString& account,
@@ -171,7 +164,30 @@ void CalendarSyncManager::onSyncFinished(const QString& provider_type, const QSt
   const QDateTime now = QDateTime::currentDateTimeUtc();
 
   const auto handle_error = [this, &provider_type, &account, &key, &now](const SyncError& err) {
-    qCWarning(lcCalendarSync) << provider_type << "sync error for" << account << ":" << err.message;
+    QString message;
+    switch (err.kind) {
+      case SyncError::Kind::AuthenticationError:
+        message = tr("Authentication failed");
+        break;
+      case SyncError::Kind::CredentialError:
+        message = tr("Check the keyring or enter a password");
+        break;
+      case SyncError::Kind::NetworkError:
+        message = tr("No connection");
+        break;
+      case SyncError::Kind::StorageError:
+        message = tr("Cannot save calendar cache");
+        break;
+      case SyncError::Kind::ParseError:
+        message = tr("Invalid calendar response");
+        break;
+      case SyncError::Kind::ConnectError:
+        message = tr("Check the calendar address");
+        break;
+    }
+    offline_.remove(key);
+    if (err.kind == SyncError::Kind::NetworkError) offline_.insert(key);
+    errors_[key] = message;
 
     auto& state = backoff_[key];
     if (state.backoff_ms == 0) {
@@ -182,7 +198,8 @@ void CalendarSyncManager::onSyncFinished(const QString& provider_type, const QSt
     }
     state.backoff_until = now.addMSecs(state.backoff_ms);
 
-    cache_.storeSyncState(provider_type, account, now, err.message, state.backoff_until);
+    cache_.storeSyncState(provider_type, account, cache_.loadSyncState(provider_type, account).last_sync_time, message,
+                          state.backoff_until);
     emit syncError(err.kind, err.message);
   };
 
@@ -199,6 +216,8 @@ void CalendarSyncManager::onSyncFinished(const QString& provider_type, const QSt
     return;
   }
 
+  offline_.remove(key);
+  errors_.remove(key);
   backoff_.remove(key);
   cache_.pruneExpired();
 
@@ -210,9 +229,19 @@ void CalendarSyncManager::onSyncFinished(const QString& provider_type, const QSt
 }
 
 void CalendarSyncManager::removeAccount(const QString& provider_type, const QString& account_name) {
-  cache_.clearAccountEvents(provider_type, account_name);
+  cache_.forgetAccount(provider_type, account_name);
   const SyncKey key = syncKey(provider_type, account_name);
+  if (auto provider = providers_.take(key)) provider->retire();
+  offline_.remove(key);
+  errors_.remove(key);
+  fired_notifications_.remove(key);
+  if (providers_.isEmpty()) {
+    caldav_timer_.stop();
+    ics_timer_.stop();
+    notification_timer_.stop();
+  }
   in_progress_.remove(key);
+  emit SourcesChanged();
   backoff_.remove(key);
   refreshModel();
   Q_EMIT cachedEventsChanged();
@@ -224,15 +253,13 @@ void CalendarSyncManager::refreshModel() {
 }
 
 void CalendarSyncManager::onCalDavTimer() {
-  for (const auto& provider : caldav_providers_) {
-    runCalDavSync(*provider);
-  }
+  for (const auto& key : providers_.keys())
+    if (key.first == "caldav") runProviderSync(key);
 }
 
 void CalendarSyncManager::onIcsTimer() {
-  for (const auto& provider : ics_providers_) {
-    runIcsSync(*provider);
-  }
+  for (const auto& key : providers_.keys())
+    if (key.first == "ics") runProviderSync(key);
 }
 
 void CalendarSyncManager::onNotificationTimer() { dispatchNotifications(); }
@@ -247,12 +274,13 @@ void CalendarSyncManager::dispatchNotifications() {
     }
 
     const qint64 secs_to_start = now.secsTo(evt.start_time);
-    const QString dedup_key = evt.uid + QLatin1Char(':') + evt.account_name;
+    auto& fired = fired_notifications_[{evt.provider_type, evt.account_name}];
+    const QString dedup_key = evt.uid;
 
     if (secs_to_start > 0 && secs_to_start <= kNotifyWindowSecs) {
       const auto key = std::make_pair(dedup_key, QStringLiteral("15min"));
-      if (!fired_notifications_.contains(key)) {
-        fired_notifications_.insert(key);
+      if (!fired.contains(key)) {
+        fired.insert(key);
         sendNotification(QStringLiteral("Calendar reminder"),
                          QStringLiteral("%1 starts in %2 min").arg(evt.title).arg(secs_to_start / 60), 5000);
       }
@@ -260,8 +288,8 @@ void CalendarSyncManager::dispatchNotifications() {
 
     if (secs_to_start >= -60 && secs_to_start <= 0) {
       const auto key = std::make_pair(dedup_key, QStringLiteral("now"));
-      if (!fired_notifications_.contains(key)) {
-        fired_notifications_.insert(key);
+      if (!fired.contains(key)) {
+        fired.insert(key);
         sendNotification(QStringLiteral("Calendar reminder"), QStringLiteral("%1 starts in 0 min").arg(evt.title), 0);
       }
     }
@@ -299,7 +327,7 @@ void CalendarSyncManager::onBatteryChanged() {
     qCInfo(lcCalendarSync) << "Calendar sync paused: battery" << pct << "% discharging";
   } else if (timers_paused_ && should_resume) {
     timers_paused_ = false;
-    if (!idle_paused_ && !lid_paused_) {
+    if (!providers_.isEmpty() && !idle_paused_ && !lid_paused_) {
       caldav_timer_.start();
       ics_timer_.start();
       notification_timer_.start();
@@ -318,7 +346,7 @@ void CalendarSyncManager::setIdlePaused(bool paused) {
     ics_timer_.stop();
     notification_timer_.stop();
     qCInfo(lcCalendarSync) << "Calendar sync paused: idle";
-  } else if (!timers_paused_ && !lid_paused_) {
+  } else if (!providers_.isEmpty() && !timers_paused_ && !lid_paused_) {
     onCalDavTimer();
     onIcsTimer();
     caldav_timer_.start();
@@ -344,7 +372,7 @@ void CalendarSyncManager::resumeActivity() {
     return;
   }
   lid_paused_ = false;
-  if (!timers_paused_ && !idle_paused_) {
+  if (!providers_.isEmpty() && !timers_paused_ && !idle_paused_) {
     onCalDavTimer();
     onIcsTimer();
     caldav_timer_.start();

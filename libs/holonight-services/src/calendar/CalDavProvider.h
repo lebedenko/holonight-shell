@@ -1,11 +1,12 @@
 #pragma once
 
-#include "ConfigService.h"
 #include "HttpSyncClient.h"
 #include "ICalendarProvider.h"
 #include "LibsecretCredentialStorage.h"
 
 #include <QStringList>
+
+#include <holonight_shell_config/config_structs.h>
 
 class CalDavProvider final : public ICalendarProvider {
  public:
@@ -18,21 +19,20 @@ class CalDavProvider final : public ICalendarProvider {
   CalDavProvider(CalDavProvider&&) = delete;
   CalDavProvider& operator=(CalDavProvider&&) = delete;
 
+  void retire() override { http_client_.cancel(); }
   [[nodiscard]] QString accountName() const override { return config_.account_name; }
   [[nodiscard]] QString providerType() const override { return QStringLiteral("caldav"); }
 
   [[nodiscard]] std::expected<void, SyncError> testConnection() override;
   [[nodiscard]] std::expected<QList<CalendarEvent>, SyncError> fetchEvents(const DateRange& range) override;
 
+  struct Collection {
+    QString url;
+    QString name;
+  };
+  [[nodiscard]] std::expected<QList<Collection>, SyncError> discover(const QString& password) const;
+
  private:
-  // Resolves the CalDAV principal URL: tries .well-known/caldav first, falls back to config url.
-  [[nodiscard]] QString resolvePrincipalUrl(const QString& password) const;
-
-  // Discovers all calendar collection URLs from the principal via PROPFIND Depth:1.
-  // Returns a filtered list (include/exclude applied).
-  [[nodiscard]] std::expected<QStringList, SyncError> discoverCalendars(const QString& principal_url,
-                                                                        const QString& password) const;
-
   // Fetches events from one calendar via CALDAV:calendar-query REPORT.
   [[nodiscard]] std::expected<QList<CalendarEvent>, SyncError> fetchCalendarEvents(const QString& calendar_url,
                                                                                    const QString& password,

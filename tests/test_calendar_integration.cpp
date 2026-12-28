@@ -1,3 +1,5 @@
+#include "CalendarService.h"
+#include "ConfigService.h"
 #include "calendar/CalendarCache.h"
 #include "calendar/CalendarEventModel.h"
 #include "calendar/CalendarSyncManager.h"
@@ -6,7 +8,10 @@
 #include "calendar/ICalendarProvider.h"
 #include "calendar/IcsProvider.h"
 
+#include <QDBusConnection>
+#include <QDBusReply>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QMutex>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -1187,4 +1192,76 @@ TEST(CalendarSyncManagerTest, RemoveAccountClearsCachedEventsForThatAccountOnly)
   EXPECT_EQ(remaining.front().account_name, QStringLiteral("personal"));
 
   qunsetenv("XDG_CACHE_HOME");
+}
+
+TEST(CalendarSyncManagerTest, ReplacingActiveSourceIgnoresOldResultAndRetainsOtherFailure) {
+  QTemporaryDir dir;
+  qputenv("XDG_CACHE_HOME", dir.path().toUtf8());
+  std::atomic_int calls{0};
+  std::atomic_bool release{false};
+  CalendarSyncManager manager({}, {}, nullptr);
+  QSignalSpy successes(&manager, &CalendarSyncManager::eventsUpdated);
+  QSignalSpy failures(&manager, &CalendarSyncManager::syncError);
+  manager.addAccount(std::make_unique<BlockingCalendarProvider>("work", "ics", &calls, &release), "one");
+  const auto started = QTest::qWaitFor([&] { return calls.load() > 0; }, 2000);
+  manager.addAccount(std::make_unique<FailingCalendarProvider>("work", "caldav", SyncError::Kind::AuthenticationError),
+                     "other");
+  manager.addAccount(std::make_unique<FakeCalendarProvider>("work", "ics", &calls), "two");
+  release = true;
+  EXPECT_TRUE(started);
+  EXPECT_TRUE(QTest::qWaitFor([&] { return !successes.empty() && !failures.empty(); }, 2000));
+  QTest::qWait(30);
+  EXPECT_EQ(successes.size(), 1);
+  EXPECT_EQ(manager.statuses().size(), 2);
+  EXPECT_FALSE(manager.Sources().contains("simulated"));
+  EXPECT_TRUE(manager.Sources().contains("Authentication failed"));
+  EXPECT_FALSE(manager.statuses()["ics:work"].toMap()["last"].toString().isEmpty());
+  EXPECT_TRUE(manager.SyncNow("caldav", "work"));
+  manager.removeAccount("caldav", "work");
+  manager.removeAccount("ics", "work");
+  manager.notifySidebarOpened();
+  QTest::qWait(30);
+  EXPECT_TRUE(manager.statuses().isEmpty());
+  EXPECT_EQ(failures.size(), 1);
+  EXPECT_EQ(calls.load(), 2);
+  qunsetenv("XDG_CACHE_HOME");
+}
+
+TEST(CalendarServiceTest, LiveConfigurationAndStatusContract) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  qputenv("XDG_CACHE_HOME", dir.path().toUtf8());
+  qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+  ASSERT_TRUE(QDir(dir.path()).mkdir("holonight"));
+  ConfigService config;
+  CalendarService service;
+  QSignalSpy changed(&service, &CalendarService::hasCalendarsChanged);
+  auto update = [&](const QByteArray& bytes) {
+    QFile file(dir.filePath("holonight/config.toml"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(bytes);
+    file.close();
+    ASSERT_TRUE(QMetaObject::invokeMethod(&config, "parseFile"));
+  };
+  EXPECT_FALSE(service.hasCalendars());
+  const QByteArray first = "[calendar.ics.one]\nurl='invalid://fixture/private-token'\n";
+  update(first);
+  EXPECT_TRUE(service.hasCalendars());
+  update(first + "[calendar.ics.two]\nurl='invalid://example'\n");
+  auto bus = QDBusConnection::sessionBus();
+  if (bus.isConnected()) {
+    auto query = QDBusMessage::createMethodCall(bus.baseService(), "/org/holonight/Shell/Calendar1",
+                                                "org.holonight.Shell.Calendar1", "Sources");
+    const QDBusReply<QString> reply = bus.call(query);
+    EXPECT_TRUE(reply.isValid()) << reply.error().message().toStdString();
+    EXPECT_TRUE(reply.value().contains("ics:one"));
+    EXPECT_TRUE(reply.value().contains("ics:two"));
+    EXPECT_FALSE(reply.value().contains("private-token"));
+  }
+  update("[calendar]\nweek_start_day='Sun'\n");
+  EXPECT_EQ(service.weekStartDay(), "Sun");
+  EXPECT_FALSE(service.hasCalendars());
+  EXPECT_EQ(changed.size(), 2);
+  qunsetenv("XDG_CACHE_HOME");
+  qunsetenv("XDG_CONFIG_HOME");
 }

@@ -128,9 +128,9 @@ mounted local filesystem. Rows follow the configured order.
 - *Low battery notifications* — fires a desktop notification at 20 % (warning) and 10 % (critical) while discharging; each threshold fires at most once per discharge cycle and resets on charging, full charge, or battery re-insertion. Thresholds are configurable via `holonight/power/warningThreshold` and `holonight/power/criticalThreshold` in QSettings.
 - *Lid-close activity gating* — pauses background activity (e.g. suspend-inhibitor polling) when the laptop lid is closed; resumes when opened. Desktop systems without a lid are detected and skipped automatically.
 
-**Overview** shows the next three events and the three most recent notification groups, with links to Calendar and Notifications.
+**Overview** shows the next three events when calendars are configured and the three most recent notification groups, with links to Calendar and Notifications.
 
-**Calendar** shows a month grid with event dots, a Today shortcut, and an agenda for the selected day. The upcoming list covers the next seven days of cached CalDAV and ICS events. The first calendar view opened in the drawer refreshes the cache when sync is overdue.
+**Calendar** shows a month grid with event dots, a Today shortcut, and an agenda for the selected day. Without accounts, only the month and selected date appear. Add subscriptions or CalDAV accounts in **Settings → Calendar**. The upcoming list covers the next seven days of cached CalDAV and ICS events. The first calendar view opened in the drawer refreshes the cache when sync is overdue.
 
 **Notifications** groups stored history by app within Today and Earlier. Do Not Disturb mutes non-critical toasts, and Clear all erases stored history while active toasts stay visible. Open **App rules and diagnostics** for per-app urgency filters and notification daemon conflict details.
 

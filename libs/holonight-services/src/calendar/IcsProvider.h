@@ -1,8 +1,9 @@
 #pragma once
 
-#include "ConfigService.h"
 #include "HttpSyncClient.h"
 #include "ICalendarProvider.h"
+
+#include <holonight_shell_config/config_structs.h>
 
 class IcsProvider final : public ICalendarProvider {
  public:
@@ -14,6 +15,7 @@ class IcsProvider final : public ICalendarProvider {
   IcsProvider(IcsProvider&&) = delete;
   IcsProvider& operator=(IcsProvider&&) = delete;
 
+  void retire() override { http_client_.cancel(); }
   [[nodiscard]] QString accountName() const override { return config_.account_name; }
   [[nodiscard]] QString providerType() const override { return QStringLiteral("ics"); }
 

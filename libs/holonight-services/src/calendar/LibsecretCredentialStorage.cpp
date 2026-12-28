@@ -57,22 +57,29 @@ LibsecretCredentialStorage::LibsecretCredentialStorage() {
 }
 
 std::optional<QString> LibsecretCredentialStorage::lookupPassword(const QString& key) const {
-  if (!service_available_->load(std::memory_order_relaxed)) {
-    return std::nullopt;
-  }
   GError* error = nullptr;
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
   gchar* password = secret_password_lookup_sync(&kSchema, nullptr, &error, "key", key.toUtf8().constData(), nullptr);
   if (error != nullptr) {
-    qCWarning(lcCredStorage) << "Keyring lookup failed for key" << key << ":" << error->message;
+    qCWarning(lcCredStorage) << "Keyring lookup failed";
     g_error_free(error);
     return std::nullopt;
   }
   if (password == nullptr) {
-    qCWarning(lcCredStorage) << "No keyring entry found for key" << key;
+    qCWarning(lcCredStorage) << "No keyring entry found";
     return std::nullopt;
   }
   QString result = QString::fromUtf8(password);
   secret_password_free(password);
   return result;
+}
+
+bool LibsecretCredentialStorage::storePassword(const QString& key, const QString& password) {
+  return secret_password_store_sync(&kSchema, SECRET_COLLECTION_DEFAULT, "HoloNight CalDAV",
+                                    password.toUtf8().constData(), nullptr, nullptr, "key", key.toUtf8().constData(),
+                                    nullptr);
+}
+
+bool LibsecretCredentialStorage::removePassword(const QString& key) {
+  return secret_password_clear_sync(&kSchema, nullptr, nullptr, "key", key.toUtf8().constData(), nullptr);
 }

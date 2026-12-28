@@ -29,16 +29,22 @@ std::expected<QByteArray, SyncError> HttpSyncClient::get(const QNetworkRequest& 
 }
 
 std::expected<QByteArray, SyncError> HttpSyncClient::sendCustomRequest(const QNetworkRequest& request,
-                                                                       const QByteArray& verb,
-                                                                       const QByteArray& body) const {
-  return runAndAwait(request, verb, body);
+                                                                       const QByteArray& verb, const QByteArray& body,
+                                                                       QUrl* effective) const {
+  return runAndAwait(request, verb, body, effective);
 }
 
 std::expected<QByteArray, SyncError> HttpSyncClient::runAndAwait(const QNetworkRequest& request, const QByteArray& verb,
-                                                                 const QByteArray& body) const {
+                                                                 const QByteArray& body, QUrl* effective) const {
+  if (cancellation_.stop_requested()) return std::unexpected(makeError(account_label_, "Cancelled"));
   QNetworkAccessManager nam;
-  QNetworkReply* reply = nam.sendCustomRequest(request, verb, body);
+  auto safe = request;
+  safe.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+  QNetworkReply* reply = nam.sendCustomRequest(safe, verb, body);
 
+  // The reply lives on the worker thread. Destroy the callback before its network manager.
+  std::stop_callback abort(cancellation_.get_token(),
+                           [reply] { QMetaObject::invokeMethod(reply, &QNetworkReply::abort, Qt::QueuedConnection); });
   QEventLoop loop;
   QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
   QTimer::singleShot(timeout_ms_, &loop, &QEventLoop::quit);
@@ -53,13 +59,15 @@ std::expected<QByteArray, SyncError> HttpSyncClient::runAndAwait(const QNetworkR
 
   if (reply->error() != QNetworkReply::NoError) {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QString detail = status > 0 ? QStringLiteral("HTTP %1").arg(status) : reply->errorString();
-    const SyncError::Kind kind =
-        isNetworkLayerError(reply->error()) ? SyncError::Kind::NetworkError : SyncError::Kind::ConnectError;
+    const QString detail = status > 0 ? QStringLiteral("HTTP %1").arg(status) : QStringLiteral("Connection failed");
+    const SyncError::Kind kind = (status == 401 || status == 403)      ? SyncError::Kind::AuthenticationError
+                                 : isNetworkLayerError(reply->error()) ? SyncError::Kind::NetworkError
+                                                                       : SyncError::Kind::ConnectError;
     reply->deleteLater();
     return std::unexpected(makeError(account_label_, detail, kind));
   }
 
+  if (effective) *effective = reply->url();
   QByteArray response_body = reply->readAll();
   reply->deleteLater();
   return response_body;

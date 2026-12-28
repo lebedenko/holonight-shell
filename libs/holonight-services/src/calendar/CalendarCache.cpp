@@ -67,11 +67,10 @@ bool createSchemaV2(QSqlDatabase& database) {
       "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)",
 
       "CREATE TABLE IF NOT EXISTS accounts ("
-      "  id            INTEGER PRIMARY KEY AUTOINCREMENT,"
       "  provider_type TEXT    NOT NULL,"
-      "  account_name  TEXT    NOT NULL UNIQUE,"
+      "  account_name  TEXT    NOT NULL,"
       "  config_hash   TEXT    NOT NULL DEFAULT '',"
-      "  created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))"
+      "  PRIMARY KEY(provider_type, account_name)"
       ")",
 
       "CREATE TABLE IF NOT EXISTS events ("
@@ -223,11 +222,25 @@ bool initOrMigrate(QSqlDatabase& database) {  // NOLINT(readability-function-cog
       }
     }
     writeSchemaVersion(database, 5);
-    execDdl(database, "PRAGMA journal_mode=WAL");
-    return true;
   }
-
-  // Already at v5 — just ensure WAL is enabled.
+  if (version == 0 || version == 1) {
+    writeSchemaVersion(database, 6);
+  } else if (version < 6) {
+    // Only the account index used a single-column key. Preserve event and sync rows.
+    if (!database.transaction() || !execDdl(database, "ALTER TABLE accounts RENAME TO old_accounts") ||
+        !execDdl(database,
+                 "CREATE TABLE accounts (provider_type TEXT NOT NULL, account_name TEXT NOT NULL, config_hash TEXT NOT "
+                 "NULL DEFAULT '', PRIMARY KEY (provider_type,account_name))") ||
+        !execDdl(database,
+                 "INSERT INTO accounts(provider_type,account_name,config_hash) SELECT "
+                 "provider_type,account_name,config_hash FROM old_accounts") ||
+        !execDdl(database, "DROP TABLE old_accounts")) {
+      database.rollback();
+      return false;
+    }
+    writeSchemaVersion(database, 6);
+    if (!database.commit()) return false;
+  }
   execDdl(database, "PRAGMA journal_mode=WAL");
   return true;
 }
@@ -472,7 +485,9 @@ bool CalendarCache::upsertAccount(const QString& provider_type, const QString& a
 
   // Check existing hash to detect config changes.
   QSqlQuery check(database);
-  check.prepare(QStringLiteral("SELECT config_hash FROM accounts WHERE account_name = :acct"));
+  check.prepare(
+      QStringLiteral("SELECT config_hash FROM accounts WHERE provider_type = :ptype AND account_name = :acct"));
+  check.bindValue(":ptype", provider_type);
   check.bindValue(QStringLiteral(":acct"), account_name);
   bool hash_changed = false;
   if (check.exec() && check.next()) {
@@ -483,7 +498,7 @@ bool CalendarCache::upsertAccount(const QString& provider_type, const QString& a
   upsert.prepare(
       QStringLiteral("INSERT INTO accounts (provider_type, account_name, config_hash)"
                      " VALUES (:ptype, :acct, :hash)"
-                     " ON CONFLICT(account_name) DO UPDATE SET"
+                     " ON CONFLICT(provider_type,account_name) DO UPDATE SET"
                      "   provider_type = excluded.provider_type, config_hash = excluded.config_hash"));
   upsert.bindValue(QStringLiteral(":ptype"), provider_type);
   upsert.bindValue(QStringLiteral(":acct"), account_name);
@@ -640,7 +655,8 @@ bool CalendarCache::removeStaleAccounts(const QStringList& active_provider_accou
   QSqlDatabase database = QSqlDatabase::database(connection_name_, false);
 
   QSqlQuery sel(database);
-  if (!sel.exec(QStringLiteral("SELECT provider_type, account_name FROM accounts"))) {
+  if (!sel.exec(QStringLiteral("SELECT provider_type, account_name FROM accounts UNION SELECT provider_type, "
+                               "account_name FROM events UNION SELECT provider_type, account_name FROM sync_state"))) {
     return false;
   }
   // Build list of (provider_type, account_name) pairs for stale accounts.
@@ -655,24 +671,26 @@ bool CalendarCache::removeStaleAccounts(const QStringList& active_provider_accou
 
   bool all_ok = true;
   for (const auto& [ptype, name] : stale) {
-    QSqlQuery del_events(database);
-    del_events.prepare(QStringLiteral("DELETE FROM events WHERE provider_type = :ptype AND account_name = :acct"));
-    del_events.bindValue(QStringLiteral(":ptype"), ptype);
-    del_events.bindValue(QStringLiteral(":acct"), name);
-    all_ok = execQuery(del_events, "removeStaleAccounts:events") && all_ok;
-
-    QSqlQuery del_sync(database);
-    del_sync.prepare(QStringLiteral("DELETE FROM sync_state WHERE provider_type = :ptype AND account_name = :acct"));
-    del_sync.bindValue(QStringLiteral(":ptype"), ptype);
-    del_sync.bindValue(QStringLiteral(":acct"), name);
-    all_ok = execQuery(del_sync, "removeStaleAccounts:sync_state") && all_ok;
-
-    QSqlQuery del_acct(database);
-    del_acct.prepare(QStringLiteral("DELETE FROM accounts WHERE account_name = :acct"));
-    del_acct.bindValue(QStringLiteral(":acct"), name);
-    all_ok = execQuery(del_acct, "removeStaleAccounts:accounts") && all_ok;
+    all_ok = forgetAccount(ptype, name) && all_ok;
   }
   return all_ok;
+}
+
+bool CalendarCache::forgetAccount(const QString& type, const QString& name) {
+  if (!open_) return false;
+  auto db = QSqlDatabase::database(connection_name_, false);
+  if (!db.transaction()) return false;
+  for (const auto* table : {"events", "sync_state", "accounts"}) {
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral("DELETE FROM %1 WHERE provider_type=? AND account_name=?").arg(table));
+    query.addBindValue(type);
+    query.addBindValue(name);
+    if (!execQuery(query, "forgetAccount")) {
+      db.rollback();
+      return false;
+    }
+  }
+  return db.commit();
 }
 
 QString CalendarCache::configHash(const QString& url, const QString& extra) {

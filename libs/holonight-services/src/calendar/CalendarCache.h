@@ -7,7 +7,7 @@
 #include <QString>
 
 // SQLite-backed local cache for calendar events.
-// Schema version 2 — WAL mode, file at $XDG_CACHE_HOME/holonight-shell/calendar/calendar.sqlite.
+// Schema version 6 — WAL mode, file at $XDG_CACHE_HOME/holonight-shell/calendar/calendar.sqlite.
 // Retains events from (now - 30d) to (now + 180d); pruned after each sync.
 // Use a separate CalendarCache instance per thread (UUID-named QSqlDatabase connection).
 class CalendarCache {
@@ -62,6 +62,7 @@ class CalendarCache {
   [[nodiscard]] SyncState loadSyncState(const QString& provider_type, const QString& account_name) const;
 
   // Removes the sync_state and all events for accounts no longer in config.
+  bool forgetAccount(const QString& type, const QString& name);
   bool removeStaleAccounts(const QStringList& active_provider_account_keys);
 
   // SHA-256 based config hash for change detection. For CalDAV: url+username. For ICS: url.
@@ -78,6 +79,4 @@ class CalendarCache {
 
   QString connection_name_;
   bool open_{false};
-
-  static constexpr int kSchemaVersion{3};
 };

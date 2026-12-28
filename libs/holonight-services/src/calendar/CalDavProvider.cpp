@@ -2,6 +2,7 @@
 
 #include "ICalParser.h"
 
+#include <QDomDocument>
 #include <QLoggingCategory>
 #include <QNetworkRequest>
 #include <QUrl>
@@ -14,116 +15,48 @@ namespace {
 const QString kDavNs = QStringLiteral("DAV:");
 const QString kCalDavNs = QStringLiteral("urn:ietf:params:xml:ns:caldav");
 
-// Parses the PROPFIND Depth:0 response to extract the current-user-principal or redirected URL.
-// Returns empty string if not found.
-QString extractPrincipalFromWellKnown(const QByteArray& xml) {
-  QXmlStreamReader reader(xml);
-  bool in_href = false;
-  bool after_current_principal = false;
-  while (!reader.atEnd()) {
-    reader.readNext();
-    if (reader.isStartElement()) {
-      if (reader.namespaceUri() == kDavNs && reader.name() == QLatin1String("current-user-principal")) {
-        after_current_principal = true;
-      }
-      if (after_current_principal && reader.namespaceUri() == kDavNs && reader.name() == QLatin1String("href")) {
-        in_href = true;
-      }
-    } else if (reader.isCharacters() && in_href) {
-      return reader.text().toString().trimmed();
-    } else if (reader.isEndElement()) {
-      in_href = false;
-      if (reader.namespaceUri() == kDavNs && reader.name() == QLatin1String("current-user-principal")) {
-        after_current_principal = false;
-      }
-    }
+QDomElement child(const QDomElement& parent, const QString& name, const QString& ns = kDavNs) {
+  for (auto item = parent.firstChildElement(); !item.isNull(); item = item.nextSiblingElement()) {
+    if (item.localName() == name && item.namespaceURI() == ns) return item;
   }
   return {};
 }
 
-struct CalendarEntry {
-  QString url;
-  QString display_name;
-};
-
-struct CalendarListParseState {
-  CalendarEntry current;
-  bool in_response{false};
-  bool has_calendar_type{false};
-  bool in_href{false};
-  bool in_displayname{false};
-};
-
-void handleCalendarListStartElement(QXmlStreamReader& reader, CalendarListParseState& state) {
-  const auto nsuri = reader.namespaceUri();
-  const auto elem = reader.name();
-  if (nsuri == kDavNs && elem == QLatin1String("response")) {
-    state.in_response = true;
-    state.current = {};
-    state.has_calendar_type = false;
-  } else if (state.in_response && nsuri == kDavNs && elem == QLatin1String("href")) {
-    state.in_href = true;
-  } else if (state.in_response && nsuri == kCalDavNs && elem == QLatin1String("calendar")) {
-    state.has_calendar_type = true;
-  } else if (state.in_response && nsuri == kDavNs && elem == QLatin1String("displayname")) {
-    state.in_displayname = true;
+QDomElement property(const QDomElement& response, const QString& name, const QString& ns = kDavNs) {
+  for (auto item = response.firstChildElement(); !item.isNull(); item = item.nextSiblingElement()) {
+    if (item.localName() != "propstat" || item.namespaceURI() != kDavNs) continue;
+    const auto status = child(item, "status").text();
+    if (!status.isEmpty() && !status.contains(" 200 ")) continue;
+    const auto prop = child(child(item, "prop"), name, ns);
+    if (!prop.isNull()) return prop;
   }
+  return {};
 }
 
-// Parses a PROPFIND multistatus response and returns calendar collection entries.
-QList<CalendarEntry> parseCalendarList(const QByteArray& xml, const QUrl& base_url) {
-  QXmlStreamReader reader(xml);
-  QList<CalendarEntry> result;
-  CalendarListParseState state;
-
-  while (!reader.atEnd()) {
-    reader.readNext();
-    if (reader.isStartElement()) {
-      handleCalendarListStartElement(reader, state);
-    } else if (reader.isCharacters()) {
-      if (state.in_href) {
-        state.current.url = base_url.resolved(QUrl(reader.text().toString().trimmed())).toString();
-      }
-      if (state.in_displayname) {
-        state.current.display_name = reader.text().toString().trimmed();
-      }
-    } else if (reader.isEndElement()) {
-      const auto nsuri = reader.namespaceUri();
-      const auto elem = reader.name();
-      state.in_href = false;
-      state.in_displayname = false;
-      if (nsuri == kDavNs && elem == QLatin1String("response")) {
-        state.in_response = false;
-        if (state.has_calendar_type && !state.current.url.isEmpty()) {
-          result << state.current;
-        }
-      }
-    }
-  }
-  return result;
+bool sameOrigin(const QUrl& server, const QUrl& target) {
+  return target.isValid() && target.userInfo().isEmpty() && target.host() == server.host() &&
+         target.scheme() == server.scheme() &&
+         target.port(server.scheme() == "https" ? 443 : 80) == server.port(server.scheme() == "https" ? 443 : 80);
 }
 
 // Extracts VCALENDAR text blocks from a REPORT multistatus response.
-QStringList parseCalendarData(const QByteArray& xml) {
+std::optional<QStringList> parseCalendarData(const QByteArray& xml) {
   QXmlStreamReader reader(xml);
   QStringList result;
-  bool in_calendar_data = false;
+  if (!reader.readNextStartElement() || reader.name() != u"multistatus" || reader.namespaceUri() != kDavNs)
+    return std::nullopt;
 
   while (!reader.atEnd()) {
     reader.readNext();
     if (reader.isStartElement() && reader.namespaceUri() == kCalDavNs &&
         reader.name() == QLatin1String("calendar-data")) {
-      in_calendar_data = true;
-    } else if (reader.isCharacters() && in_calendar_data) {
-      const QString text = reader.text().toString();
-      if (!text.trimmed().isEmpty()) {
-        result << text;
-      }
-    } else if (reader.isEndElement() && reader.namespaceUri() == kCalDavNs &&
-               reader.name() == QLatin1String("calendar-data")) {
-      in_calendar_data = false;
+      result << reader.readElementText();
+    } else if (reader.isStartElement() && reader.namespaceUri() == kDavNs && reader.name() == u"status" &&
+               !reader.readElementText().contains(" 200 ")) {
+      return std::nullopt;
     }
   }
+  if (reader.hasError()) return std::nullopt;
   return result;
 }
 
@@ -131,7 +64,7 @@ QString buildPropfindBody() {
   return QStringLiteral(
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
       "<D:propfind xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\">"
-      "  <D:prop><D:resourcetype/><D:displayname/></D:prop>"
+      "  <D:prop><D:current-user-principal/><C:calendar-home-set/><D:resourcetype/><D:displayname/></D:prop>"
       "</D:propfind>");
 }
 
@@ -154,7 +87,7 @@ QString buildReportBody(const QDateTime& start, const QDateTime& end) {
 }
 
 SyncError makeConnectError(const QString& account, const QString& detail) {
-  return {.kind = SyncError::Kind::ConnectError, .message = QStringLiteral("CalDAV %1: %2").arg(account, detail)};
+  return {.kind = SyncError::Kind::CredentialError, .message = QStringLiteral("CalDAV %1: %2").arg(account, detail)};
 }
 
 }  // namespace
@@ -168,62 +101,67 @@ QString CalDavProvider::basicAuthHeader(const QString& username, const QString& 
   return QStringLiteral("Basic ") + QString::fromLatin1(credentials);
 }
 
-QString CalDavProvider::resolvePrincipalUrl(const QString& password) const {
-  const QUrl server_url(config_.url);
-  const QUrl well_known =
-      QUrl(server_url.scheme() + QStringLiteral("://") + server_url.host() +
-           (server_url.port() != -1 ? QStringLiteral(":") + QString::number(server_url.port()) : QString{}) +
-           QStringLiteral("/.well-known/caldav"));
+std::expected<QList<CalDavProvider::Collection>, SyncError> CalDavProvider::discover(const QString& password) const {
+  const QUrl server(config_.url);
+  const auto invalid = std::unexpected(SyncError{SyncError::Kind::ParseError, "Invalid calendar discovery response"});
+  if ((server.scheme() != "https" && server.scheme() != "http") || server.host().isEmpty()) return invalid;
+  auto propfind = [&](QUrl& url, const QByteArray& depth) -> std::expected<QDomDocument, SyncError> {
+    if (!sameOrigin(server, url)) return invalid;
+    QNetworkRequest req(url);
+    req.setRawHeader("Authorization", basicAuthHeader(config_.username, password).toUtf8());
+    req.setRawHeader("Depth", depth);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/xml"));
+    auto result = http_client_.sendCustomRequest(req, "PROPFIND", buildPropfindBody().toUtf8(), &url);
+    if (!result) return std::unexpected(result.error());
+    QDomDocument doc;
+    if (!doc.setContent(*result, QDomDocument::ParseOption::UseNamespaceProcessing) ||
+        doc.documentElement().localName() != "multistatus" || doc.documentElement().namespaceURI() != kDavNs)
+      return invalid;
+    return doc;
+  };
 
-  QNetworkRequest req(well_known);
-  req.setRawHeader("Authorization", basicAuthHeader(config_.username, password).toUtf8());
-  req.setRawHeader("Depth", "0");
-  req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/xml"));
-
-  const auto result = http_client_.sendCustomRequest(req, "PROPFIND", buildPropfindBody().toUtf8());
-  if (!result) {
-    qCDebug(lcCalDav) << "Well-known discovery failed for" << config_.account_name << "— using configured URL";
-    return config_.url;
-  }
-
-  const QString principal = extractPrincipalFromWellKnown(*result);
-  if (principal.isEmpty()) {
-    qCDebug(lcCalDav) << "No principal URL in well-known response for" << config_.account_name
-                      << "— using configured URL";
-    return config_.url;
-  }
-
-  return well_known.resolved(QUrl(principal)).toString();
-}
-
-std::expected<QStringList, SyncError> CalDavProvider::discoverCalendars(const QString& principal_url,
-                                                                        const QString& password) const {
-  const QUrl principal_qurl(principal_url);
-  QNetworkRequest req{principal_qurl};
-  req.setRawHeader("Authorization", basicAuthHeader(config_.username, password).toUtf8());
-  req.setRawHeader("Depth", "1");
-  req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/xml"));
-
-  const auto result = http_client_.sendCustomRequest(req, "PROPFIND", buildPropfindBody().toUtf8());
-  if (!result) {
-    return std::unexpected(result.error());
-  }
-
-  const QList<CalendarEntry> entries = parseCalendarList(*result, QUrl(principal_url));
-
-  QStringList calendar_urls;
-  for (const auto& entry : entries) {
-    if (!config_.include.isEmpty() && !config_.include.contains(entry.display_name)) {
-      continue;
+  QUrl base = server;
+  auto doc = propfind(base, "0");
+  auto response = [&] { return child(doc->documentElement(), "response"); };
+  auto href = [&](const QString& key, const QString& ns) {
+    return child(property(response(), key, ns), "href").text().trimmed();
+  };
+  if ((!doc && doc.error().kind != SyncError::Kind::AuthenticationError) ||
+      (doc && href("calendar-home-set", kCalDavNs).isEmpty() && href("current-user-principal", kDavNs).isEmpty())) {
+    QUrl well = server.resolved(QUrl("/.well-known/caldav"));
+    auto fallback = propfind(well, "0");
+    if (fallback || !doc) {
+      base = well;
+      doc = std::move(fallback);
     }
-    if (config_.exclude.contains(entry.display_name)) {
-      continue;
-    }
-    calendar_urls << entry.url;
   }
-
-  qCDebug(lcCalDav) << "Discovered" << calendar_urls.size() << "calendar(s) for" << config_.account_name;
-  return calendar_urls;
+  if (!doc) return std::unexpected(doc.error());
+  auto home = href("calendar-home-set", kCalDavNs);
+  const auto principal = href("current-user-principal", kDavNs);
+  if (home.isEmpty() && !principal.isEmpty()) {
+    base = base.resolved(QUrl(principal));
+    doc = propfind(base, "0");
+    if (!doc) return std::unexpected(doc.error());
+    home = href("calendar-home-set", kCalDavNs);
+    if (home.isEmpty()) return invalid;
+  }
+  base = home.isEmpty() ? server : base.resolved(QUrl(home));
+  doc = propfind(base, "1");
+  if (!doc) return std::unexpected(doc.error());
+  QList<Collection> collections;
+  const auto responses = doc->elementsByTagNameNS(kDavNs, "response");
+  for (int i = 0; i < responses.size(); ++i) {
+    const auto item = responses.item(i).toElement();
+    if (child(property(item, "resourcetype"), "calendar", kCalDavNs).isNull()) continue;
+    const auto path = child(item, "href").text().trimmed();
+    const auto target = base.resolved(QUrl(path));
+    if (path.isEmpty() || !sameOrigin(server, target)) return invalid;
+    auto name = property(item, "displayname").text().trimmed();
+    if (name.isEmpty()) name = target.adjusted(QUrl::StripTrailingSlash).fileName();
+    if (!name.isEmpty()) collections.append({target.toString(), name});
+  }
+  if (collections.isEmpty()) return invalid;
+  return collections;
 }
 
 std::expected<QList<CalendarEvent>, SyncError> CalDavProvider::fetchCalendarEvents(const QString& calendar_url,
@@ -238,13 +176,15 @@ std::expected<QList<CalendarEvent>, SyncError> CalDavProvider::fetchCalendarEven
   const QString report_body = buildReportBody(range.start_utc, range.end_utc);
   const auto result = http_client_.sendCustomRequest(req, "REPORT", report_body.toUtf8());
   if (!result) {
-    qCWarning(lcCalDav) << "REPORT failed for" << calendar_url << ":" << result.error().message;
     return std::unexpected(result.error());
   }
 
-  const QStringList ical_blocks = parseCalendarData(*result);
+  const auto ical_blocks = parseCalendarData(*result);
   QList<CalendarEvent> events;
-  for (const QString& ical : ical_blocks) {
+  if (!ical_blocks) return std::unexpected(SyncError{SyncError::Kind::ParseError, "Invalid calendar report"});
+  for (const QString& ical : *ical_blocks) {
+    if (!ical.trimmed().endsWith("END:VCALENDAR", Qt::CaseInsensitive))
+      return std::unexpected(SyncError{SyncError::Kind::ParseError, "Invalid calendar data"});
     const auto parsed = ICalParser::parseEvents(ical, config_.account_name, QStringLiteral("caldav"));
     events << parsed;
   }
@@ -252,41 +192,35 @@ std::expected<QList<CalendarEvent>, SyncError> CalDavProvider::fetchCalendarEven
 }
 
 std::expected<void, SyncError> CalDavProvider::testConnection() {
-  const auto password_opt = credentials_->lookupPassword(config_.password_keyring_key);
+  const auto password_opt = credentials_ ? credentials_->lookupPassword(config_.password_keyring_key) : std::nullopt;
   if (!password_opt) {
     return std::unexpected(makeConnectError(config_.account_name, QStringLiteral("keyring lookup failed")));
   }
 
-  const QUrl config_qurl(config_.url);
-  QNetworkRequest req{config_qurl};
-  req.setRawHeader("Authorization", basicAuthHeader(config_.username, *password_opt).toUtf8());
-  req.setRawHeader("Depth", "0");
-  req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/xml"));
-
-  const auto result = http_client_.sendCustomRequest(req, "PROPFIND", buildPropfindBody().toUtf8());
-  if (!result) {
-    return std::unexpected(result.error());
-  }
+  auto result = discover(*password_opt);
+  if (!result) return std::unexpected(result.error());
   return {};
 }
 
 std::expected<QList<CalendarEvent>, SyncError> CalDavProvider::fetchEvents(const DateRange& range) {
-  const auto password_opt = credentials_->lookupPassword(config_.password_keyring_key);
+  const auto password_opt = credentials_ ? credentials_->lookupPassword(config_.password_keyring_key) : std::nullopt;
   if (!password_opt) {
     return std::unexpected(makeConnectError(config_.account_name, QStringLiteral("keyring lookup failed")));
   }
   const QString& password = *password_opt;
 
-  const QString principal_url = resolvePrincipalUrl(password);
-
-  const auto calendars_result = discoverCalendars(principal_url, password);
+  const auto calendars_result = discover(password);
   if (!calendars_result) {
     return std::unexpected(calendars_result.error());
   }
 
   QList<CalendarEvent> all_events;
 
-  for (const QString& cal_url : *calendars_result) {
+  for (const auto& collection : *calendars_result) {
+    if ((!config_.include.isEmpty() && !config_.include.contains(collection.name)) ||
+        config_.exclude.contains(collection.name))
+      continue;
+    const auto& cal_url = collection.url;
     const auto events_result = fetchCalendarEvents(cal_url, password, range);
     if (!events_result) {
       return std::unexpected(events_result.error());

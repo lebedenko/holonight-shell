@@ -56,6 +56,8 @@ struct SyncError {
     NetworkError,
     ParseError,
     StorageError,
+    AuthenticationError,
+    CredentialError,
   };
   Kind kind{Kind::ConnectError};
   QString message;

@@ -24,9 +24,12 @@ class ICalendarProvider {
   // Returns the provider type tag ("caldav" or "ics").
   [[nodiscard]] virtual QString providerType() const = 0;
 
+  // Safe to call from the owner thread while the worker is fetching.
+  virtual void retire() {}
+
   // Verifies connectivity and credentials without fetching all events.
   // CalDAV: PROPFIND on principal URL. ICS: HTTP HEAD or GET with 10s timeout.
-  // Called once on startup and after config reload, on a worker thread.
+  // Run on a worker thread when testing a connection.
   [[nodiscard]] virtual std::expected<void, SyncError> testConnection() = 0;
 
   // Fetches all calendar events in [range.start_utc, range.end_utc).

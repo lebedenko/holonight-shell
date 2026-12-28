@@ -5,6 +5,7 @@ file(GLOB_RECURSE HOLONIGHT_SERVICE_SOURCES
     src/*.cpp
 )
 
+list(FILTER HOLONIGHT_SERVICE_SOURCES EXCLUDE REGEX "/calendar/(CalDavProvider|IcsProvider|ICalParser|HttpSyncClient|LibsecretCredentialStorage)\\.cpp$")
 add_library(holonight_services STATIC ${HOLONIGHT_SERVICE_SOURCES})
 
 target_link_libraries(holonight_services PUBLIC
@@ -24,7 +25,7 @@ target_link_libraries(holonight_services PUBLIC
     Qt6::Sql
 )
 
-target_link_libraries(holonight_services PRIVATE PkgConfig::LIBSECRET)
+target_link_libraries(holonight_services PRIVATE holonight_calendar_client)
 
 target_include_directories(holonight_services PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src

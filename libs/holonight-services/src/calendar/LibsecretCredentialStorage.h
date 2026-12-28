@@ -15,7 +15,7 @@
 // blocks on secret_service_get_sync(). service_available_ is a heap-allocated, reference-counted
 // atomic<bool> so the background probe lambda captures only a shared_ptr (never `this`) — the
 // object may be destroyed while the probe is still in flight with zero dangling-pointer risk.
-// This intentionally accepts a race window: isServiceAvailable()/lookupPassword() may read `false`
+// This intentionally accepts a race window: isServiceAvailable() may read `false`
 // for a brief period after construction even when the service is actually available. See
 // docs/sdd/poc-remediation-phase3/DESIGN.md Item 5.
 class LibsecretCredentialStorage {
@@ -33,6 +33,9 @@ class LibsecretCredentialStorage {
   // Looks up the password for the given key. Returns nullopt on missing entry or error.
   // Password is never logged.
   [[nodiscard]] std::optional<QString> lookupPassword(const QString& key) const;
+
+  static bool storePassword(const QString& key, const QString& password);
+  static bool removePassword(const QString& key);
 
  private:
   std::shared_ptr<std::atomic<bool>> service_available_{std::make_shared<std::atomic<bool>>(false)};

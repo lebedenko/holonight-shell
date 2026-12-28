@@ -3,9 +3,9 @@
 #include "IActivityGate.h"
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QObject>
 #include <QQmlEngine>
-#include <QSet>
 #include <QString>
 #include <QVariantList>
 
@@ -45,7 +45,7 @@ class CalendarService : public QObject, public IActivityGate {
   CalendarService(CalendarService&&) = delete;
   CalendarService& operator=(CalendarService&&) = delete;
 
-  [[nodiscard]] bool hasCalendars() const { return !known_account_keys_.isEmpty(); }
+  [[nodiscard]] bool hasCalendars() const { return !hashes_.isEmpty(); }
   [[nodiscard]] QString weekStartDay() const;
   [[nodiscard]] QAbstractListModel* upcomingEvents() const;
   [[nodiscard]] UpcomingState upcomingState() const { return upcoming_state_; }
@@ -71,8 +71,7 @@ class CalendarService : public QObject, public IActivityGate {
 
  private Q_SLOTS:
   void onCalendarConfigChanged();
-  void onEventsUpdated();
-  void onSyncError(int kind_int, const QString& message);
+  void updateStatus();
 
  private:
   void initSyncManager();
@@ -80,7 +79,7 @@ class CalendarService : public QObject, public IActivityGate {
   QString week_start_day_{"Mon"};
   // "provider_type:account_name" composite keys, diffed on every onCalendarConfigChanged() call
   // to detect account removal (see the REQ-F-013 comment at that call site).
-  QSet<QString> known_account_keys_;
+  QHash<QString, QString> hashes_;
   UpcomingState upcoming_state_{UpcomingState::Loading};
   QString last_error_;
   // credentials_ must outlive sync_manager_ (CalDavProviders hold a raw pointer to it).

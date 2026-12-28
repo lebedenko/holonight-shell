@@ -13,6 +13,7 @@
 #include <QSet>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 
 #include <expected>
 #include <memory>
@@ -33,6 +34,7 @@ class QFutureWatcher;
 // dispatches desktop notifications, and persists results in CalendarCache.
 class CalendarSyncManager : public QObject, public IActivityGate {
   Q_OBJECT
+  Q_CLASSINFO("D-Bus Interface", "org.holonight.Shell.Calendar1")
 
  public:
   explicit CalendarSyncManager(std::vector<std::unique_ptr<ICalendarProvider>> caldav_providers,
@@ -57,9 +59,11 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   // Pause all sync timers on idle; restart them (plus an immediate sync) on resume.
   void setIdlePaused(bool paused);
 
-  // Cleans up all cached data for one account (cache events, in-progress/backoff tracking, model
-  // refresh) without touching the live provider list or in-flight sync state for other accounts.
-  // See CalendarService::onCalendarConfigChanged() for the only production caller.
+  void addAccount(std::unique_ptr<ICalendarProvider> provider, const QString& hash);
+  void pruneAccounts(const QStringList& active);
+  [[nodiscard]] QVariantMap statuses() const;
+  Q_SCRIPTABLE Q_INVOKABLE QString Sources() const;
+  Q_SCRIPTABLE Q_INVOKABLE bool SyncNow(const QString& type, const QString& account);
   void removeAccount(const QString& provider_type, const QString& account_name);
 
   // IActivityGate — pauses timers on lid close, resumes (with immediate sync) on lid open.
@@ -67,6 +71,7 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   void resumeActivity() override;
 
  Q_SIGNALS:
+  Q_SCRIPTABLE void SourcesChanged();
   void eventsUpdated();
   void cachedEventsChanged();
   void syncError(SyncError::Kind kind, const QString& message);
@@ -89,10 +94,7 @@ class CalendarSyncManager : public QObject, public IActivityGate {
     return {provider_type, account_name};
   }
 
-  void runTestConnections();
-  void runProviderSync(ICalendarProvider& provider, const QString& provider_type);
-  void runCalDavSync(ICalendarProvider& provider);
-  void runIcsSync(ICalendarProvider& provider);
+  void runProviderSync(const SyncKey& key);
   void onSyncFinished(const QString& provider_type, const QString& account,
                       std::expected<QList<CalendarEvent>, SyncError> result);
   void refreshModel();
@@ -100,8 +102,9 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   static void sendNotification(const QString& summary, const QString& body, int expire_timeout_ms);
   [[nodiscard]] bool isBatteryLow() const;
 
-  std::vector<std::unique_ptr<ICalendarProvider>> caldav_providers_;
-  std::vector<std::unique_ptr<ICalendarProvider>> ics_providers_;
+  QHash<SyncKey, std::shared_ptr<ICalendarProvider>> providers_;
+  QHash<SyncKey, QString> errors_;
+  QSet<SyncKey> offline_;
   BatteryService* battery_service_{nullptr};
   CalendarCache cache_;
   CalendarEventModel model_;
@@ -112,10 +115,8 @@ class CalendarSyncManager : public QObject, public IActivityGate {
 
   QHash<SyncKey, bool> in_progress_;
   QHash<SyncKey, BackoffState> backoff_;
-  QList<QFutureWatcher<void>*> sync_watchers_;
 
-  // Dedup keys: (uid + ":" + account_name, "15min" or "now")
-  QSet<std::pair<QString, QString>> fired_notifications_;
+  QHash<SyncKey, QSet<std::pair<QString, QString>>> fired_notifications_;
 
   bool timers_paused_{false};
   bool idle_paused_{false};

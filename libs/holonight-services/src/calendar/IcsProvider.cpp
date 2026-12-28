@@ -24,13 +24,21 @@ QString decodeBody(const QByteArray& body) {
   return utf8;
 }
 
+bool validCalendar(const QString& text) {
+  const auto body = text.trimmed();
+  return body.startsWith("BEGIN:VCALENDAR", Qt::CaseInsensitive) &&
+         body.endsWith("END:VCALENDAR", Qt::CaseInsensitive) && body.contains('\n');
+}
 }  // namespace
 
 IcsProvider::IcsProvider(HoloNight::ShellConfig::CalendarIcsAccountConfig config)
     : config_(std::move(config)), http_client_(config_.account_name) {}
 
 std::expected<QByteArray, SyncError> IcsProvider::httpGet() const {
-  const QUrl feed_url(config_.url);
+  QUrl feed_url(config_.url);
+  if (feed_url.scheme() == "webcal") feed_url.setScheme("https");
+  if (feed_url.scheme() != "https" && feed_url.scheme() != "http")
+    return std::unexpected(makeConnectError(config_.account_name, "Invalid calendar URL"));
   QNetworkRequest req{feed_url};
   return http_client_.get(req);
 }
@@ -68,7 +76,7 @@ std::expected<void, SyncError> IcsProvider::testConnection() {
     return std::unexpected(body_result.error());
   }
   const QString text = decodeBody(*body_result);
-  if (!text.startsWith(QLatin1String("BEGIN:VCALENDAR"), Qt::CaseInsensitive)) {
+  if (!validCalendar(text)) {
     return std::unexpected(makeConnectError(config_.account_name, QStringLiteral("response is not a VCALENDAR")));
   }
   return {};
@@ -81,7 +89,7 @@ std::expected<QList<CalendarEvent>, SyncError> IcsProvider::fetchEvents(const Da
   }
 
   const QString text = decodeBody(*body_result);
-  if (!text.contains(QLatin1String("BEGIN:VCALENDAR"), Qt::CaseInsensitive)) {
+  if (!validCalendar(text)) {
     qCWarning(lcIcsProvider) << "ICS feed" << config_.account_name << "did not return a valid VCALENDAR response";
     return std::unexpected(makeConnectError(config_.account_name, QStringLiteral("response is not a VCALENDAR")));
   }

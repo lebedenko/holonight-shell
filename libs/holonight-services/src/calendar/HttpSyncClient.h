@@ -6,8 +6,10 @@
 #include <QString>
 
 #include <expected>
+#include <stop_token>
 
 class QNetworkRequest;
+class QUrl;
 
 // Synchronous (blocking, worker-thread-only) HTTP helper shared by CalDavProvider and
 // IcsProvider. Runs a QNetworkAccessManager request through a local QEventLoop with an active
@@ -26,18 +28,23 @@ class HttpSyncClient {
 
   static constexpr int kDefaultTimeoutMs{10000};
 
+  void cancel() { cancellation_.request_stop(); }
+
   // Plain GET.
   [[nodiscard]] std::expected<QByteArray, SyncError> get(const QNetworkRequest& request) const;
 
   // Custom-verb request (PROPFIND/REPORT/etc.) with an optional body, for WebDAV/CalDAV.
   [[nodiscard]] std::expected<QByteArray, SyncError> sendCustomRequest(const QNetworkRequest& request,
                                                                        const QByteArray& verb,
-                                                                       const QByteArray& body = {}) const;
+                                                                       const QByteArray& body = {},
+                                                                       QUrl* effective = nullptr) const;
 
  private:
   [[nodiscard]] std::expected<QByteArray, SyncError> runAndAwait(const QNetworkRequest& request, const QByteArray& verb,
-                                                                 const QByteArray& body) const;
+                                                                 const QByteArray& body,
+                                                                 QUrl* effective = nullptr) const;
 
+  std::stop_source cancellation_;
   QString account_label_;
   int timeout_ms_;
 };

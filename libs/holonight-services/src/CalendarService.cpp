@@ -9,6 +9,9 @@
 #include "calendar/IcsProvider.h"
 #include "calendar/LibsecretCredentialStorage.h"
 
+#include <QDBusConnection>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLoggingCategory>
 #include <QQmlEngine>
 #include <QStandardPaths>
@@ -21,6 +24,7 @@ CalendarService::~CalendarService() = default;
 
 CalendarService::CalendarService(QObject* parent) : QObject(parent) {
   if (auto* config = ConfigService::instance()) {
+    initSyncManager();
     onCalendarConfigChanged();
     connect(config, &ConfigService::calendarConfigChanged, this, &CalendarService::onCalendarConfigChanged);
   }
@@ -60,60 +64,19 @@ void CalendarService::resumeActivity() {
 }
 
 void CalendarService::initSyncManager() {
-  const auto* config = ConfigService::instance();
-  if (config == nullptr) {
-    return;
-  }
-
-  const auto& cal_cfg = config->calendarConfig();
-  if (cal_cfg.caldav_accounts.isEmpty() && cal_cfg.ics_accounts.isEmpty()) {
-    return;
-  }
-
-  const LibsecretCredentialStorage* cred_ptr = nullptr;
-  if (!cal_cfg.caldav_accounts.isEmpty()) {
-    if (!credentials_) {
-      credentials_ = std::make_unique<LibsecretCredentialStorage>();
-    }
-    cred_ptr = credentials_.get();
-  }
-
-  std::vector<std::unique_ptr<ICalendarProvider>> caldav_providers;
-  for (const auto& account_cfg : cal_cfg.caldav_accounts) {
-    if (account_cfg.url.isEmpty() || account_cfg.username.isEmpty()) {
-      qCWarning(lcCalendarService) << "Skipping CalDAV account with missing url/username:" << account_cfg.account_name;
-      continue;
-    }
-    caldav_providers.push_back(std::make_unique<CalDavProvider>(account_cfg, cred_ptr));
-  }
-
-  std::vector<std::unique_ptr<ICalendarProvider>> ics_providers;
-  for (const auto& account_cfg : cal_cfg.ics_accounts) {
-    if (account_cfg.url.isEmpty()) {
-      qCWarning(lcCalendarService) << "Skipping ICS account with missing url:" << account_cfg.account_name;
-      continue;
-    }
-    ics_providers.push_back(std::make_unique<IcsProvider>(account_cfg));
-  }
-
-  if (caldav_providers.empty() && ics_providers.empty()) {
-    return;
-  }
-
   auto* engine = qmlEngine(this);
   auto* battery = (engine != nullptr) ? qobject_cast<BatteryService*>(engine->singletonInstance<BatteryService*>(
                                             QStringLiteral("HolonightShell"), QStringLiteral("BatteryService")))
                                       : nullptr;
 
-  sync_manager_ =
-      std::make_unique<CalendarSyncManager>(std::move(caldav_providers), std::move(ics_providers), battery, this);
+  using Providers = std::vector<std::unique_ptr<ICalendarProvider>>;
+  sync_manager_ = std::make_unique<CalendarSyncManager>(Providers{}, Providers{}, battery, this);
   connect(sync_manager_.get(), &CalendarSyncManager::cachedEventsChanged, this, &CalendarService::cachedEventsChanged);
-  connect(sync_manager_.get(), &CalendarSyncManager::eventsUpdated, this, &CalendarService::onEventsUpdated);
-  connect(sync_manager_.get(), &CalendarSyncManager::syncError, this,
-          [this](SyncError::Kind kind, const QString& msg) { onSyncError(static_cast<int>(kind), msg); });
-
-  emit upcomingEventsChanged();
-  emit cachedEventsChanged();
+  connect(sync_manager_.get(), &CalendarSyncManager::eventsUpdated, this, &CalendarService::cachedEventsChanged);
+  connect(sync_manager_.get(), &CalendarSyncManager::SourcesChanged, this, &CalendarService::updateStatus);
+  QDBusConnection::sessionBus().registerObject(
+      "/org/holonight/Shell/Calendar1", sync_manager_.get(),
+      QDBusConnection::ExportScriptableInvokables | QDBusConnection::ExportScriptableSignals);
 }
 
 void CalendarService::onCalendarConfigChanged() {
@@ -131,42 +94,32 @@ void CalendarService::onCalendarConfigChanged() {
   }
 
   const auto& cal_cfg = config->calendarConfig();
-  QSet<QString> current_keys;
+  QHash<QString, QString> next;
+  auto reconcile = [&](const QString& key, const QJsonArray& fields, auto create) {
+    const auto hash =
+        CalendarCache::configHash(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)));
+    next.insert(key, hash);
+    if (hashes_.value(key) != hash) sync_manager_->addAccount(create(), hash);
+  };
   for (const auto& acct : cal_cfg.caldav_accounts) {
-    current_keys.insert(QStringLiteral("caldav:") + acct.account_name);
+    if (!credentials_) credentials_ = std::make_unique<LibsecretCredentialStorage>();
+    reconcile("caldav:" + acct.account_name,
+              {acct.url, acct.username, acct.password_keyring_key, QJsonArray::fromStringList(acct.include),
+               QJsonArray::fromStringList(acct.exclude)},
+              [&] { return std::make_unique<CalDavProvider>(acct, credentials_.get()); });
   }
   for (const auto& acct : cal_cfg.ics_accounts) {
-    current_keys.insert(QStringLiteral("ics:") + acct.account_name);
+    reconcile("ics:" + acct.account_name, {acct.url}, [&] { return std::make_unique<IcsProvider>(acct); });
   }
-
-  // POC Remediation Phase 4 REQ-F-013 (SPEC.md): this method previously only acted on the FIRST
-  // call where sync_manager_ was still null (see the initSyncManager() guard below); every later
-  // config change was silently a no-op beyond the week-start-day check. This was a genuine latent
-  // bug, not intentional caching — REQ-F-012's account-removal wiring cannot function without
-  // detecting removals on every call, so the diff below now runs unconditionally, independent of
-  // sync_manager_'s state. Scope note: only REMOVAL is detected here; a newly added second account
-  // after the first sync is still not hot-picked-up (initSyncManager()'s guard is unchanged) — see
-  // Phase 4 DESIGN.md Item 4 for why that narrower gap is deliberately out of scope.
-  QSet<QString> removed_keys = known_account_keys_;
-  removed_keys.subtract(current_keys);
-  for (const QString& removed_key : removed_keys) {
-    const qsizetype sep = removed_key.indexOf(QLatin1Char(':'));
-    const QString provider_type = removed_key.left(static_cast<int>(sep));
-    const QString account_name = removed_key.mid(static_cast<int>(sep) + 1);
-    if (sync_manager_ != nullptr) {
-      sync_manager_->removeAccount(provider_type, account_name);
-    }
+  for (const auto& key : hashes_.keys()) {
+    if (!next.contains(key)) sync_manager_->removeAccount(key.section(':', 0, 0), key.section(':', 1));
   }
   const bool had_accounts = hasCalendars();
-  known_account_keys_ = current_keys;
-  if (had_accounts != hasCalendars()) {
-    emit hasCalendarsChanged();
-  }
-
-  const bool has_accounts = !current_keys.isEmpty();
-  if (sync_manager_ == nullptr && has_accounts) {
-    initSyncManager();
-  }
+  hashes_ = next;
+  sync_manager_->pruneAccounts(next.keys());
+  if (had_accounts != hasCalendars()) emit hasCalendarsChanged();
+  emit cachedEventsChanged();
+  updateStatus();
 }
 
 QVariantList CalendarService::eventsForDates(const QString& first_date, const QString& end_date) const {
@@ -190,32 +143,30 @@ QVariantList CalendarService::eventsForDates(const QString& first_date, const QS
   return result;
 }
 
-void CalendarService::onEventsUpdated() {
-  emit cachedEventsChanged();
-  if (upcoming_state_ != UpcomingState::Ready) {
-    upcoming_state_ = UpcomingState::Ready;
-    emit upcomingStateChanged();
+void CalendarService::updateStatus() {
+  auto state = UpcomingState::Ready;
+  QString message;
+  const auto sources = sync_manager_->statuses();
+  for (const auto& source : sources) {
+    const auto status = source.toMap();
+    const auto error = status.value("error").toString();
+    if (!error.isEmpty()) {
+      if (!status.value("offline").toBool()) {
+        state = UpcomingState::ConnectError;
+        message = error;
+        break;
+      }
+      state = UpcomingState::Offline;
+    } else if (status.value("busy").toBool() && state == UpcomingState::Ready) {
+      state = UpcomingState::Loading;
+    }
   }
-}
-
-void CalendarService::onSyncError(int kind_int, const QString& message) {
-  using Kind = SyncError::Kind;
-  const auto kind = static_cast<Kind>(kind_int);
-
-  UpcomingState new_state = upcoming_state_;
-  if (kind == Kind::ConnectError || kind == Kind::ParseError || kind == Kind::StorageError) {
-    new_state = UpcomingState::ConnectError;
-  } else if (kind == Kind::NetworkError) {
-    new_state = UpcomingState::Offline;
-  }
-
-  if (upcoming_state_ != new_state) {
-    upcoming_state_ = new_state;
-    emit upcomingStateChanged();
-  }
-
   if (last_error_ != message) {
     last_error_ = message;
     emit lastErrorChanged();
+  }
+  if (upcoming_state_ != state) {
+    upcoming_state_ = state;
+    emit upcomingStateChanged();
   }
 }

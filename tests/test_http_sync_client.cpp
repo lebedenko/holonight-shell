@@ -1,3 +1,4 @@
+#include "calendar/CalDavProvider.h"
 #include "calendar/CalendarTypes.h"
 #include "calendar/HttpSyncClient.h"
 
@@ -123,4 +124,57 @@ TEST(HttpSyncClientTest, ReturnsBodyOnValidResponse) {
 
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(*result, body);
+}
+
+TEST(HttpSyncClientTest, CalDavResolvesPrincipalHomeAndRelativeCollections) {
+  QTcpServer server;
+  ASSERT_TRUE(server.listen(QHostAddress::LocalHost));
+  QList<QByteArray> requests;
+  const QList<QByteArray> props{"<d:current-user-principal><d:href>/users/me/</d:href></d:current-user-principal>",
+                                "<c:calendar-home-set><d:href>home/</d:href></c:calendar-home-set>",
+                                "<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>Work</d:displayname>"};
+  QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+    auto* socket = server.nextPendingConnection();
+    QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+      const auto request = socket->readAll();
+      const auto prop = props.value(requests.size());
+      requests.append(request);
+      const auto xml =
+          QByteArray(
+              "<d:multistatus xmlns:d='DAV:' "
+              "xmlns:c='urn:ietf:params:xml:ns:caldav'><d:response><d:href>work/</d:href><d:propstat><d:prop>") +
+          prop + "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>";
+      socket->write("HTTP/1.1 207 Multi-Status\r\nConnection: close\r\nContent-Length: " +
+                    QByteArray::number(xml.size()) + "\r\n\r\n" + xml);
+      socket->disconnectFromHost();
+    });
+  });
+  const auto url = requestFor(server).url().toString();
+  CalDavProvider provider({.account_name = "test",
+                           .url = url,
+                           .username = "user",
+                           .password_keyring_key = {},
+                           .include = {},
+                           .exclude = {}},
+                          nullptr);
+  const auto result = provider.discover("fixture");
+  ASSERT_TRUE(result);
+  ASSERT_EQ(result->size(), 1);
+  EXPECT_EQ(result->first().name, "Work");
+  EXPECT_EQ(result->first().url, url + "users/me/home/work/");
+  ASSERT_EQ(requests.size(), 3);
+  EXPECT_TRUE(requests[1].startsWith("PROPFIND /users/me/ "));
+  EXPECT_TRUE(requests[2].startsWith("PROPFIND /users/me/home/ "));
+}
+
+TEST(HttpSyncClientTest, RetiringProviderAbortsAndStopsFurtherRequests) {
+  QTcpServer server;
+  ASSERT_TRUE(server.listen(QHostAddress::LocalHost));
+  HttpSyncClient client("retired");
+  QObject::connect(&server, &QTcpServer::newConnection, &server, [&] { client.cancel(); });
+  QElapsedTimer timer;
+  timer.start();
+  EXPECT_FALSE(client.get(requestFor(server)));
+  EXPECT_FALSE(client.get(requestFor(server)));
+  EXPECT_LT(timer.elapsed(), 2000);
 }
