@@ -1,11 +1,14 @@
 #include "NotificationTypes.h"
 
-NotifAccentKind accentForData(const NotificationData& data) {
+NotifAccentKind accentForData(const NotificationData& data, bool chat_app) {
   if (data.urgency == NotifUrgency::Critical) {
     return NotifAccentKind::Critical;
   }
-  if (data.category.startsWith(QStringLiteral("im.")) || data.category.startsWith(QStringLiteral("call.")) ||
-      data.category.startsWith(QStringLiteral("presence."))) {
+  if (data.category == QStringLiteral("x-holonight.agent.activity")) {
+    return NotifAccentKind::Blue;
+  }
+  if (chat_app || data.category == QStringLiteral("im") || data.category.startsWith(QStringLiteral("im.")) ||
+      data.category.startsWith(QStringLiteral("call.")) || data.category.startsWith(QStringLiteral("presence."))) {
     return NotifAccentKind::Violet;
   }
   return NotifAccentKind::Cyan;

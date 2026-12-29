@@ -11,7 +11,7 @@ import "../Controls"
 
 // A single toast notification card in HoloNight HUD framing: accent-colored HudFrame border,
 // minimal ambient glow, app icon + summary/body, and optional outlined action buttons. The
-// accent follows the model's accentKind ("critical" → red, "violet" → social, else cyan).
+// accent follows the model's accentKind (critical, agent, chat, or regular).
 // Entry uses a fade + slide-down (~12 px) per the design's "premium, not web-app" animation.
 Item {
   id: root
@@ -41,6 +41,8 @@ Item {
   readonly property color accentColor: {
     if (root.accentKind === "critical")
       return HoloniightPalette.error;
+    if (root.accentKind === "blue")
+      return HoloniightPalette.accentBlue;
     if (root.accentKind === "violet")
       return HoloniightPalette.accentViolet;
     return HoloniightPalette.accentCyan;

@@ -33,6 +33,24 @@ TEST(NotificationAccent, accentForData_critical) {
   EXPECT_EQ(accentForData(data), NotifAccentKind::Critical);
 }
 
+TEST(NotificationAccent, agentOverridesChatButNotCritical) {
+  NotificationData data;
+  data.category = QStringLiteral("x-holonight.agent.activity");
+  EXPECT_EQ(accentForData(data, true), NotifAccentKind::Blue);
+  data.urgency = NotifUrgency::Critical;
+  EXPECT_EQ(accentForData(data, true), NotifAccentKind::Critical);
+}
+
+TEST(NotificationAccent, genericImAndAgentCategoriesAreExact) {
+  NotificationData data;
+  data.category = QStringLiteral("im");
+  EXPECT_EQ(accentForData(data), NotifAccentKind::Violet);
+  data.category = QStringLiteral("image");
+  EXPECT_EQ(accentForData(data), NotifAccentKind::Cyan);
+  data.category = QStringLiteral("x-holonight.agent.activity.extra");
+  EXPECT_EQ(accentForData(data), NotifAccentKind::Cyan);
+}
+
 TEST(NotificationAccent, accentForData_categoryIm) {
   NotificationData data;
   data.category = QStringLiteral("im.received");

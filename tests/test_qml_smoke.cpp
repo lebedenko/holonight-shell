@@ -33,6 +33,7 @@
 
 #include <cstdlib>
 #include <gtest/gtest.h>
+#include <holonight/config/config.h>
 #include <memory>
 
 namespace {
@@ -648,4 +649,52 @@ TEST(QmlSmoke, LoadsTopbarTrayAndStatusComponentsWithFakeServices) {
   ASSERT_NE(dismiss_toast, nullptr);
   ASSERT_TRUE(QMetaObject::invokeMethod(dismiss_toast.get(), "activateBody"));
   EXPECT_EQ(services.notifications().lastDismissId(), 43U);
+}
+
+TEST(QmlSmoke, ToastAccentsFollowLivePalette) {
+  QTemporaryDir modules;
+  ASSERT_TRUE(modules.isValid());
+  const QString root = QStringLiteral(TEST_SOURCE_DIR);
+  ASSERT_TRUE(QDir(modules.path()).mkpath(QStringLiteral("HolonightShell")));
+  ASSERT_TRUE(QDir(modules.path()).mkpath(QStringLiteral("Holonight/Components")));
+  ASSERT_TRUE(writeFile(modules.filePath(QStringLiteral("HolonightShell/qmldir")), shellQmldir(root)));
+  ASSERT_TRUE(writeFile(modules.filePath(QStringLiteral("Holonight/Components/qmldir")), componentsQmldir(root)));
+
+  const auto restore = qScopeGuard([original = qgetenv("HOLONIGHT_APPEARANCE_FILE")] {
+    if (original.isNull()) {
+      qunsetenv("HOLONIGHT_APPEARANCE_FILE");
+    } else {
+      qputenv("HOLONIGHT_APPEARANCE_FILE", original);
+    }
+  });
+  const QString path = modules.filePath(QStringLiteral("appearance.toml"));
+  qputenv("HOLONIGHT_APPEARANCE_FILE", path.toUtf8());
+  auto appearance = HoloNight::Config::defaults();
+  appearance.theme.scheme = "holonight-dark";
+  ASSERT_TRUE(HoloNight::Config::writeAtomically(appearance, path.toStdString()));
+  FakeQmlServices services;
+  ASSERT_TRUE(services.registerSingletons());
+  QQmlEngine engine;
+  engine.addImportPath(QStringLiteral(HOLONIGHT_RUNTIME_QML_PATH));
+  engine.addImportPath(modules.path());
+  const auto url = QUrl::fromLocalFile(root + QStringLiteral("/apps/shell/qml/Notifications/ToastItem.qml"));
+  const auto toast = createQmlObject(&engine, url, {{QStringLiteral("model"), QVariantMap{}}});
+  ASSERT_NE(toast, nullptr);
+  auto* palette = engine.singletonInstance<QObject*>("Holonight.Core", "HoloniightPalette");
+  ASSERT_NE(palette, nullptr);
+  const auto check = [&](const QString& kind, const char* role) {
+    toast->setProperty("model", QVariantMap{{QStringLiteral("accentKind"), kind}});
+    EXPECT_EQ(toast->property("accentColor"), palette->property(role));
+  };
+  check(QStringLiteral("cyan"), "accentCyan");
+  check(QStringLiteral("violet"), "accentViolet");
+  check(QStringLiteral("critical"), "error");
+  check(QStringLiteral("blue"), "accentBlue");
+
+  const QVariant previous = toast->property("accentColor");
+  appearance.theme.scheme = "holonight-light";
+  ASSERT_TRUE(HoloNight::Config::writeAtomically(appearance, path.toStdString()));
+  ASSERT_TRUE(QMetaObject::invokeMethod(palette, "reload"));
+  EXPECT_NE(toast->property("accentColor"), previous);
+  EXPECT_EQ(toast->property("accentColor"), palette->property("accentBlue"));
 }

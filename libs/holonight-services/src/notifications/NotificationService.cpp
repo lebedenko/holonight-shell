@@ -114,6 +114,8 @@ QString accentKindString(NotifAccentKind accent) {
   switch (accent) {
     case NotifAccentKind::Critical:
       return QStringLiteral("critical");
+    case NotifAccentKind::Blue:
+      return QStringLiteral("blue");
     case NotifAccentKind::Violet:
       return QStringLiteral("violet");
     case NotifAccentKind::Cyan:
@@ -271,7 +273,7 @@ uint32_t NotificationService::addOrReplace(NotificationData data) {
     return 0;
   }
 
-  data.accent = accentForData(data);
+  data.accent = accentForData(data, rule_model_ != nullptr && rule_model_->isChatApp(data));
   data.effective_timeout_ms = effectiveTimeoutMs(data, default_timeout_ms_);
 
   // Replace path: data.id carries the caller's replaces_id.

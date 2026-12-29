@@ -345,6 +345,32 @@ TEST(NotificationRuleModel, LoadsMostRecentlySeenRulesWithinLimit) {
             QStringLiteral("App-257"));
 }
 
+TEST(NotificationRuleModel, chatCategoriesUseExactTokensAndUniqueFallback) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString apps = appsDir(dir);
+  writeDesktopEntry(apps, QStringLiteral("talk.desktop"), "Categories=Network;Chat;Office;\n");
+  writeDesktopEntry(apps, QStringLiteral("messenger.desktop"), "Categories=InstantMessaging;\n");
+  writeDesktopEntry(apps, QStringLiteral("irc.desktop"), "Categories=Network;IRCClient\n");
+  writeDesktopEntry(apps, QStringLiteral("other.desktop"), "Categories=VideoChat;chat;IRCClientExtra;\n");
+  writeDesktopEntry(apps, QStringLiteral("plain.desktop"));
+  NotificationRuleStore store(rulesPath(dir));
+  NotificationRuleModel rules(&store, DesktopEntryScanner({apps}));
+  const QString talk = QStringLiteral("Talk");
+  EXPECT_TRUE(rules.isChatApp(makeNotification(talk)));
+  EXPECT_TRUE(rules.isChatApp(makeNotification(talk, QStringLiteral(" messenger.DESKTOP "))));
+  EXPECT_TRUE(rules.isChatApp(makeNotification(talk, QStringLiteral("irc"))));
+  EXPECT_FALSE(rules.isChatApp(makeNotification(talk, QStringLiteral("other"))));
+  EXPECT_FALSE(rules.isChatApp(makeNotification(talk, QStringLiteral("plain"))));
+  EXPECT_FALSE(rules.isChatApp(makeNotification(talk, QStringLiteral("missing"))));
+  EXPECT_FALSE(rules.isChatApp(makeNotification(QStringLiteral("Test App"))));
+  EXPECT_FALSE(rules.isChatApp(makeNotification(QStringLiteral("Unknown"))));
+
+  NotificationService service(nullptr, nullptr, &rules);
+  service.addOrReplace(makeNotification(talk));
+  EXPECT_EQ(service.index(0).data(NotificationService::AccentKindRole).toString(), QStringLiteral("violet"));
+}
+
 TEST(NotificationService, SuppressedNotificationsStillUpdateRules) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());

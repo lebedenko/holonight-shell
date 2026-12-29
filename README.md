@@ -27,7 +27,7 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Session | Canvas-drawn power button (top bar); session actions (lock, log out, sleep, reboot, shut down) are in the right sidebar |
 | Status popups | Click a status widget such as Weather, Network, or Audio to open a positioned popup below the widget (notch aligned to widget center, per-id sizing) via `StatusPopupSurface`; Left-click empty bar space or another bar control to dismiss the popup. The clicked control still acts, so the clock opens the sidebar and another status widget opens its popup. Re-click the active widget, click below the bar outside the popup, or press Esc to dismiss it. The Audio popup is a mini-pavucontrol (Output / Input / Applications tabs with per-row mute + volume slider, click-row-to-set-default, and a Master Volume bar). The Battery popup shows charge percentage, a fill bar, charging state, time to empty or full, and health and cycle count when available. |
 | Tooltips | 450 ms hover-delay tooltips on every widget via `TooltipSurface` |
-| Notifications | In-process freedesktop notification daemon (owns `org.freedesktop.Notifications`); HUD-styled toasts grouped by app on the focused monitor with actions, body markup (`<b>/<i>/<u>/<a>`), per-urgency/category accent (critical red, IM/call/presence violet, else cyan), hover-pause timeouts, replace semantics, and a per-monitor critical-priority overflow queue (`max_visible`, default 3). Critical notifications (urgency=2) are persistent until dismissed and always bypass DND. Configurable via `[notifications]`. The topbar bell switches to its unread icon until all notifications are read. Hover for the unread count and application names. Click the bell to open the sidebar. History is persisted to `~/.local/state/holonight/notifications/history.json` (XDG_STATE_HOME). Dismissed notifications are never stored. Configurable via `[notifications.history]`. If another notification daemon already owns the bus name at startup, a diagnostic appears in Settings → Notifications |
+| Notifications | In-process freedesktop notification daemon (owns `org.freedesktop.Notifications`); HUD-styled toasts grouped by app on the focused monitor with actions, body markup (`<b>/<i>/<u>/<a>`), toast accents (critical red, HoloNight agent blue, chat violet, otherwise cyan), hover-pause timeouts, replace semantics, and a per-monitor critical-priority overflow queue (`max_visible`, default 3). Critical notifications (urgency=2) are persistent until dismissed and always bypass DND. Configurable via `[notifications]`. The topbar bell switches to its unread icon until all notifications are read. Hover for the unread count and application names. Click the bell to open the sidebar. History is persisted to `~/.local/state/holonight/notifications/history.json` (XDG_STATE_HOME). Dismissed notifications are never stored. Configurable via `[notifications.history]`. If another notification daemon already owns the bus name at startup, a diagnostic appears in Settings → Notifications |
 
 Expand **Settings → Bar → Sections → Statuses** to reorder or hide widgets on
 all monitors. The [bar configuration](docs/config.md) preserves preferences
@@ -133,6 +133,19 @@ mounted local filesystem. Rows follow the configured order.
 **Calendar** shows a month grid with up to three calendar colors per day, a Today shortcut, and an agenda for the selected day. Without accounts, only the month and selected date appear. Add subscriptions or CalDAV accounts in **Settings → Calendar**. Both tabs show live countdowns and progress for ongoing meetings, including cached events while offline. Ongoing all-day events stay in the selected date’s agenda. Timed reminders announce the time remaining within 15 minutes of the start and say “starts now” at the start. The upcoming list covers the next seven days of cached CalDAV and ICS events. The first calendar view opened in the drawer refreshes the cache when sync is overdue.
 
 **Notifications** groups stored history by app within Today and Earlier. Do Not Disturb mutes non-critical toasts, and Clear all erases stored history while active toasts stay visible. Use the gear beside the title to open **Settings → Notifications** for per-app rules and notification daemon conflict details.
+
+Desktop toast colors follow this priority, including the visible notification in a collapsed group.
+
+| First matching condition | Theme role |
+|---|---|
+| Critical urgency from any source | `error` |
+| HoloNight agent activity (`x-holonight.agent.activity`) | `accentBlue` |
+| Chat app or notification category `im`, `im.*`, `call.*` or `presence.*` | `accentViolet` |
+| Other notifications | `accentCyan` |
+
+Chat apps declare `Chat`, `InstantMessaging` or `IRCClient` in their desktop file’s `Categories` list.
+Without a `desktop-entry` hint, the shell uses the application name only if it identifies one desktop file.
+An explicit notification category still applies when the name is ambiguous.
 
 ## Planned
 
