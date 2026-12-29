@@ -369,6 +369,143 @@ TestCase {
         return matches
     }
 
+    Component {
+        id: historyTab
+        SidebarNotifications { width: 400; height: 460 }
+    }
+
+    function historyGroup(app, today, ids) {
+        const members = ids.map((id, index) => ({
+            historyId: id, latestSummary: "Message " + id, latestBody: "Body " + id,
+            latestTimestampMs: new Date(2026, 0, today ? 5 : 4 - index, 21, 16).getTime()
+        }))
+        return Object.assign({ appName: app, today, members, totalCount: ids.length }, members[0])
+    }
+
+    function test_history_dates() {
+        const card = createTemporaryObject(narrowCard, this, {
+            notification: historyGroup("Mail", false, ["1", "2", "3"]),
+            dismissible: true, expanded: true, referenceDate: new Date(2026, 0, 5)
+        })
+        const row = findChild(card, "notificationRow")
+        const locale = Qt.locale("en_US")
+        const now = new Date(2026, 0, 5)
+        const time = new Date(2026, 0, 5, 21, 16).toLocaleTimeString(locale, Locale.ShortFormat)
+        for (const [day, prefix] of [[5, ""], [4, "Yesterday, "], [3, "Saturday, "],
+                                     [0, "Wednesday, "], [-2, "Dec 29, 2025, "]])
+            compare(row.timestampText(new Date(2026, 0, day, 21, 16), now, locale), prefix + time)
+        compare(row.timestampText(now, new Date(2026, 0, 12), locale),
+                "Jan 5, " + now.toLocaleTimeString(locale, Locale.ShortFormat))
+        compare(row.timestampText(new Date(2026, 2, 29, 23), new Date(2026, 2, 30), locale),
+                "Yesterday, " + new Date(2026, 2, 29, 23).toLocaleTimeString(locale, Locale.ShortFormat))
+        compare(row.calendarDay(new Date(2026, 9, 26)) - row.calendarDay(new Date(2026, 9, 25)), 1)
+        const german = Qt.locale("de_DE")
+        compare(row.timestampText(new Date(2025, 11, 15, 21, 16), now, german),
+                new Date(2025, 11, 15).toLocaleDateString(german, "d. MMM yyyy") + ", 21:16")
+        const spanish = Qt.locale("es_ES")
+        compare(row.timestampText(now, new Date(2026, 0, 12), spanish),
+                now.toLocaleDateString(spanish, "d 'de' MMM") + ", " + now.toLocaleTimeString(spanish, Locale.ShortFormat))
+        const stamps = findChildren(card, "notificationTimestamp")
+        compare(stamps.length, 3)
+        verify(stamps[0].rawText.startsWith("Yesterday"))
+        verify(stamps[1].rawText.startsWith(new Date(2026, 0, 3).toLocaleDateString(Qt.locale(), "dddd")))
+        card.referenceDate = new Date(2026, 0, 4)
+        compare(stamps[0].rawText, new Date(2026, 0, 4, 21, 16).toLocaleTimeString(Qt.locale(), Locale.ShortFormat))
+    }
+
+    function test_history_refresh_and_keyboard_removal() {
+        const groups = [0, 1, 2, 3, 4].map(i => historyGroup("App " + i, true, [i + "a", i + "b", i + "c"]))
+        NotificationService.setHistoryGroups(groups)
+        const tab = createTemporaryObject(historyTab, this)
+        const scroll = findChild(tab, "notificationScroll")
+        const cards = findChildren(tab, "sidebarNotificationCard")
+        cards[0].expanded = true
+        cards[2].expanded = true
+        tryVerify(() => scroll.contentHeight > scroll.availableHeight + 100)
+        scroll.contentItem.contentY = 100
+        NotificationService.setHistoryGroups([groups[1], groups[0], ...groups.slice(2)])
+        waitForRendering(tab)
+        compare(scroll.contentItem.contentY, 100)
+        verify(cards[0].expanded && cards[2].expanded)
+        compare(cards[0].notification.appName, "App 0")
+        cards[0].focusRow(1)
+        keyClick(Qt.Key_Space)
+        tryVerify(() => cards[0].notification.totalCount === 2)
+        compare(cards[0].notification.members[1].historyId, "0c")
+        tryVerify(() => findChildren(cards[0], "notificationDismiss")[1].visualFocus)
+        verify(cards[2].expanded)
+        const offscreen = findChild(cards[4], "notificationDismiss")
+        cards[4].focusRow(0)
+        tryVerify(() => offscreen.visualFocus && offscreen.mapToItem(scroll, 0, offscreen.height).y <= scroll.height)
+        tab.referenceDate = new Date(2025, 11, 31, 23, 59)
+        tab.checkDate(new Date(2026, 0, 1))
+        compare(tab.referenceDate.getFullYear(), 2026)
+        tab.visible = false
+        tab.visible = true
+        compare(tab.referenceDate.toDateString(), new Date().toDateString())
+    }
+
+    function test_history_selective_removal() {
+        failOnWarning(/.*Binding loop detected.*/)
+        NotificationService.setHistoryGroups([
+            historyGroup("Mail", true, ["1", "2", "3"]),
+            historyGroup("Chat", true, ["4", "5"]),
+            historyGroup("Mail", false, ["6", "7"])
+        ])
+        const tab = createTemporaryObject(historyTab, this, { animate: false })
+        tab.referenceDate = new Date(2026, 0, 5)
+        const cards = findChildren(tab, "sidebarNotificationCard")
+        compare(cards.length, 3)
+        const mail = cards[0]
+        const chat = cards[1]
+        const clear = findChild(mail, "notificationDismiss")
+        const stamp = findChild(mail, "notificationTimestamp")
+        waitForRendering(tab)
+        mouseMove(tab, 1, 1)
+        verify(!clear.visible)
+        const x = stamp.mapToItem(tab, 0, 0).x
+        mouseMove(mail, 2, 2)
+        tryCompare(clear, "visible", true)
+        compare(clear.Accessible.name, "Clear 3 notifications")
+        compare(stamp.mapToItem(tab, 0, 0).x, x)
+        mouseMove(tab, 1, 1)
+        const toolbar = findChild(tab, "sidebarClearHistory")
+        toolbar.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Tab)
+        tryVerify(() => clear.visualFocus && clear.visible)
+        findChild(mail, "notificationDisclosure").clicked()
+        findChild(chat, "notificationDisclosure").clicked()
+        tryVerify(() => findChild(mail, "notificationClearGroup").visible)
+        compare(clear.Accessible.name, "Clear notification")
+        waitForRendering(mail)
+        keyClick(Qt.Key_Space)
+        tryVerify(() => mail.notification.totalCount === 2)
+        compare(mail.notification.latestSummary, "Message 2")
+        verify(mail.expanded && chat.expanded)
+        compare(findChild(tab, "todayTotal").rawText, "4")
+        tryVerify(() => clear.visualFocus)
+        const last = findChildren(mail, "notificationDismiss")[1]
+        mouseMove(findChildren(mail, "notificationRow")[1], 2, 2)
+        tryVerify(() => last.visible)
+        mouseClick(last)
+        tryVerify(() => !mail.expanded && mail.notification.totalCount === 1)
+        verify(chat.expanded)
+        findChild(chat, "notificationClearGroup").clicked()
+        compare(findChild(tab, "todayTotal").rawText, "1")
+        const earlier = cards[2]
+        waitForRendering(tab)
+        mouseMove(earlier, 2, 2)
+        const groupClear = findChild(earlier, "notificationDismiss")
+        tryVerify(() => groupClear.visible)
+        mouseClick(groupClear)
+        tryVerify(() => !findChild(tab, "earlierTotal").visible)
+        compare(NotificationService.historyByDay().length, 1)
+        mail.focusRow(0)
+        keyClick(Qt.Key_Space)
+        tryVerify(() => !findChild(tab, "notificationScroll").visible)
+        tryVerify(() => findChild(tab, "historyDnd").visualFocus)
+    }
+
     function test_clear_updates_history_and_overview() {
         failOnWarning(/.*Binding loop detected.*/)
         const sidebar = createTemporaryObject(sidebarComponent, this)
@@ -393,8 +530,10 @@ TestCase {
         compare(cards[0].notification.latestSummary, "Build finished")
         compare(cards[1].notification.latestSummary, "Build started")
         compare(cards[2].notification.appName, "Mail")
-        for (const card of cards)
+        for (const card of cards) {
             verify(!findChild(card, "notificationDisclosure").visible)
+            verify(!findChild(card, "notificationDismiss").visible)
+        }
         compare(findChild(cards[0], "notificationBody").text, "One\nTwo…")
         verify(!findChild(cards[1], "notificationBody").visible)
 

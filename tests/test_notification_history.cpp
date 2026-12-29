@@ -350,3 +350,67 @@ TEST(NotificationServiceHistory, RecentHistoryPreservesIndividualEntriesAndNewes
   service.clearHistory();
   EXPECT_TRUE(service.recentHistory(3).isEmpty());
 }
+
+TEST(NotificationServiceHistory, SelectiveRemovalUsesStableSnapshotIdsAndLeavesToastsAlone) {
+  QTemporaryDir config_dir;
+  QTemporaryDir state_dir;
+  ASSERT_TRUE(config_dir.isValid());
+  ASSERT_TRUE(state_dir.isValid());
+  qputenv("XDG_CONFIG_HOME", config_dir.path().toUtf8());
+  qputenv("XDG_STATE_HOME", state_dir.path().toUtf8());
+  const auto restore = qScopeGuard([] {
+    qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_STATE_HOME");
+  });
+  writeFile(config_dir.filePath("holonight/config.toml"), "[notifications.history]\nenabled = true\n");
+  ConfigService config;
+  {
+    auto first = makeHistoryItem("First", {});
+    first.timestamp_ms = QDateTime::currentMSecsSinceEpoch();
+    auto second = first;
+    second.summary = "Second";
+    auto yesterday = first;
+    yesterday.timestamp_ms = QDateTime::currentDateTime().addDays(-1).toMSecsSinceEpoch();
+    NotificationStore store(config.notificationHistory());
+    store.persist({yesterday, first, second});
+  }
+  {
+    NotificationService service(&config, nullptr);
+    const auto members = [&] { return service.historyByDay().value(0).toMap().value("members").toList(); };
+    const auto id = [](const QVariant& member) { return member.toMap().value("historyId").toString(); };
+    const auto snapshot = members();
+    ASSERT_EQ(snapshot.size(), 2);
+    const auto newest = id(snapshot.front());
+    const auto oldest = id(snapshot.back());
+    ASSERT_FALSE(newest.isEmpty());
+    ASSERT_NE(oldest, newest);
+    service.removeHistoryEntries({newest});
+    ASSERT_EQ(members().size(), 1);
+    EXPECT_EQ(id(members().front()), oldest);
+    EXPECT_EQ(service.historyByDay().front().toMap().value("latestSummary").toString(), "First");
+
+    service.requestClose(service.addOrReplace(makeHistoryNotif("Third")));
+    const auto third = id(members().front());
+    service.requestClose(service.addOrReplace(makeHistoryNotif("New arrival")));
+    const auto live = service.addOrReplace(makeHistoryNotif("Active"));
+    ASSERT_EQ(service.unreadCount(), 2);
+    QSignalSpy changed(&service, &NotificationService::historyChanged);
+    QSignalSpy unread(&service, &NotificationService::unreadCountChanged);
+    QSignalSpy closed(&service, &NotificationService::notificationClosed);
+    service.removeHistoryEntries({oldest, third, third, newest, "unknown"});
+    service.removeHistoryEntries({oldest, third});
+    service.removeHistoryEntries({});
+    EXPECT_EQ(changed.count(), 1);
+    EXPECT_EQ(unread.count(), 1);
+    EXPECT_EQ(service.unreadCount(), 1);
+    EXPECT_EQ(closed.count(), 0);
+    EXPECT_EQ(service.rowCount(), 1);
+    EXPECT_EQ(service.index(0).data(NotificationService::NotifIdRole).toUInt(), live);
+  }
+  NotificationService reopened(&config, nullptr);
+  const auto groups = reopened.historyByDay();
+  ASSERT_EQ(groups.size(), 2);
+  EXPECT_EQ(groups.front().toMap().value("latestSummary").toString(), "New arrival");
+  EXPECT_EQ(groups.back().toMap().value("latestSummary").toString(), "First");
+  EXPECT_EQ(reopened.recentHistory(10).size(), 2);
+}

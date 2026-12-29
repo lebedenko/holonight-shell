@@ -114,6 +114,7 @@ class NotificationService : public QAbstractListModel {
   [[nodiscard]] Q_INVOKABLE QVariantList recentHistoryGrouped(int maxGroups) const;
 
   [[nodiscard]] Q_INVOKABLE QVariantList historyByDay() const;
+  Q_INVOKABLE void removeHistoryEntries(const QStringList& historyIds);
   Q_INVOKABLE void clearHistory();
 
   [[nodiscard]] int unreadCount() const { return unread_count_; }
@@ -201,6 +202,7 @@ class NotificationService : public QAbstractListModel {
   QHash<uint32_t, QTimer*> timers_;                      // id → active auto-dismiss timer
 
   QList<NotificationHistoryItem> history_;
+  quint64 next_history_id_{1};
   int unread_count_{0};
   NotificationStore* store_{nullptr};
   HoloNight::ShellConfig::NotificationHistoryConfig history_config_;

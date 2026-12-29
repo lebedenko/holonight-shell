@@ -197,6 +197,9 @@ void NotificationService::ensureHistoryStore() {
   }
   store_ = new NotificationStore(history_config_, this);
   history_ = store_->load();
+  for (auto& item : history_) {
+    item.history_id = QString::number(next_history_id_++);
+  }
   connect(store_, &NotificationStore::writeCompleted, this, [this] {
     if (runEviction()) {
       const int old_count = unread_count_;
@@ -466,6 +469,7 @@ void NotificationService::closeNotification(uint32_t notif_id, NotifCloseReason 
                              (reason == NotifCloseReason::Expired || reason == NotifCloseReason::Closed);
   NotificationHistoryItem hist_item;
   if (write_history) {
+    hist_item.history_id = QString::number(next_history_id_++);
     hist_item.id = found->id;
     hist_item.app_name = found->app_name;
     hist_item.summary = found->summary;
@@ -766,6 +770,20 @@ QVariantList NotificationService::recentHistoryGrouped(int maxGroups) const {
 
 QVariantList NotificationService::historyByDay() const { return groupedHistory(-1, true); }
 
+void NotificationService::removeHistoryEntries(const QStringList& historyIds) {
+  const QSet<QString> ids(historyIds.cbegin(), historyIds.cend());
+  if (!history_.removeIf([&ids](const NotificationHistoryItem& item) { return ids.contains(item.history_id); })) {
+    return;
+  }
+  const int old_count = unread_count_;
+  recomputeUnreadCount();
+  store_->persist(history_);
+  if (old_count != unread_count_) {
+    emit unreadCountChanged();
+  }
+  emit historyChanged();
+}
+
 void NotificationService::clearHistory() {
   if (history_.isEmpty()) {
     return;
@@ -812,8 +830,10 @@ QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_d
     ++group.total_count;
     group.unread_count += item->read ? 0 : 1;
     if (split_by_day) {
-      QVariantMap member{
-          {"latestSummary", item->summary}, {"latestBody", item->body}, {"latestTimestampMs", item->timestamp_ms}};
+      QVariantMap member{{"historyId", item->history_id},
+                         {"latestSummary", item->summary},
+                         {"latestBody", item->body},
+                         {"latestTimestampMs", item->timestamp_ms}};
       if (item->app_name == kShellAppName || item->app_name == QStringLiteral("Bluetooth")) {
         member.insert(QStringLiteral("appIcon"), icon);
       }

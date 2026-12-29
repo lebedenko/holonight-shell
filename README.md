@@ -132,7 +132,11 @@ mounted local filesystem. Rows follow the configured order.
 
 **Calendar** shows a month grid with up to three calendar colors per day, a Today shortcut, and an agenda for the selected day. Without accounts, only the month and selected date appear. Add subscriptions or CalDAV accounts in **Settings → Calendar**. Both tabs show live countdowns and progress for ongoing meetings, including cached events while offline. Ongoing all-day events stay in the selected date’s agenda. Timed reminders announce the time remaining within 15 minutes of the start and say “starts now” at the start. The upcoming list covers the next seven days of cached CalDAV and ICS events. The first calendar view opened in the drawer refreshes the cache when sync is overdue.
 
-**Notifications** groups stored history by app within Today and Earlier. Each heading counts individual notifications. Expand a card to see older entries from that app. Do Not Disturb mutes non-critical toasts, and Clear all erases stored history while active toasts stay visible. Use the gear beside the title to open **Settings → Notifications** for per-app rules and notification daemon conflict details.
+**Notifications** groups stored history by app within Today and Earlier. Each heading counts individual notifications. Today’s entries show the local time. Older entries add Yesterday, the weekday for entries two to six days old, or the date. Dates outside the current year include the year. Hover over a timestamp for the full date and time.
+
+Hover over a card or use Tab to reveal **×**. On a collapsed card it clears all entries for that app in that section. Expand the card to clear individual rows or use **Clear group**. Removal is immediate.
+
+Do Not Disturb mutes non-critical toasts, and Clear all erases stored history while active toasts stay visible. Use the gear beside the title to open **Settings → Notifications** for per-app rules and notification daemon conflict details.
 
 Desktop toast colors follow this priority, including the visible notification in a collapsed group.
 

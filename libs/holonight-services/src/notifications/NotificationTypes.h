@@ -53,6 +53,7 @@ struct NotificationData {
 };
 
 struct NotificationHistoryItem {
+  QString history_id;  // Session-local, never serialized.
   uint32_t id{0};
   QString app_name;
   QString summary;
