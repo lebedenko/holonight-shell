@@ -15,6 +15,10 @@ LauncherSurfaceCommand LauncherSurfaceLifecycle::show(const QString& screen_name
     return {};
   }
 
+  if (visible_ && !closing_ && screen_name == active_screen_) {
+    return {};
+  }
+  active_screen_ = screen_name;
   closing_ = false;
   return {
       .type = LauncherSurfaceCommandType::CreateSurface,
@@ -32,7 +36,7 @@ LauncherSurfaceCommand LauncherSurfaceLifecycle::hide(bool has_view) {
 }
 
 LauncherSurfaceCommand LauncherSurfaceLifecycle::notifyHideReady(bool has_view) {
-  if (!has_view) {
+  if (!has_view || !closing_) {
     return {};
   }
 

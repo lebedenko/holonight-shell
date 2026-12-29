@@ -333,7 +333,7 @@ Item {
                         visible: !root.isSearchMode
                         clip: true
                         spacing: 0
-                        model: LauncherService.results
+                        model: visible ? LauncherService.results : null
                         currentIndex: LauncherService.selectedIndex
 
                         delegate: LauncherResultRow {
@@ -374,7 +374,7 @@ Item {
                         visible: root.isSearchMode
                         clip: true
                         spacing: 0
-                        model: LauncherService.results
+                        model: visible ? LauncherService.results : null
                         currentIndex: LauncherService.selectedIndex
 
                         header: Item {
@@ -489,9 +489,12 @@ Item {
                     Layout.fillHeight: true
                     Layout.leftMargin: 16
 
-                    LauncherRightPanelBrowse {
+                    Loader {
                         anchors.fill: parent
-                        visible: !root.isSearchMode
+                        active: !root.clipboardMode && !root.isSearchMode
+                                && (!closeAnimation.running || status === Loader.Ready)
+                        asynchronous: true
+                        sourceComponent: LauncherRightPanelBrowse {}
                     }
 
                     LauncherRightPanelSearch {

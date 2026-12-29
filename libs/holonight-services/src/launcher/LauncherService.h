@@ -123,21 +123,22 @@ class LauncherService : public QObject {
   void launched();
   void launchStateChanged();
   void entriesUpdated();
+  void notificationCatalogReady(const QVector<DesktopEntry>& entries);
 
  private:
   struct SelectionIdentity {
     QString desktop_file;
-    QString action_exec;
+    QString action_id;
     int previous_index{-1};
     bool is_action{false};
   };
 
-  void captureSelectionBeforeModelReset();
-  void refreshSelectionAfterModelReset();
+  void captureSelection(bool catalog_changed);
+  void restoreSelection();
   void setSelectedIndexInternal(int index);
-  void onModelEntriesReset();
+  void onCatalogChanged();
   void invalidateCategoryCache();
-  void invalidateDefaultAppsCache();
+  void publishCatalog(const ScanResult& result);
   [[nodiscard]] const QVector<DesktopEntry>& cachedDefaultApps() const;
   void recordRecentLaunch(const QString& desktop_file);
 
@@ -156,12 +157,13 @@ class LauncherService : public QObject {
   QString query_;
   int selected_index_{-1};
   std::optional<SelectionIdentity> pending_selection_identity_;
-  bool preserve_selection_on_model_reset_{false};
   bool started_{false};
   bool validator_rerun_pending_{false};
 
   mutable QMap<QString, int> category_counts_cache_;
   mutable bool category_counts_dirty_{true};
-  mutable QVector<DesktopEntry> default_apps_cache_;
-  mutable bool default_apps_cache_dirty_{true};
+  QVector<DesktopEntry> default_apps_cache_;
+  std::stop_source catalog_stop_;
+  bool cache_requested_{false};
+  bool catalog_validated_{false};
 };

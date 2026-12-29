@@ -54,6 +54,10 @@ class LauncherModel : public QAbstractListModel {
   // The action_index for an action row; -1 if `row` is out of range or not an action row.
   [[nodiscard]] int actionIndexAt(int row) const;
 
+ Q_SIGNALS:
+  void resultsChanging(bool catalogChanged);
+  void resultsPublished(bool catalogChanged);
+
  private:
   struct ScoredEntry {
     int entry_index{-1};
@@ -62,7 +66,9 @@ class LauncherModel : public QAbstractListModel {
     int action_index{-1};
   };
 
-  void rebuildResults();
+  void rebuildResults(const QVector<DesktopEntry>& entries, bool catalog_changed);
+  void publishRows(const LauncherModel& next, bool catalog_changed);
+  [[nodiscard]] QStringList rowIdentity(int row) const;
   void rebuildBrowseResults();
   void rebuildSearchResults();
   void rebuildDesktopFileIndex();

@@ -284,75 +284,65 @@ bool DesktopEntryScanner::parseDesktopEntryFile(const QString& path, DesktopEntr
 
 QVector<DesktopEntry> DesktopEntryScanner::scan() const { return scanWithDirs().entries; }
 
-QVector<DesktopEntry> DesktopEntryScanner::scanForDefaultApps() const { return scanForDefaultApps(true); }
+QVector<DesktopEntry> DesktopEntryScanner::scanForDefaultApps() const { return scanWithDirs().notification_entries; }
 
-QVector<DesktopEntry> DesktopEntryScanner::scanForVisibleDefaultApps() const { return scanForDefaultApps(false); }
+QVector<DesktopEntry> DesktopEntryScanner::scanForVisibleDefaultApps() const { return scanWithDirs().entries; }
 
-QVector<DesktopEntry> DesktopEntryScanner::scanForDefaultApps(bool include_no_display) const {
-  QVector<DesktopEntry> entries;
-  QSet<QString> seen_desktop_ids;
-
+ScanResult DesktopEntryScanner::scanWithDirs(std::stop_token stop) const {
+  ScanResult result;
+  QSet<QString> visible_ids;
+  QSet<QString> notification_ids;
+  QSet<QString> seen_dirs;
+  bool complete = true;
   for (const QString& dir_path : application_dirs_) {
-    QDir dir(dir_path);
+    if (stop.stop_requested()) {
+      return {};
+    }
+    const QDir dir(dir_path);
     if (!dir.exists()) {
       continue;
     }
-
-    QDirIterator iterator(dir_path, {QStringLiteral("*.desktop")}, QDir::Files, QDirIterator::Subdirectories);
-    while (iterator.hasNext()) {
-      const QString path = iterator.next();
-      const QString desktop_id = QFileInfo(path).fileName();
-      if (seen_desktop_ids.contains(desktop_id)) {
-        continue;
-      }
-
-      DesktopEntry entry;
-      if (parseDesktopEntryFile(path, &entry, include_no_display)) {
-        entries.append(entry);
-        seen_desktop_ids.insert(desktop_id);
-      }
-    }
-  }
-
-  std::ranges::sort(entries, [](const DesktopEntry& left, const DesktopEntry& right) {
-    return QString::localeAwareCompare(left.name, right.name) < 0;
-  });
-  return entries;
-}
-
-ScanResult DesktopEntryScanner::scanWithDirs() const {
-  QVector<DesktopEntry> entries;
-  QSet<QString> seen_desktop_ids;
-  QSet<QString> seen_dirs;
-
-  for (const QString& dir_path : application_dirs_) {
-    QDir dir(dir_path);
-    if (!dir.exists()) {
+    if (!dir.isReadable()) {
+      complete = false;
       continue;
     }
     seen_dirs.insert(QDir::cleanPath(dir_path));
-
     QDirIterator iterator(dir_path, {QStringLiteral("*.desktop")}, QDir::Files, QDirIterator::Subdirectories);
     while (iterator.hasNext()) {
+      if (stop.stop_requested()) {
+        return {};
+      }
       const QString path = iterator.next();
-      seen_dirs.insert(QFileInfo(path).absolutePath());
-
-      const QString desktop_id = QFileInfo(path).fileName();
-      if (seen_desktop_ids.contains(desktop_id)) {
+      const QFileInfo info(path);
+      seen_dirs.insert(info.absolutePath());
+      const QString id = info.fileName();
+      if (visible_ids.contains(id)) {
         continue;
       }
-
       DesktopEntry entry;
-      if (parseDesktopEntryFile(path, &entry)) {
-        entries.append(entry);
-        seen_desktop_ids.insert(desktop_id);
+      if (!parseDesktopEntryFile(path, &entry, true)) {
+        complete = complete && info.isReadable();
+        continue;
+      }
+      // A NoDisplay entry wins for notification matching, but does not
+      // shadow a lower-priority visible entry for launcher and defaults.
+      if (!notification_ids.contains(id)) {
+        result.notification_entries.append(entry);
+        notification_ids.insert(id);
+      }
+      if (!entry.no_display) {
+        result.entries.append(std::move(entry));
+        visible_ids.insert(id);
       }
     }
+    complete = complete && dir.exists();
   }
-
-  std::ranges::sort(entries, [](const DesktopEntry& left, const DesktopEntry& right) {
+  const auto by_name = [](const DesktopEntry& left, const DesktopEntry& right) {
     return QString::localeAwareCompare(left.name, right.name) < 0;
-  });
-
-  return {.entries = std::move(entries), .watched_dirs = QStringList(seen_dirs.begin(), seen_dirs.end())};
+  };
+  std::ranges::sort(result.entries, by_name);
+  std::ranges::sort(result.notification_entries, by_name);
+  result.watched_dirs = seen_dirs.values();
+  result.authoritative = complete && !stop.stop_requested();
+  return result;
 }

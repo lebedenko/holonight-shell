@@ -81,3 +81,15 @@ TEST(LauncherSurfaceLifecycle, SurfaceClosedClearsClosingAndVisibility) {
   EXPECT_FALSE(lifecycle.visible());
   EXPECT_FALSE(lifecycle.closing());
 }
+
+TEST(LauncherSurfaceLifecycle, RepeatedShowIsIdempotentAndStaleCloseCannotRetireReplacement) {
+  LauncherSurfaceLifecycle lifecycle;
+  EXPECT_EQ(lifecycle.show("DP-1", true).type, LauncherSurfaceCommandType::CreateSurface);
+  EXPECT_TRUE(lifecycle.surfaceCreated(true).visible.value());
+  EXPECT_EQ(lifecycle.show("DP-1", true).type, LauncherSurfaceCommandType::None);
+  EXPECT_EQ(lifecycle.hide(true).type, LauncherSurfaceCommandType::StartCloseAnimation);
+  EXPECT_EQ(lifecycle.show("DP-2", true).type, LauncherSurfaceCommandType::CreateSurface);
+  EXPECT_TRUE(lifecycle.surfaceCreated(true).visible.value());
+  EXPECT_EQ(lifecycle.notifyHideReady(true).type, LauncherSurfaceCommandType::None);
+  EXPECT_TRUE(lifecycle.visible());
+}

@@ -42,36 +42,44 @@ bool isShellApp(const QString& app_name) { return app_name.compare(kShellAppName
 
 NotificationRuleModel::NotificationRuleModel(QObject* parent) : QAbstractListModel(parent) {}
 
-NotificationRuleModel::NotificationRuleModel(NotificationRuleStore* store, const DesktopEntryScanner& scanner,
-                                             QObject* parent)
-    : QAbstractListModel(parent) {
-  loadPersistedRules(store, scanner);
-}
-
-void NotificationRuleModel::loadPersistedRules(NotificationRuleStore* store, const DesktopEntryScanner& scanner) {
-  store_ = store;
-  if (store_ == nullptr) {
+NotificationRuleModel::NotificationRuleModel(NotificationRuleStore* store, QObject* parent)
+    : QAbstractListModel(parent), store_(store) {
+  if (!store_) {
     return;
   }
   connect(store_, &NotificationRuleStore::persistFailed, this, &NotificationRuleModel::rulePersistenceFailed);
-
-  desktop_entries_ = desktopEntriesById(scanner);
-  const QList<AppNotificationRule> persisted = store_->load();
-  const QList<AppNotificationRule> loaded =
-      boundedRules(prunedRules(persisted, QSet<QString>(desktop_entries_.keyBegin(), desktop_entries_.keyEnd())));
-  if (rules_.isEmpty()) {
-    if (!loaded.isEmpty()) {
-      beginInsertRows({}, 0, static_cast<int>(loaded.size() - 1));
-      rules_ = loaded;
-      endInsertRows();
+  auto persisted = store_->load();
+  const auto count = persisted.size();
+  rules_ = boundedRules(std::move(persisted));
+  for (auto& rule : rules_) {
+    rule.desktop_entry = normalizedDesktopEntryId(rule.desktop_entry);
+    if (!rule.desktop_entry.isEmpty()) {
+      pending_prune_.insert(rule.app_name);
     }
-  } else {
-    beginResetModel();
-    rules_ = loaded;
-    endResetModel();
   }
-  if (rules_.size() != persisted.size()) {
+  if (rules_.size() != count) {
     persist(QStringLiteral("pruneRules"));
+  }
+}
+
+void NotificationRuleModel::applyCatalog(const QVector<DesktopEntry>& entries) {
+  desktop_entries_ = desktopEntriesById(entries);
+  // Only persisted rules untouched since startup are eligible for pruning.
+  const auto before = rowCount();
+  for (int row = before - 1; row >= 0; --row) {
+    const auto& rule = rules_.at(row);
+    if (pending_prune_.contains(rule.app_name) && !desktop_entries_.contains(rule.desktop_entry)) {
+      beginRemoveRows({}, row, row);
+      rules_.removeAt(row);
+      endRemoveRows();
+    }
+  }
+  pending_prune_.clear();
+  if (before != rowCount()) {
+    persist(QStringLiteral("pruneRules"));
+  }
+  if (rowCount() > 0) {
+    Q_EMIT dataChanged(index(0), index(rowCount() - 1), {DisplayNameRole, DisplayIconRole});
   }
 }
 
@@ -88,6 +96,7 @@ void NotificationRuleModel::ensureApp(const NotificationData& data) {
   if (data.app_name.isEmpty()) {
     return;
   }
+  pending_prune_.remove(data.app_name);
   const QString desktop_entry = normalizedDesktopEntryId(data.hints.value(QStringLiteral("desktop-entry")).toString());
   const bool shell_bluetooth = data.app_name == QStringLiteral("Bluetooth") &&
                                data.hints.value(QStringLiteral("x-holonight-bluetooth")).toBool();
@@ -130,9 +139,9 @@ void NotificationRuleModel::ensureApp(const NotificationData& data) {
   persist(QStringLiteral("ensureApp"));
 }
 
-QHash<QString, DesktopEntry> NotificationRuleModel::desktopEntriesById(const DesktopEntryScanner& scanner) {
+QHash<QString, DesktopEntry> NotificationRuleModel::desktopEntriesById(const QVector<DesktopEntry>& entries) {
   QHash<QString, DesktopEntry> entries_by_id;
-  for (const DesktopEntry& entry : scanner.scanForDefaultApps()) {
+  for (const DesktopEntry& entry : entries) {
     const QString entry_id = normalizedDesktopEntryId(QFileInfo(entry.desktop_file).fileName());
     if (!entry_id.isEmpty()) {
       entries_by_id.insert(entry_id, entry);
@@ -168,20 +177,6 @@ DesktopEntry NotificationRuleModel::displayDesktopEntry(const AppNotificationRul
   return matched_entry;
 }
 
-QList<AppNotificationRule> NotificationRuleModel::prunedRules(const QList<AppNotificationRule>& rules,
-                                                              const QSet<QString>& installed_ids) {
-  QList<AppNotificationRule> result;
-  result.reserve(rules.size());
-  for (AppNotificationRule rule : rules) {
-    rule.desktop_entry = normalizedDesktopEntryId(rule.desktop_entry);
-    if (!rule.desktop_entry.isEmpty() && !installed_ids.contains(rule.desktop_entry)) {
-      continue;
-    }
-    result.append(std::move(rule));
-  }
-  return result;
-}
-
 QList<AppNotificationRule> NotificationRuleModel::boundedRules(QList<AppNotificationRule> rules) {
   while (rules.size() > kMaxRuleCount) {
     const auto oldest = std::ranges::min_element(rules, {}, &AppNotificationRule::last_seen_ms);
@@ -211,6 +206,7 @@ void NotificationRuleModel::setEnabled(int row, bool enabled) {
   if (rules_[row].enabled == enabled) {
     return;
   }
+  pending_prune_.remove(rules_.at(row).app_name);
   rules_[row].enabled = enabled;
   const QModelIndex idx = index(row);
   emit dataChanged(idx, idx, {EnabledRole});
@@ -225,6 +221,7 @@ void NotificationRuleModel::setUrgencyFilter(int row, int filter) {
   if (rules_[row].urgency_filter == static_cast<UrgencyFilter>(clamped)) {
     return;
   }
+  pending_prune_.remove(rules_.at(row).app_name);
   rules_[row].urgency_filter = static_cast<UrgencyFilter>(clamped);
   const QModelIndex idx = index(row);
   emit dataChanged(idx, idx, {UrgencyFilterRole});

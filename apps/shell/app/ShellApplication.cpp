@@ -243,7 +243,7 @@ ShellApplication::ShellApplication(QObject* parent)
       tray_menu_surface_(new TrayMenuSurface(this)),
       tray_model_(new TrayModel(config_service_, this)),
       tray_watcher_(new TrayWatcher(tray_model_, this)),
-      notification_rule_model_(new NotificationRuleModel(new NotificationRuleStore(this), DesktopEntryScanner(), this)),
+      notification_rule_model_(new NotificationRuleModel(new NotificationRuleStore(this), this)),
       notification_service_(new NotificationService(config_service_, compositor_, notification_rule_model_, this)),
       notification_server_(new NotificationServer(notification_service_, this)),
       notification_manager_(new NotificationManager(notification_service_, this)),
@@ -509,6 +509,8 @@ void ShellApplication::startServices() {
   network_->start();
   power_profiles_->start();
   weather_->start();
+  connect(launcher_, &LauncherService::notificationCatalogReady, notification_rule_model_,
+          &NotificationRuleModel::applyCatalog);
   launcher_->start();
   clipboard_->start();
   launcher_surface_->setEngineDecorator([this](QQmlEngine& engine) { clipboard_->decorateEngine(engine); });

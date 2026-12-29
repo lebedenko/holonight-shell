@@ -216,7 +216,8 @@ TEST(NotificationRuleModel, ShellBluetoothDevicesShareOneGenericIcon) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
   auto data = makeNotification("Bluetooth", {}, "input-keyboard-symbolic");
   model.ensureApp(data);
   EXPECT_EQ(model.index(0).data(NotificationRuleModel::DisplayIconRole).toString(), data.app_icon);
@@ -232,7 +233,8 @@ TEST(NotificationRuleModel, RoleNamesExposeQmlContract) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
   const QHash<int, QByteArray> roles = model.roleNames();
 
   EXPECT_EQ(roles.value(NotificationRuleModel::AppNameRole), "appName");
@@ -256,7 +258,8 @@ TEST(NotificationRuleModel, PersistedRulesSurviveNewInstance) {
   const DesktopEntryScanner scanner({appsDir(dir)});
 
   {
-    NotificationRuleModel model(&store, scanner);
+    NotificationRuleModel model(&store, nullptr);
+    model.applyCatalog(scanner.scanForDefaultApps());
     model.ensureApp(
         makeNotification(QStringLiteral("Slack"), QStringLiteral("slack.desktop"), QStringLiteral("slack-icon")));
     model.setEnabled(0, false);
@@ -264,7 +267,8 @@ TEST(NotificationRuleModel, PersistedRulesSurviveNewInstance) {
   }
   waitForWritesToSettle(write_spy);
 
-  NotificationRuleModel restored(&store, scanner);
+  NotificationRuleModel restored(&store, nullptr);
+  restored.applyCatalog(scanner.scanForDefaultApps());
   ASSERT_EQ(restored.rowCount(), 1);
   EXPECT_EQ(restored.data(restored.index(0), NotificationRuleModel::AppNameRole).toString(), QStringLiteral("Slack"));
   EXPECT_FALSE(restored.data(restored.index(0), NotificationRuleModel::EnabledRole).toBool());
@@ -278,7 +282,8 @@ TEST(NotificationRuleModel, TogglingEnabledAndFilterPersists) {
   ASSERT_TRUE(dir.isValid());
   NotificationRuleStore store(rulesPath(dir));
   QSignalSpy write_spy(&store, &NotificationRuleStore::writeCompleted);
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
   model.ensureApp(makeNotification(QStringLiteral("App")));
 
   model.setEnabled(0, false);
@@ -296,7 +301,8 @@ TEST(NotificationRuleModel, RepeatedNotificationsUpdateMetadataWithoutDuplicatin
   ASSERT_TRUE(dir.isValid());
   writeDesktopEntry(appsDir(dir), QStringLiteral("app.desktop"));
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
 
   model.ensureApp(makeNotification(QStringLiteral("App"), QStringLiteral("old.desktop"), QStringLiteral("old")));
   const qint64 first_seen = model.data(model.index(0), NotificationRuleModel::LastSeenMsRole).toLongLong();
@@ -312,7 +318,8 @@ TEST(NotificationRuleModel, StopsDiscoveringAppsAtRuleLimit) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
 
   for (qsizetype index = 0; index < NotificationRuleModel::kMaxRuleCount; ++index) {
     model.ensureApp(QStringLiteral("App-%1").arg(index));
@@ -337,7 +344,8 @@ TEST(NotificationRuleModel, LoadsMostRecentlySeenRulesWithinLimit) {
   writeRuleFile(rulesPath(dir), persisted);
 
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
 
   ASSERT_EQ(model.rowCount(), NotificationRuleModel::kMaxRuleCount);
   EXPECT_EQ(model.data(model.index(0), NotificationRuleModel::AppNameRole).toString(), QStringLiteral("App-2"));
@@ -352,7 +360,8 @@ TEST(NotificationService, SuppressedNotificationsStillUpdateRules) {
   NotificationRuleStore store(rulesPath(dir));
   writeRuleFile(rulesPath(dir), {ruleJson(QStringLiteral("Chat"), QStringLiteral("chat"), QString(), false, 0, 1)});
 
-  NotificationRuleModel rules(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel rules(&store, nullptr);
+  rules.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
   NotificationService service(nullptr, nullptr, &rules);
 
   const uint32_t notif_id = service.addOrReplace(
@@ -381,7 +390,8 @@ TEST(NotificationRuleModel, PrunesOnlyRulesForMissingInstalledDesktopEntries) {
                 });
 
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
 
   ASSERT_EQ(model.rowCount(), 3);
   QStringList app_names;
@@ -404,7 +414,8 @@ TEST(NotificationRuleModel, KeepsDisabledNoDisplaySattyRuleEnableable) {
                 {ruleJson(QStringLiteral("Satty"), QStringLiteral("com.gabm.satty"), QString(), false, 0, 1)});
 
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
 
   ASSERT_EQ(model.rowCount(), 1);
   EXPECT_FALSE(model.data(model.index(0), NotificationRuleModel::EnabledRole).toBool());
@@ -423,7 +434,8 @@ TEST(NotificationRuleModel, ResolvesDisplayNameAndIconFromDesktopEntry) {
                                 });
 
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
 
   ASSERT_EQ(model.rowCount(), 1);
   EXPECT_EQ(model.data(model.index(0), NotificationRuleModel::AppNameRole).toString(), QStringLiteral("satty"));
@@ -440,7 +452,8 @@ TEST(NotificationRuleModel, ResolvesDisplayMetadataFromAUniqueAppNameMatch) {
                 {ruleJson(QStringLiteral("blueman"), QString(), QStringLiteral("battery"), true, 0, 1)});
 
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
 
   ASSERT_EQ(model.rowCount(), 1);
   EXPECT_EQ(model.data(model.index(0), NotificationRuleModel::DisplayNameRole).toString(),
@@ -455,11 +468,30 @@ TEST(NotificationRuleModel, UsesTheShellLogoForShellNotifications) {
                 {ruleJson(QStringLiteral("HoloNight Shell"), QString(), QStringLiteral("battery-low"), true, 0, 1)});
 
   NotificationRuleStore store(rulesPath(dir));
-  NotificationRuleModel model(&store, DesktopEntryScanner({appsDir(dir)}));
+  NotificationRuleModel model(&store, nullptr);
+  model.applyCatalog(DesktopEntryScanner({appsDir(dir)}).scanForDefaultApps());
 
   ASSERT_EQ(model.rowCount(), 1);
   EXPECT_EQ(model.data(model.index(0), NotificationRuleModel::DisplayNameRole).toString(),
             QStringLiteral("HoloNight Shell"));
   EXPECT_EQ(model.data(model.index(0), NotificationRuleModel::DisplayIconRole).toString(),
             QStringLiteral("qrc:/HolonightShell/logo.png"));
+}
+
+TEST(NotificationRuleModel, CatalogPruningRespectsEditsAndNotificationsDuringDiscovery) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  writeRuleFile(rulesPath(dir), {ruleJson("Edited", "edited", {}, false, 0, 1),
+                                 ruleJson("Missing", "missing", {}, true, 0, 2)});
+  NotificationRuleStore store(rulesPath(dir));
+  NotificationRuleModel model(&store, nullptr);
+  ASSERT_EQ(model.rowCount(), 2);
+  EXPECT_FALSE(model.rules().first().enabled);
+  model.setEnabled(0, true);
+  model.ensureApp(makeNotification("Incoming", "incoming.desktop", "incoming"));
+  model.applyCatalog({});
+  ASSERT_EQ(model.rowCount(), 2);
+  EXPECT_EQ(model.rules().first().app_name, "Edited");
+  EXPECT_TRUE(model.rules().first().enabled);
+  EXPECT_EQ(model.rules().last().app_name, "Incoming");
 }

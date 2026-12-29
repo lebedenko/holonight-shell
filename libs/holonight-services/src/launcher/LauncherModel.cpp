@@ -146,9 +146,9 @@ QHash<int, QByteArray> LauncherModel::roleNames() const {
 }
 
 void LauncherModel::setEntries(QVector<DesktopEntry> entries) {
-  entries_ = std::move(entries);
-  rebuildDesktopFileIndex();
-  rebuildResults();
+  if (entries != entries_) {
+    rebuildResults(entries, true);
+  }
 }
 
 void LauncherModel::setQuery(const QString& query) {
@@ -157,7 +157,7 @@ void LauncherModel::setQuery(const QString& query) {
     return;
   }
   query_ = trimmed;
-  rebuildResults();
+  rebuildResults(entries_, false);
 }
 
 void LauncherModel::setActiveCategory(const QString& category) {
@@ -166,7 +166,7 @@ void LauncherModel::setActiveCategory(const QString& category) {
   }
   active_category_ = category;
   if (query_.isEmpty()) {
-    rebuildResults();
+    rebuildResults(entries_, false);
   }
 }
 
@@ -296,15 +296,113 @@ void LauncherModel::rebuildSearchResults() {
   });
 }
 
-void LauncherModel::rebuildResults() {
-  beginResetModel();
-  results_.clear();
-  if (query_.isEmpty()) {
-    rebuildBrowseResults();
-  } else {
-    rebuildSearchResults();
+QStringList LauncherModel::rowIdentity(int row) const {
+  const auto& scored = results_.at(row);
+  const auto& entry = entries_.at(scored.entry_index);
+  if (!scored.is_action) {
+    return {entry.desktop_file};
   }
-  endResetModel();
+  const auto& action = entry.actions.at(scored.action_index);
+  return {entry.desktop_file, action.id.isEmpty() ? action.exec : action.id};
+}
+
+void LauncherModel::rebuildResults(const QVector<DesktopEntry>& entries, bool catalog_changed) {
+  // Score against an unpublished snapshot. Observers of beginRemoveRows
+  // must still be able to read the old catalog and action indices.
+  LauncherModel next;
+  next.entries_ = entries;
+  next.query_ = query_;
+  next.active_category_ = active_category_;
+  if (query_.isEmpty()) {
+    next.rebuildBrowseResults();
+  } else {
+    next.rebuildSearchResults();
+  }
+  Q_EMIT resultsChanging(catalog_changed);
+  publishRows(next, catalog_changed);
+  Q_EMIT resultsPublished(catalog_changed);
+}
+
+void LauncherModel::publishRows(const LauncherModel& next, bool catalog_changed) {
+  QHash<QStringList, QList<int>> positions;
+  for (int row = 0; row < next.rowCount(); ++row) {
+    positions[next.rowIdentity(row)].append(row);
+  }
+  QVector<int> destinations(rowCount(), -1);
+  QVector<bool> retained(next.rowCount(), false);
+  QHash<int, QList<int>> updates;
+  const auto roles = roleNames();
+  for (int row = 0; row < rowCount(); ++row) {
+    auto position = positions.find(rowIdentity(row));
+    if (position == positions.end() || position->isEmpty()) {
+      continue;
+    }
+    const int target = position->takeFirst();
+    destinations[row] = target;
+    retained[target] = true;
+    if (catalog_changed &&
+        (*entryAt(row) != *next.entryAt(target) || actionIndexAt(row) != next.actionIndexAt(target))) {
+      for (auto role = roles.cbegin(); role != roles.cend(); ++role) {
+        if (data(index(row), role.key()) != next.data(next.index(target), role.key())) {
+          updates[target].append(role.key());
+        }
+      }
+    } else if ((row == 0) != (target == 0) && !isActionRow(row)) {
+      updates[target].append(static_cast<int>(Role::IsActionSectionRole));
+    }
+  }
+
+  for (int end = rowCount(); end > 0;) {
+    if (destinations.at(end - 1) >= 0) {
+      --end;
+      continue;
+    }
+    int first = end - 1;
+    while (first > 0 && destinations.at(first - 1) < 0) {
+      --first;
+    }
+    beginRemoveRows({}, first, end - 1);
+    results_.remove(first, end - first);
+    destinations.remove(first, end - first);
+    endRemoveRows();
+    end = first;
+  }
+
+  if (catalog_changed) {
+    entries_ = next.entries_;
+    rebuildDesktopFileIndex();
+  }
+  for (int row = 0; row < rowCount(); ++row) {
+    results_[row] = next.results_.at(destinations.at(row));
+  }
+  for (int row = 0; row < next.rowCount();) {
+    if (!retained.at(row)) {
+      int end = row + 1;
+      while (end < next.rowCount() && !retained.at(end)) {
+        ++end;
+      }
+      beginInsertRows({}, row, end - 1);
+      results_.insert(row, end - row, ScoredEntry{});
+      destinations.insert(row, end - row, -1);
+      for (int i = row; i < end; ++i) {
+        results_[i] = next.results_.at(i);
+      }
+      endInsertRows();
+      row = end;
+      continue;
+    }
+    if (destinations.at(row) != row) {
+      const int from = static_cast<int>(destinations.indexOf(row, row + 1));
+      beginMoveRows({}, from, from, {}, row);
+      results_.move(from, row);
+      destinations.move(from, row);
+      endMoveRows();
+    }
+    ++row;
+  }
+  for (auto it = updates.cbegin(); it != updates.cend(); ++it) {
+    Q_EMIT dataChanged(index(it.key()), index(it.key()), it.value());
+  }
 }
 
 void LauncherModel::rebuildDesktopFileIndex() {

@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
+#include <QPromise>
 #include <QSet>
 #include <QStandardPaths>
 #include <QtConcurrent/QtConcurrentRun>
@@ -107,8 +108,11 @@ bool persistValidationResult(DesktopEntryCache* cache, const ScanResult& scan, c
   return false;
 }
 
-ScanResult validateAgainstCache(const DesktopEntryScanner& scanner, const QString& db_path) {
-  ScanResult scan = scanner.scanWithDirs();
+ScanResult validateAgainstCache(const DesktopEntryScanner& scanner, const QString& db_path, std::stop_token stop) {
+  ScanResult scan = scanner.scanWithDirs(stop);
+  if (!scan.authoritative || stop.stop_requested()) {
+    return scan;
+  }
   const QSet<QString> scanned_paths = desktopFilePaths(scan.entries);
 
   DesktopEntryCache cache;
@@ -161,18 +165,20 @@ LauncherService::LauncherService(DesktopEntryScanner scanner, std::unique_ptr<La
       backend_(std::move(backend)),
       recent_apps_tracker_(recent_apps_tracker),
       cache_db_path_override_(std::move(cache_db_path)) {
-  connect(&model_, &QAbstractItemModel::modelAboutToBeReset, this, &LauncherService::captureSelectionBeforeModelReset);
-  connect(&model_, &QAbstractItemModel::modelReset, this, [this] {
-    onModelEntriesReset();
-    refreshSelectionAfterModelReset();
+  connect(&model_, &LauncherModel::resultsChanging, this, &LauncherService::captureSelection);
+  connect(&model_, &LauncherModel::resultsPublished, this, [this](bool catalog_changed) {
+    if (catalog_changed) {
+      invalidateCategoryCache();
+    }
+    restoreSelection();
     emit resultCountChanged();
   });
 }
 
 LauncherService::~LauncherService() {
   if (watcher_ != nullptr) {
+    catalog_stop_.request_stop();
     watcher_->cancel();
-    watcher_->waitForFinished();
   }
 }
 
@@ -184,54 +190,16 @@ void LauncherService::start() {
 
   db_path_ = cache_db_path_override_.isEmpty() ? launcherCacheDbPath() : cache_db_path_override_;
 
-  const bool cache_existed = QFileInfo::exists(db_path_);
-  bool rebuild_cache = !cache_existed;
-  bool remove_failed_cache = false;
-  {
-    // Synchronous cache load: populate the model before the first frame.
-    DesktopEntryCache load_cache;
-    if (cache_existed && load_cache.open(db_path_)) {
-      const QVector<DesktopEntry> cached_entries = load_cache.loadAll();
-      if (cached_entries.isEmpty()) {
-        rebuild_cache = true;
-      } else {
-        preserve_selection_on_model_reset_ = true;
-        model_.setEntries(cached_entries);
-      }
-      load_cache.close();
-    } else {
-      remove_failed_cache = QFileInfo::exists(db_path_);
-      rebuild_cache = true;
-      qCInfo(lcLauncher) << "No launcher cache found, starting with empty model";
-    }
-  }
-  if (remove_failed_cache) {
-    QFile::remove(db_path_);
-  }
-  if (rebuild_cache) {
-    const ScanResult fallback_scan = scanner_.scanWithDirs();
-    preserve_selection_on_model_reset_ = true;
-    model_.setEntries(fallback_scan.entries);
-
-    DesktopEntryCache rebuild_cache_writer;
-    if (rebuild_cache_writer.open(db_path_)) {
-      if (!persistValidationResult(&rebuild_cache_writer, fallback_scan, desktopFilePaths(fallback_scan.entries))) {
-        qCWarning(lcLauncher) << "Failed to persist launcher cache rebuild";
-      }
-      rebuild_cache_writer.close();
-    }
-  }
-
   // Set up filesystem watcher + debounce.
   fs_watcher_ = new QFileSystemWatcher(this);
   debounce_timer_ = new QTimer(this);
   debounce_timer_->setSingleShot(true);
   debounce_timer_->setInterval(kFileWatcherDebounceMs);
-  connect(fs_watcher_, &QFileSystemWatcher::directoryChanged, debounce_timer_, qOverload<>(&QTimer::start));
+  connect(fs_watcher_, &QFileSystemWatcher::directoryChanged, this, [this] {
+    catalog_validated_ = false;
+    debounce_timer_->start();
+  });
   connect(debounce_timer_, &QTimer::timeout, this, &LauncherService::runValidator);
-
-  // Add existing application directories to the watcher.
-  fs_watcher_->addPaths(scanner_.applicationDirs());
 
   runValidator();
 }
@@ -322,9 +290,7 @@ QVariantMap LauncherService::entryInfoForDesktopFile(const QString& desktop_file
   return map;
 }
 
-void LauncherService::onModelEntriesReset() {
-  invalidateCategoryCache();
-  invalidateDefaultAppsCache();
+void LauncherService::onCatalogChanged() {
   QSet<QString> available_desktop_files;
   const int total = model_.allEntriesCount();
   available_desktop_files.reserve(total);
@@ -341,15 +307,7 @@ void LauncherService::onModelEntriesReset() {
 
 void LauncherService::invalidateCategoryCache() { category_counts_dirty_ = true; }
 
-void LauncherService::invalidateDefaultAppsCache() { default_apps_cache_dirty_ = true; }
-
-const QVector<DesktopEntry>& LauncherService::cachedDefaultApps() const {
-  if (default_apps_cache_dirty_) {
-    default_apps_cache_ = scanner_.scanForVisibleDefaultApps();
-    default_apps_cache_dirty_ = false;
-  }
-  return default_apps_cache_;
-}
+const QVector<DesktopEntry>& LauncherService::cachedDefaultApps() const { return default_apps_cache_; }
 
 void LauncherService::recordRecentLaunch(const QString& desktop_file) {
   if (recent_apps_tracker_ != nullptr) {
@@ -411,7 +369,7 @@ bool LauncherService::launchAction(int entry_index, int action_index) {
 }
 
 bool LauncherService::submitLaunch(const DesktopEntry& entry, const QString& action) {
-  if (launch_pending_) {
+  if (!catalog_validated_ || launch_pending_) {
     return false;
   }
   launch_pending_ = true;
@@ -520,44 +478,81 @@ QVariantList LauncherService::defaultAppEntriesForCategory(const QString& catego
   return result;
 }
 
+void LauncherService::publishCatalog(const ScanResult& result) {
+  if (fs_watcher_ != nullptr) {
+    const auto watched = fs_watcher_->directories();
+    QStringList additions;
+    for (const auto& dir : result.watched_dirs) {
+      if (!watched.contains(dir)) {
+        additions.append(dir);
+      }
+    }
+    if (!additions.isEmpty()) {
+      fs_watcher_->addPaths(additions);
+    }
+  }
+  if (!result.authoritative) {
+    if (!result.entries.isEmpty() && !catalog_validated_) {
+      model_.setEntries(result.entries);
+    }
+    return;
+  }
+  default_apps_cache_ = result.entries;
+  model_.setEntries(result.entries);
+  catalog_validated_ = true;
+  onCatalogChanged();
+  Q_EMIT notificationCatalogReady(result.notification_entries);
+  Q_EMIT entriesUpdated();
+}
+
 void LauncherService::runValidator() {
-  if (watcher_ != nullptr && watcher_->isRunning()) {
+  if (!started_) {
+    start();
+    return;
+  }
+  if (watcher_ != nullptr) {
     validator_rerun_pending_ = true;
     return;
   }
-  if (watcher_ == nullptr) {
-    watcher_ = new QFutureWatcher<ScanResult>(this);
-    connect(watcher_, &QFutureWatcher<ScanResult>::finished, this, [this] {
-      const ScanResult& result = watcher_->result();
-      preserve_selection_on_model_reset_ = true;
-      model_.setEntries(result.entries);
-      emit entriesUpdated();
-      if (fs_watcher_ != nullptr && !result.watched_dirs.isEmpty()) {
-        const QStringList already = fs_watcher_->directories();
-        QStringList to_add;
-        for (const QString& dir : result.watched_dirs) {
-          if (!already.contains(dir)) {
-            to_add.append(dir);
-          }
-        }
-        if (!to_add.isEmpty()) {
-          fs_watcher_->addPaths(to_add);
+  // A watcher owns one generation. Do not start the next writer until
+  // finished has been delivered, even if the future has already completed.
+  auto* job = new QFutureWatcher<ScanResult>(this);
+  watcher_ = job;
+  connect(job, &QFutureWatcher<ScanResult>::resultReadyAt, this, [this, job](int index) {
+    if (watcher_ == job && !validator_rerun_pending_ && !debounce_timer_->isActive()) {
+      publishCatalog(job->resultAt(index));
+    }
+  });
+  connect(job, &QFutureWatcher<ScanResult>::finished, this, [this, job] {
+    job->deleteLater();
+    watcher_ = nullptr;
+    if (std::exchange(validator_rerun_pending_, false) && !debounce_timer_->isActive()) {
+      runValidator();
+    }
+  });
+  const bool load_cache = !std::exchange(cache_requested_, true);
+  job->setFuture(QtConcurrent::run([scanner = scanner_, path = db_path_, stop = catalog_stop_.get_token(),
+                                    load_cache](QPromise<ScanResult>& promise) {
+    if (load_cache && !stop.stop_requested() && QFileInfo::exists(path)) {
+      DesktopEntryCache cache;
+      if (cache.open(path)) {
+        ScanResult cached;
+        cached.entries = cache.loadAll();
+        cache.close();
+        if (!cached.entries.isEmpty()) {
+          promise.addResult(std::move(cached));
         }
       }
-      if (validator_rerun_pending_) {
-        validator_rerun_pending_ = false;
-        QTimer::singleShot(0, this, &LauncherService::runValidator);
-      }
-    });
-  }
-
-  const QString db_path = db_path_;
-  watcher_->setFuture(QtConcurrent::run([this, db_path] { return validateAgainstCache(scanner_, db_path); }));
+    }
+    if (!stop.stop_requested()) {
+      promise.addResult(validateAgainstCache(scanner, path, stop));
+    }
+  }));
 }
 
-void LauncherService::captureSelectionBeforeModelReset() {
+void LauncherService::captureSelection(bool catalog_changed) {
   pending_selection_identity_.reset();
-  if (!preserve_selection_on_model_reset_ || selected_index_ < 0) {
+  if (!catalog_changed || selected_index_ < 0) {
     return;
   }
 
@@ -576,12 +571,13 @@ void LauncherService::captureSelectionBeforeModelReset() {
     if (action_index < 0 || action_index >= entry->actions.size()) {
       return;
     }
-    identity.action_exec = entry->actions.at(action_index).exec;
+    const auto& action = entry->actions.at(action_index);
+    identity.action_id = action.id.isEmpty() ? action.exec : action.id;
   }
   pending_selection_identity_ = std::move(identity);
 }
 
-void LauncherService::refreshSelectionAfterModelReset() {
+void LauncherService::restoreSelection() {
   int restored_index = resultCount() > 0 ? 0 : -1;
   if (pending_selection_identity_.has_value()) {
     const SelectionIdentity& identity = *pending_selection_identity_;
@@ -592,18 +588,21 @@ void LauncherService::refreshSelectionAfterModelReset() {
           model_.isActionRow(row) != identity.is_action) {
         continue;
       }
-      if (!identity.is_action || entry->actions.at(model_.actionIndexAt(row)).exec == identity.action_exec) {
-        restored_index = row;
-        found_identity = true;
-        break;
+      if (identity.is_action) {
+        const auto& action = entry->actions.at(model_.actionIndexAt(row));
+        if ((action.id.isEmpty() ? action.exec : action.id) != identity.action_id) {
+          continue;
+        }
       }
+      restored_index = row;
+      found_identity = true;
+      break;
     }
     if (!found_identity && resultCount() > 0) {
       restored_index = qMin(identity.previous_index, resultCount() - 1);
     }
   }
   pending_selection_identity_.reset();
-  preserve_selection_on_model_reset_ = false;
   selected_index_ = restored_index;
   emit selectedIndexChanged();
 }

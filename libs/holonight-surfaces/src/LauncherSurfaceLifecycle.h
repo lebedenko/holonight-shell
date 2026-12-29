@@ -38,4 +38,5 @@ class LauncherSurfaceLifecycle {
   bool visible_{false};
   bool closing_{false};
   QString pending_screen_;
+  QString active_screen_;
 };

@@ -36,6 +36,11 @@ HnListDelegate {
             id: icon
 
             property bool usedFallback: false
+            Connections {
+                target: root
+                function onAppIconNameChanged() { icon.usedFallback = false }
+                function onPreviewSourceChanged() { icon.usedFallback = false }
+            }
             readonly property bool hasPreview: root.previewSource.toString().length > 0
 
             width: root.isBestMatch ? 44 : 32
@@ -43,6 +48,8 @@ HnListDelegate {
             sourceSize: Qt.size(width, height)
             cache: !icon.hasPreview
             source: {
+                if (!icon.visible)
+                    return ""
                 if (icon.hasPreview && !icon.usedFallback)
                     return root.previewSource
                 const fallback = root.appIconName.length === 0 || (icon.usedFallback && !icon.hasPreview)

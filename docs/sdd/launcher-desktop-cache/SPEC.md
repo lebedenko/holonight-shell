@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-The launcher-desktop-cache feature adds SQLite-backed persistent caching of `.desktop` files with `QFileSystemWatcher`-based live updates. On startup, the launcher loads the cache immediately for instant UI responsiveness, then validates entries asynchronously against the filesystem. File system changes trigger debounced full rescans. Cache misses and corruption fall back to full scan and database rebuild.
+The launcher-desktop-cache feature adds SQLite-backed persistent caching of `.desktop` files with `QFileSystemWatcher`-based live updates. On startup, the launcher loads the cache on a worker, then validates entries asynchronously against the filesystem. File system changes trigger debounced full rescans. Cache misses and corruption fall back to full scan and database rebuild.
 
 ---
 
@@ -34,17 +34,17 @@ The system shall store desktop entries in a table named `desktop_entries` with t
 
 ### Startup Cache Load
 
-**REQ-F-003: Load cache on startup before UI frame**
+**REQ-F-003: Publish cache results progressively**
 
-When the launcher service starts, the system shall load all rows from the SQLite cache and immediately call `LauncherModel::setEntries()` with cached entries before the first UI frame is drawn.
+Start a worker-owned SQLite read and queue the cached entries ahead of the validated catalog. The first frame may have no results. Preserve search input throughout discovery and prevent activation until validation.
 
-**AC:** Launching the shell shows cached application list (populated from prior run) in the launcher within 16ms of app startup; validator has not yet run.
+**AC:** A warm cache can display matching rows during discovery. A removed application cannot launch from the provisional list.
 
 ---
 
 **REQ-F-004: Fall back to full scan on cache miss or corruption**
 
-If the database file does not exist, is corrupted, or the schema is missing, the system shall perform a full synchronous filesystem scan and rebuild the database from scratch.
+If the database file does not exist, is corrupted, or the schema is missing, the system shall perform a full background filesystem scan and rebuild the database from scratch.
 
 **AC:** Deleting `launcher.db` and restarting the launcher triggers a full scan; the database is recreated with all discovered entries.
 
@@ -54,7 +54,7 @@ If the database file does not exist, is corrupted, or the schema is missing, the
 
 **REQ-F-005: Start async validator after cache load**
 
-After `LauncherModel::setEntries()` completes with cached entries, the system shall start an asynchronous validator (via `QtConcurrent::run`) that performs a full filesystem scan of all configured directories.
+After queuing any available cached entries for publication, the system shall start an asynchronous validator (via `QtConcurrent::run`) that performs a full filesystem scan of all configured directories.
 
 **AC:** Cache load completes in <5ms; validator starts within the same event loop cycle and the main thread remains unblocked during scan.
 
@@ -72,13 +72,13 @@ The async validator shall compare each discovered `.desktop` file against its ca
 
 The async validator shall update the database: insert new entries, update changed entries, and delete missing entries; then call `LauncherModel::setEntries()` with the corrected entry list.
 
-**AC:** After validator completes, the model is reset with final entry list; cached entries that no longer exist on disk are removed from the model and database.
+**AC:** After validator completes, the model reflects the final entry list; cached entries that no longer exist on disk are removed from the model and database.
 
 ---
 
-**REQ-F-008: Validator output triggers full model reset**
+**REQ-F-008: Validator output updates the visible results**
 
-The system shall call `LauncherModel::setEntries()` with the complete corrected entry list after the validator completes, accepting a full model reset.
+The system shall call `LauncherModel::setEntries()` with the complete corrected entry list after the validator completes, preserving surviving desktop and action identities.
 
 **AC:** Running the validator after a `.desktop` file is deleted from disk updates the model; the deleted entry is no longer visible in the launcher.
 
@@ -165,11 +165,11 @@ If a database write operation fails, the system shall leave the database unchang
 
 ### Performance & Latency
 
-**REQ-NF-001: Cache load completes before first frame**
+**REQ-NF-001: Startup stays interactive during cache work**
 
-The system shall load and deserialize all cached entries from the SQLite database and call `setEntries()` in under 16ms, ensuring the cached entry list is visible before the first UI frame is rendered.
+Opening, reading, rebuilding and writing the launcher database must run on a worker. The GUI must never wait for a validator during destruction.
 
-**AC:** Measuring time from `LauncherService::start()` to `setEntries()` completion shows cache load ≤ 16ms when the cache contains 500+ entries.
+**AC:** With a delayed cache of 500 or more entries the launcher accepts input and dismissal before the read completes. Results match the latest query.
 
 ---
 
@@ -233,7 +233,7 @@ The system shall depend on `Qt6::Sql` library for SQLite database operations and
 
 The system shall use `QtConcurrent::run` to execute the async validator on a thread-pool thread and shall not use raw `QThread` or `std::thread`.
 
-**AC:** The validator runs via `QtConcurrent::run` and the returned `QFuture` is waited on before model reset.
+**AC:** The validator runs via `QtConcurrent::run` and a watcher publishes results without waiting on the GUI thread.
 
 ---
 
@@ -257,11 +257,11 @@ Directories that do not exist when the launcher starts are never added to the wa
 
 ### Model Update Strategy
 
-**REQ-C-005: Accept full model reset on validator completion**
+**REQ-C-005: Publish one coherent snapshot per result**
 
-The system shall replace the entire entry list with the validator's result via `setEntries()`, not attempt incremental updates (add/remove/update individual entries).
+Submit the complete snapshot to the model. Skip identical entries and emit incremental changes for the current query.
 
-**AC:** After validator completes, `LauncherModel::setEntries(newList)` is called once with the complete corrected list; no incremental slot calls are made.
+**AC:** Persistent indices follow surviving applications and desktop actions. No model reset occurs when typing or applying a catalog update.
 
 ---
 
@@ -279,9 +279,14 @@ The system shall determine whether a `.desktop` file has changed by comparing it
 
 ## Design Notes
 
-### Rationale for Full Model Reset
+### Shared catalog
 
-A full model reset is simpler and more reliable than incremental updates. The launcher is not performance-sensitive during updates (validation happens in the background), and a full reset ensures the model is always consistent with the database and filesystem.
+A single worker pass per generation supplies visible launcher and default
+application entries and an independent notification view including NoDisplay.
+Each view keeps its own desktop ID precedence. Persisted notification policy
+applies immediately. Only a complete scan can prune untouched persisted rules
+or recent applications. A new validation request during discovery supersedes
+pending publication and coalesces into one follow-up pass.
 
 ### Rationale for Debounce
 
@@ -306,7 +311,7 @@ Using mtime and size is fast (no file read) and sufficient for detecting real ed
 
 ## Verification Strategy
 
-1. **Cache Load Latency**: Measure time from `start()` call to `setEntries()` completion; confirm ≤ 16ms.
+1. **Cache Load Latency**: Delay the cache reader and verify search input before the first publication.
 2. **Validator Background Execution**: Monitor main thread during validator run; confirm no stutter in UI animations.
 3. **Watcher Debounce**: Create/delete 3 `.desktop` files within 100ms; confirm only 1 validator run.
 4. **Full Model Reset**: Delete a `.desktop` file; trigger watcher; confirm old entry is removed from model.
@@ -323,12 +328,12 @@ Using mtime and size is fast (no file read) and sufficient for detecting real ed
 |---|---|
 | REQ-F-001 | Database file created with `desktop_entries` table on first run |
 | REQ-F-002 | JSON-serialized entry in `data` column round-trips to original `DesktopEntry` |
-| REQ-F-003 | Cached entries visible before first frame (<16ms) |
+| REQ-F-003 | Cached entries published asynchronously before validated entries |
 | REQ-F-004 | Deleted database triggers full scan and rebuild |
 | REQ-F-005 | Validator runs on background thread; main thread unblocked |
 | REQ-F-006 | Entries marked new/changed/unchanged/missing by mtime+size |
 | REQ-F-007 | Database updated after validator (inserts, updates, deletes) |
-| REQ-F-008 | Model reset with final entry list after validator |
+| REQ-F-008 | Incremental publication of final entry list |
 | REQ-F-009 | Only existing dirs at startup are added to watcher |
 | REQ-F-010 | Subdirs discovered during scan are added to watcher |
 | REQ-F-011 | 3 rapid file changes coalesce into 1 validator run |
@@ -337,7 +342,7 @@ Using mtime and size is fast (no file read) and sufficient for detecting real ed
 | REQ-F-014 | Cached mtime updated after validator completes |
 | REQ-F-015 | Cached entry deserialized from `data` JSON |
 | REQ-F-016 | Database write error leaves DB unchanged; in-memory list updated |
-| REQ-NF-001 | Cache load ≤ 16ms for 500+ entries |
+| REQ-NF-001 | Input remains responsive while 500+ entries load |
 | REQ-NF-002 | UI responsive during validator (no stutter) |
 | REQ-NF-003 | 250ms apart triggers 1 run; 600ms apart triggers 2 runs |
 | REQ-NF-004 | Database written to `$XDG_CACHE_HOME/holonight-shell/launcher.db` |

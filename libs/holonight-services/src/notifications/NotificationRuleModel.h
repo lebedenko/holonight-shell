@@ -37,10 +37,9 @@ class NotificationRuleModel : public QAbstractListModel {
   static QString normalizedDesktopEntryId(QString desktop_entry);
 
   explicit NotificationRuleModel(QObject* parent = nullptr);
-  explicit NotificationRuleModel(NotificationRuleStore* store, const DesktopEntryScanner& scanner,
-                                 QObject* parent = nullptr);
+  explicit NotificationRuleModel(NotificationRuleStore* store, QObject* parent);
 
-  void loadPersistedRules(NotificationRuleStore* store, const DesktopEntryScanner& scanner);
+  void applyCatalog(const QVector<DesktopEntry>& entries);
 
   // Called on every Notify() arrival with a non-empty app_name.
   void ensureApp(const QString& app_name);
@@ -62,12 +61,11 @@ class NotificationRuleModel : public QAbstractListModel {
  private:
   void persist(const QString& action) const;
   [[nodiscard]] DesktopEntry displayDesktopEntry(const AppNotificationRule& rule) const;
-  static QHash<QString, DesktopEntry> desktopEntriesById(const DesktopEntryScanner& scanner);
-  static QList<AppNotificationRule> prunedRules(const QList<AppNotificationRule>& rules,
-                                                const QSet<QString>& installed_ids);
+  static QHash<QString, DesktopEntry> desktopEntriesById(const QVector<DesktopEntry>& entries);
   static QList<AppNotificationRule> boundedRules(QList<AppNotificationRule> rules);
 
   QList<AppNotificationRule> rules_;
+  QSet<QString> pending_prune_;
   QHash<QString, DesktopEntry> desktop_entries_;
   NotificationRuleStore* store_{nullptr};
 };

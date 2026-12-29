@@ -4,6 +4,7 @@
 #include "LauncherService.h"
 #include "RecentAppsTracker.h"
 
+#include <QAbstractItemModelTester>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -695,6 +696,9 @@ TEST(LauncherService, ExcludesNoDisplayDuplicateFromDefaultAppCandidates) {
 
   LauncherService service(DesktopEntryScanner({dir.path()}), std::make_unique<FakeLauncherBackend>(),
                           launcherDbPath(cache_dir));
+  QSignalSpy ready(&service, &LauncherService::entriesUpdated);
+  service.start();
+  ASSERT_TRUE(ready.wait(2000));
   const QVariantList candidates = service.defaultAppEntriesForMimeTypesAndCategories(
       {QStringLiteral("x-scheme-handler/http")}, {QStringLiteral("WebBrowser")});
 
@@ -741,7 +745,7 @@ TEST(LauncherService, SelectionClampsToResultBounds) {
                           launcherDbPath(cache_dir));
   QSignalSpy spy(&service, &LauncherService::resultCountChanged);
   service.start();
-  ASSERT_TRUE(spy.wait(2000));
+  ASSERT_TRUE(!spy.isEmpty() || spy.wait(2000));
   service.setQuery(QStringLiteral("files"));
 
   service.moveSelection(10);
@@ -767,7 +771,7 @@ TEST(LauncherService, SelectionWrapsAround) {
                           launcherDbPath(cache_dir));
   QSignalSpy spy(&service, &LauncherService::resultCountChanged);
   service.start();
-  ASSERT_TRUE(spy.wait(2000));
+  ASSERT_TRUE(!spy.isEmpty() || spy.wait(2000));
 
   service.setQuery(QStringLiteral("app"));
   ASSERT_EQ(service.resultCount(), 2);
@@ -916,6 +920,9 @@ TEST(LauncherService, DefaultAppEntriesCachesScanResultUntilIndexRebuild) {
   LauncherService service(DesktopEntryScanner({apps_dir.path()}), std::make_unique<FakeLauncherBackend>(),
                           launcherDbPath(cache_dir));
 
+  QSignalSpy ready(&service, &LauncherService::entriesUpdated);
+  service.start();
+  ASSERT_TRUE(ready.wait(2000));
   const QStringList mime_types{QStringLiteral("text/plain")};
   const QVariantList first_call = service.defaultAppEntriesForMimeTypes(mime_types);
   ASSERT_EQ(first_call.size(), 1);
@@ -930,7 +937,7 @@ TEST(LauncherService, DefaultAppEntriesCachesScanResultUntilIndexRebuild) {
   service.reload();
   ASSERT_TRUE(spy.wait(2000));
 
-  // Cache invalidated by onModelEntriesReset() (triggered via the reload cycle's modelReset):
+  // Validation invalidates the defaults even when launcher rows are unchanged.
   // the next call re-scans and reflects the deleted file.
   const QVariantList third_call = service.defaultAppEntriesForMimeTypes(mime_types);
   EXPECT_EQ(third_call.size(), 0);
@@ -958,6 +965,49 @@ TEST(LauncherModel, RoleNamesExposeQmlContract) {
   EXPECT_EQ(roles.value(static_cast<int>(LauncherModel::Role::IsActionSectionRole)), "isActionSection");
   EXPECT_EQ(roles.value(static_cast<int>(LauncherModel::Role::MimeTypesRole)), "mimeTypes");
   EXPECT_EQ(roles.size(), 15);
+}
+
+TEST(LauncherModel, PublishesIncrementalRowsAndPreservesActionIdentity) {
+  LauncherModel model;
+  QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Fatal);
+  QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+  QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+  QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+  QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+  auto first = makeEntry("Alpha", "alpha", "a.desktop");
+  auto second = makeEntry("Beta", "beta", "b.desktop");
+  model.setEntries({second, first});
+  EXPECT_EQ(inserted.size(), 1);
+  model.setQuery("Utility");
+  ASSERT_EQ(model.rowCount(), 4);
+  const QPersistentModelIndex app(model.index(0));
+  const QPersistentModelIndex action(model.index(2));
+  changed.clear();
+  first.icon = "replacement";
+  model.setEntries({first, second});
+  ASSERT_EQ(changed.size(), 2);
+  for (const auto& update : changed) {
+    EXPECT_EQ(update.at(2).value<QList<int>>(), QList<int>{static_cast<int>(LauncherModel::Role::IconNameRole)});
+  }
+  changed.clear();
+  model.setEntries({first, second});
+  model.setQuery("Util");
+  EXPECT_TRUE(changed.isEmpty());
+  EXPECT_EQ(inserted.size(), 2);
+  EXPECT_TRUE(removed.isEmpty());
+  first.name = "Zeta";
+  first.actions.first().exec = "alpha --updated";
+  model.setEntries({second, first});
+  EXPECT_EQ(app.row(), 1);
+  EXPECT_EQ(action.row(), 3);
+  EXPECT_EQ(action.data(static_cast<int>(LauncherModel::Role::ExecRole)).toString(), "alpha --updated");
+  model.setQuery("Zeta");
+  EXPECT_EQ(app.row(), 0);
+  EXPECT_EQ(action.row(), 1);
+  model.setQuery("no such entry");
+  EXPECT_FALSE(app.isValid());
+  EXPECT_FALSE(action.isValid());
+  EXPECT_TRUE(reset.isEmpty());
 }
 
 TEST(LauncherModel, UnknownRoleReturnsEmptyValue) {
@@ -1329,4 +1379,53 @@ TEST(ApplicationLaunchService, DetachedApplicationRunsOutsideTheCallerProcess) {
                  });
   ASSERT_TRUE(QTest::qWaitFor([&] { return completions == 1 && QFileInfo::exists(output); }));
   EXPECT_TRUE(error.isEmpty()) << error.toStdString();
+}
+
+TEST(DesktopEntryScanner, SharedScanPreservesSeparateNoDisplayPrecedence) {
+  QTemporaryDir user;
+  QTemporaryDir system;
+  ASSERT_TRUE(user.isValid() && system.isValid());
+  ASSERT_TRUE(writeFile(user.filePath("same.desktop"),
+                        "[Desktop Entry]\nType=Application\nName=Private\nExec=private\nNoDisplay=true\n"));
+  ASSERT_TRUE(writeFile(system.filePath("same.desktop"),
+                        "[Desktop Entry]\nType=Application\nName=Visible\nExec=visible\n"));
+  const DesktopEntryScanner scanner({user.path(), system.path()});
+  const auto catalog = scanner.scanWithDirs();
+  ASSERT_TRUE(catalog.authoritative);
+  ASSERT_EQ(catalog.entries.size(), 1);
+  ASSERT_EQ(catalog.notification_entries.size(), 1);
+  EXPECT_EQ(catalog.entries.first().name, "Visible");
+  EXPECT_EQ(catalog.notification_entries.first().name, "Private");
+  std::stop_source stop;
+  stop.request_stop();
+  EXPECT_FALSE(scanner.scanWithDirs(stop.get_token()).authoritative);
+}
+
+TEST(LauncherService, CachedRowsAcceptTypingButRequireValidationBeforeActivation) {
+  QTemporaryDir dir;
+  QTemporaryDir cache_dir;
+  ASSERT_TRUE(dir.isValid() && cache_dir.isValid());
+  const auto path = launcherDbPath(cache_dir);
+  DesktopEntryCache cache;
+  ASSERT_TRUE(cache.open(path));
+  ASSERT_TRUE(cache.upsert(makeEntry("Probe Old", "old", dir.filePath("old.desktop")), 100, 10));
+  cache.close();
+  ASSERT_TRUE(writeFile(dir.filePath("new.desktop"), "[Desktop Entry]\nType=Application\nName=Probe New\nExec=new\n"));
+  LauncherService service(DesktopEntryScanner({dir.path()}), std::make_unique<FakeLauncherBackend>(), path);
+  QSignalSpy validated(&service, &LauncherService::entriesUpdated);
+  bool saw_cache = false;
+  QObject::connect(&service, &LauncherService::resultCountChanged, &service, [&] {
+    if (service.selectedEntryName() == "Probe Old") {
+      saw_cache = true;
+      EXPECT_FALSE(service.launchSelected());
+    }
+  });
+  service.start();
+  EXPECT_EQ(service.resultCount(), 0);
+  service.setQuery("Probe");
+  ASSERT_TRUE(validated.wait(2000));
+  EXPECT_TRUE(saw_cache);
+  EXPECT_EQ(service.query(), "Probe");
+  EXPECT_EQ(service.selectedEntryName(), "Probe New");
+  EXPECT_TRUE(service.launchSelected());
 }

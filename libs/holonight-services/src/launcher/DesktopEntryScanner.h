@@ -6,11 +6,13 @@
 #include <QVector>
 
 #include <array>
+#include <stop_token>
 
 struct DesktopAction {
   QString name;
   QString exec;
   QString id;
+  bool operator==(const DesktopAction&) const = default;
 };
 
 struct DesktopEntry {
@@ -27,6 +29,7 @@ struct DesktopEntry {
   bool no_display{false};
   QVector<DesktopAction> actions;
   QStringList mime_types;
+  bool operator==(const DesktopEntry&) const = default;
 };
 
 struct DesktopEntryTextField {
@@ -90,6 +93,8 @@ inline constexpr std::array kDesktopEntryTextFields{
 struct ScanResult {
   QVector<DesktopEntry> entries;
   QStringList watched_dirs;
+  QVector<DesktopEntry> notification_entries;
+  bool authoritative{false};
 };
 
 class DesktopEntryScanner {
@@ -100,7 +105,7 @@ class DesktopEntryScanner {
   [[nodiscard]] QVector<DesktopEntry> scan() const;
   [[nodiscard]] QVector<DesktopEntry> scanForDefaultApps() const;
   [[nodiscard]] QVector<DesktopEntry> scanForVisibleDefaultApps() const;
-  [[nodiscard]] ScanResult scanWithDirs() const;
+  [[nodiscard]] ScanResult scanWithDirs(std::stop_token stop = {}) const;
   [[nodiscard]] const QStringList& applicationDirs() const { return application_dirs_; }
 
   [[nodiscard]] static QStringList defaultApplicationDirs();
@@ -108,7 +113,5 @@ class DesktopEntryScanner {
   [[nodiscard]] static bool parseDesktopEntryFile(const QString& path, DesktopEntry* entry, bool include_no_display);
 
  private:
-  [[nodiscard]] QVector<DesktopEntry> scanForDefaultApps(bool include_no_display) const;
-
   QStringList application_dirs_;
 };
