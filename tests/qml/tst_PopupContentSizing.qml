@@ -329,7 +329,7 @@ TestCase {
         waitForRendering(popup)
         compare(popup.implicitWidth, 480)
         compare(popup.footerItem, null)
-        compare(findChild(popup, "storageHeader").iconSource, StorageService.statusIconName())
+        compare(Array.from(findChild(popup, "storageHeader").iconCandidates), Array.from(StorageService.statusIconCandidates()))
         const body = findChild(popup, "storageBody-popup-drive")
         verify(body.enabled)
         verify(body.height >= 64)
@@ -364,7 +364,7 @@ TestCase {
         PopupTestSeed.setStorageVolumeCount(0)
         tryVerify(() => findChild(popup, "storageEmptyState").visible)
         const empty = findChild(popup, "storageEmptyIcon")
-        compare(empty.name, StorageService.statusIconName())
+        tryCompare(empty, "resolvedName", StorageService.statusIconName())
         compare(empty.size, 48)
         compare(empty.resolvedColor, HoloniightPalette.textMuted)
     }

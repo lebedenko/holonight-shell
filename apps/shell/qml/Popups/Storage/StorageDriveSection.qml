@@ -18,7 +18,7 @@ ColumnLayout {
     property string driveErrorText
     property bool driveCanEject
     property bool driveCanPowerOff
-    property string driveIcon
+    property list<string> driveIcons
     property string driveSubtitle
     readonly property bool multiple: volumes.length > 1
     readonly property var first: volumes[0] ?? ({})
@@ -33,7 +33,7 @@ ColumnLayout {
         driveErrorText = StorageService.driveErrorText(section);
         driveCanEject = StorageService.driveCanEject(section);
         driveCanPowerOff = StorageService.driveCanPowerOff(section);
-        driveIcon = StorageService.driveIconName(section);
+        driveIcons = StorageService.driveIconCandidates(section);
         driveSubtitle = StorageService.driveSubtitle(section);
     }
 
@@ -42,11 +42,6 @@ ColumnLayout {
         target: StorageService
         function onChanged() { root.refresh(); }
     }
-    Connections {
-        target: HolonightTheme
-        function onThemeChanged() { root.driveIcon = StorageService.driveIconName(root.section); }
-    }
-
     Layout.fillWidth: true
     spacing: 2
 
@@ -55,7 +50,7 @@ ColumnLayout {
         device: true
         volume: root.first
         title: root.title
-        deviceIcon: root.driveIcon
+        deviceIcons: root.driveIcons
         deviceMounted: root.volumes.some(record => record.mounted)
         multiple: root.multiple
         collapsed: root.collapsed

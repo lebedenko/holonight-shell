@@ -14,7 +14,7 @@ ColumnLayout {
     required property var volume
     required property string title
     property bool device: false
-    property string deviceIcon: ""
+    property list<string> deviceIcons
     property bool deviceMounted: mounted
     property bool multiple: false
     property bool collapsed: true
@@ -93,19 +93,14 @@ ColumnLayout {
                         id: driveIcon
                         objectName: "storageDriveIcon"
                         anchors.centerIn: parent
-                        name: root.deviceIcon
+                        names: root.deviceIcons
                         size: 32
                         iconState: root.deviceMounted ? HnIcon.Active : HnIcon.Normal
-                        visible: !hasError
                     }
                     HnIcon {
                         anchors.centerIn: parent
                         visible: driveIcon.hasError
-                        name: {
-                            void HolonightTheme.iconTheme;
-                            void HolonightTheme.fallbackIconTheme;
-                            return StorageService.statusIconName();
-                        }
+                        names: StorageService.statusIconCandidates()
                         size: 32
                         iconState: root.deviceMounted ? HnIcon.Active : HnIcon.Normal
                     }

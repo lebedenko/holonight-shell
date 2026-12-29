@@ -303,17 +303,20 @@ TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
       QUrl::fromLocalFile(source_root + QStringLiteral("/apps/shell/qml/Popups/Storage/StorageDriveSection.qml")),
       {{QStringLiteral("section"), QStringLiteral("test-drive")}, {QStringLiteral("width"), 480}});
   ASSERT_NE(header, nullptr);
-  EXPECT_EQ(header->property("driveIcon").toString(), "drive-removable-media-symbolic");
+  auto* icon = header->findChild<QObject*>("storageDriveIcon");
+  ASSERT_NE(icon, nullptr);
+  const auto matches = [icon](const QString& name) {
+    return QTest::qWaitFor([&] { return icon->property("resolvedName").toString() == name; });
+  };
+  EXPECT_TRUE(matches("drive-removable-media-symbolic"));
   ASSERT_TRUE(header->setProperty("collapsed", true));
   EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · Removable");
   services.seedStorage("thumb", -1);
   QCoreApplication::processEvents();
   EXPECT_EQ(services.storage().count(), 1);
   EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · Flash drive");
-  auto* icon = header->findChild<QObject*>("storageDriveIcon");
-  ASSERT_NE(icon, nullptr);
   EXPECT_TRUE(icon->property("source").toUrl().isEmpty());
-  EXPECT_EQ(icon->property("name").toString(), "drive-removable-symbolic");
+  EXPECT_TRUE(matches("drive-removable-symbolic"));
   EXPECT_EQ(icon->property("size").toInt(), 32);
   EXPECT_EQ(icon->property("rendering").toInt(), 1);
   EXPECT_EQ(icon->property("resolvedColor"), icon->property("normalColor"));
@@ -328,15 +331,15 @@ TEST(QmlSmoke, StorageDriveHeaderUpdatesMetadataWithoutCountChange) {
   ASSERT_NE(theme, nullptr);
   themes.select("StorageSecond", {"drive-removable-media", "drive-harddisk-symbolic"});
   ASSERT_TRUE(QMetaObject::invokeMethod(theme, "themeChanged"));
-  EXPECT_EQ(icon->property("name").toString(), "drive-removable-media");
+  EXPECT_TRUE(matches("drive-removable-media"));
   QIcon::setFallbackThemeName("StorageFirst");
   ASSERT_TRUE(QMetaObject::invokeMethod(theme, "themeChanged"));
-  EXPECT_EQ(icon->property("name").toString(), "drive-removable-symbolic");
+  EXPECT_TRUE(matches("drive-removable-symbolic"));
   EXPECT_FALSE(icon->property("hasError").toBool());
   services.seedStorage({}, 7200);
   QCoreApplication::processEvents();
   EXPECT_EQ(services.storage().count(), 1);
-  EXPECT_EQ(icon->property("name").toString(), "drive-harddisk-symbolic");
+  EXPECT_TRUE(matches("drive-harddisk-symbolic"));
   EXPECT_TRUE(icon->property("source").toUrl().isEmpty());
   EXPECT_EQ(header->property("driveSubtitle").toString(), "USB · Hard disk");
   EXPECT_TRUE(header->property("collapsed").toBool());

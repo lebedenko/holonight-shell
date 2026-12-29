@@ -208,19 +208,21 @@ TestCase {
             appIcon: "nonexistent-holonight-sidebar-icon",
             latestTimestampMs: Date.now(), today: true, totalCount: 1
         }])
+        tryVerify(() => !!findChild(sidebar, "sidebarRecentNotifications"))
         const overview = findChild(sidebar, "sidebarRecentNotifications")
         verify(overview)
         compare(overview.groups.length, 1)
 
         sidebar.selectTab("notifications")
+        tryVerify(() => !!findChild(sidebar, "sidebarClearHistory"))
         const clear = findChild(sidebar, "sidebarClearHistory")
         verify(clear)
         verify(clear.enabled)
         clear.clicked()
-        verify(!clear.enabled)
+        tryCompare(clear, "enabled", false)
 
         sidebar.selectTab("overview")
-        compare(findChild(sidebar, "sidebarRecentNotifications").groups.length, 0)
+        tryVerify(() => findChild(sidebar, "sidebarRecentNotifications")?.groups.length === 0)
     }
 
     Component {
@@ -276,6 +278,7 @@ TestCase {
         const menuEntry = findChild(sidebar.Window.window.contentItem, "sidebarMorePage-resources")
         verify(menuEntry)
         menuEntry.clicked()
+        tryVerify(() => !!findChild(sidebar, "sidebarResources"))
         const page = findChild(sidebar, "sidebarResources")
         verify(page)
         compare(samples.count, 1)
@@ -318,6 +321,7 @@ TestCase {
         ShellRuntime.setResourcesPinned(false)
 
         sidebar.selectTab("resources")
+        tryVerify(() => !!findChild(sidebar, "sidebarResources"))
         verify(!findChild(sidebar, "sidebarResources").coresExpanded)
         sidebar.active = false
         const closed = samples.count

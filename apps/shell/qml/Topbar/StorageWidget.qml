@@ -7,20 +7,17 @@ StatusSlot {
 
     available: StorageService.deviceCount > 0
     popupId: "storage"
-    iconName: {
-        void HolonightTheme.iconTheme;
-        void HolonightTheme.fallbackIconTheme;
-        return StorageService.statusIconName();
-    }
+    iconName: icon.resolvedName
     trackedCount: StorageService.available ? StorageService.deviceCount : -1
     onCountTransition: pulseAttention()
     tooltipTitle: qsTr("Storage")
     tooltipDescription: qsTr("Manage removable storage")
 
     HnIcon {
+        id: icon
         anchors.centerIn: parent
         size: 24
-        name: root.iconName
+        names: StorageService.statusIconCandidates()
         normalColor: HoloniightPalette.textPrimary
     }
 }

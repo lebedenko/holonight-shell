@@ -18,7 +18,7 @@ ColumnLayout {
     Component.onCompleted: refresh()
     Connections {
         target: NotificationService
-        function onHistoryChanged() { root.refresh() }
+        function onHistoryChanged() { Qt.callLater(root.refresh) }
     }
     Timer {
         interval: 60000
@@ -179,7 +179,7 @@ ColumnLayout {
                 }
 
                 Repeater {
-                    model: NotificationRuleModel
+                    model: root.showRules ? NotificationRuleModel : null
 
                     delegate: HnSettingsRow {
                         id: appRuleDelegate

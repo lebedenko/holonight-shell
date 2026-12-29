@@ -17,7 +17,7 @@ ColumnLayout {
     Component.onCompleted: refresh()
     Connections {
         target: NotificationService
-        function onHistoryChanged() { root.refresh() }
+        function onHistoryChanged() { Qt.callLater(root.refresh) }
     }
 
     RowLayout {

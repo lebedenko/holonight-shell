@@ -47,8 +47,9 @@ Item {
                       ? Math.max(scrollView.availableHeight, item.implicitHeight, item.preferredHeight ?? 0)
                       : item.implicitHeight
             // qmllint enable missing-property
-            active: root.active
-            asynchronous: root.page.extension
+            // Retain ready content for the slide-out, cancel unfinished incubation.
+            active: root.active && (!root.resetResources || status === Loader.Ready)
+            asynchronous: true
             source: root.page.source
             onSourceChanged: {
                 const flickable = scrollView.contentItem as Flickable
@@ -63,7 +64,7 @@ Item {
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
-        visible: loader.status === Loader.Loading || loader.status === Loader.Error
+        visible: (root.page.extension && loader.status === Loader.Loading) || loader.status === Loader.Error
         rawText: loader.status === Loader.Error ? qsTr("This page could not be loaded") : qsTr("Loading…")
     }
 }

@@ -110,7 +110,7 @@ TestCase {
         function checkStorageIcon() {
             verify(widget.visible)
             compare(visual.children.length, 1)
-            compare(visual.children[0].name, StorageService.statusIconName())
+            tryCompare(visual.children[0], "resolvedName", StorageService.statusIconName())
             compare(visual.children[0].normalColor, HoloniightPalette.textPrimary)
         }
         checkStorageIcon()

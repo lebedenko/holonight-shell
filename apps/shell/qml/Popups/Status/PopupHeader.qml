@@ -9,8 +9,9 @@ Item {
     property string title: ""
     property real extraPreferredWidth: 0
     property string subtitle: ""
-    property bool asynchronousIcon: false
+    property bool asynchronousIcon: true
     property string iconSource: ""
+    property list<string> iconCandidates
     property Component trailingContent
     readonly property Item trailingItem: trailing.status === Loader.Ready ? trailing.item as Item : null
 
@@ -37,6 +38,7 @@ Item {
                 id: headerIcon
                 anchors.centerIn: parent
                 name: root.iconSource
+                names: root.iconCandidates
                 size: 32
                 normalColor: HoloniightPalette.accentBlue
             }

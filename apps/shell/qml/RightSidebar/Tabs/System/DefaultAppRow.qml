@@ -58,7 +58,7 @@ HnSettingsRow {
 
     property Connections launcherConnections: Connections {
         target: LauncherService
-        function onResultCountChanged() {
+        function onEntriesUpdated() {
             root.refreshCandidates()
             root.syncComboIndex()
         }

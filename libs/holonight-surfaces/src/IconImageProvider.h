@@ -15,7 +15,7 @@
 
 class IconImageProvider : public QQuickImageProvider {
  public:
-  IconImageProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
+  IconImageProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap, ForceAsynchronousImageLoading) {}
 
   QPixmap requestPixmap(const QString& requestedName, QSize* size, const QSize& requestedSize) override {
     // Strict callers supply their own visual fallback instead of a theme substitute.

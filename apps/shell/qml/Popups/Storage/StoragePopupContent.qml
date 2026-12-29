@@ -28,12 +28,6 @@ PopupContentLayout {
             expandedDriveIds = {};
     }
 
-    readonly property string statusIcon: {
-        void HolonightTheme.iconTheme;
-        void HolonightTheme.fallbackIconTheme;
-        return StorageService.statusIconName();
-    }
-
     function toggleDrive(driveId) {
         const next = Object.assign({}, root.expandedDriveIds);
         if (next[driveId]) {
@@ -50,7 +44,7 @@ PopupContentLayout {
             title: qsTr("Removable Storage")
             subtitle: StorageService.deviceCount === 1 ? qsTr("1 device connected") : qsTr("%1 devices connected").arg(StorageService.deviceCount)
             objectName: "storageHeader"
-            iconSource: root.statusIcon
+            iconCandidates: StorageService.statusIconCandidates()
         }
     }
 
@@ -64,7 +58,7 @@ PopupContentLayout {
         graphicContent: Component {
             HnIcon {
                 objectName: "storageEmptyIcon"
-                name: root.statusIcon
+                names: StorageService.statusIconCandidates()
                 size: 48
                 normalColor: HoloniightPalette.textMuted
             }

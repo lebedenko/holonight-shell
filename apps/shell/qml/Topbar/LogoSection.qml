@@ -50,7 +50,9 @@ BarSection {
             objectName: "logoIcon"
             size: root.iconSize
             rendering: SystemInfoService.logoTinted ? HnIcon.Semantic : HnIcon.Original
-            source: SystemInfoService.logoSource
+            readonly property bool themed: String(SystemInfoService.logoSource).startsWith("image://icon/")
+            source: themed ? "" : SystemInfoService.logoSource
+            names: themed ? [SystemInfoService.logoIconName, "distributor-logo", "computer-symbolic"] : []
             normalColor: HoloniightPalette.accentBlue
         }
         // qmllint enable import unresolved-type

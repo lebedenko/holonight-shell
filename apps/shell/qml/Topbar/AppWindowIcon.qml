@@ -13,7 +13,8 @@ Item {
     Image {
         id: iconImage
         anchors.fill: parent
-        source: root.iconName.length > 0 ? "image://icon/strict/" + root.iconName : ""
+        asynchronous: true
+        source: root.visible && root.iconName.length > 0 ? "image://icon/strict/" + root.iconName : ""
         sourceSize: Qt.size(root.width, root.height)
         fillMode: Image.PreserveAspectFit
         visible: root.iconName.length > 0 && !root.loadFailed && status === Image.Ready

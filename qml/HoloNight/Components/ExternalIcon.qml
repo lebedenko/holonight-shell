@@ -8,7 +8,7 @@ Item {
     property string pixmapUrl: ""
     property int iconSize: 24
     property color tintColor: HoloniightPalette.textSecondary
-    property bool asynchronous: false
+    property bool asynchronous: true
     property bool preferSemanticTint: true
     property string fallbackIconName: ""
 
