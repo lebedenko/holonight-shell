@@ -164,7 +164,8 @@ TestCase {
         const title = findChild(sidebar, "sidebarPageTitle")
         const footer = findChild(sidebar, "sidebarFooter")
         verify(drawer && title && footer)
-        tryCompare(sidebar, "slide", 0)
+        // Fuzzy comparison can finish a frame before the exact geometry settles.
+        tryVerify(() => sidebar.slide === 0)
         compare(drawer.width, 500)
         compare(drawer.height, 880)
         compare(drawer.x + drawer.width, 990)
@@ -187,7 +188,7 @@ TestCase {
         sidebar.active = false
         tryVerify(() => sidebar.slide > 0)
         sidebar.active = true
-        tryCompare(sidebar, "slide", 0)
+        tryVerify(() => sidebar.slide === 0)
         sidebar.width = 280
         compare(drawer.width, 260)
         compare(drawer.x, 10)
