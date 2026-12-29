@@ -53,57 +53,57 @@ void PowerProfilesService::setupWatcher() {
   watcher_->setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
   watcher_->addWatchedService(QLatin1String(kFreedesktopService));
   watcher_->addWatchedService(QLatin1String(kHadessService));
-  connect(watcher_, &QDBusServiceWatcher::serviceRegistered, this, [this](const QString&) { initFromService(); });
-  connect(watcher_, &QDBusServiceWatcher::serviceUnregistered, this, [this](const QString& name) {
-    if (name == service_) {
-      qCInfo(lcPowerProfiles) << "PowerProfilesService: daemon" << name << "disappeared";
-      clearState();
-    }
-  });
+  connect(watcher_, &QDBusServiceWatcher::serviceOwnerChanged, this,
+          [this](const QString&, const QString&, const QString&) {
+            clearState();
+            initFromService();
+          });
 }
 
 void PowerProfilesService::initFromService() {
   disconnectPropertiesChanged();
+  pending_changes_.clear();
+  probeService(false, ++generation_);
+}
 
-  // Prefer the newer freedesktop name; fall back to the legacy hadess name. The interface name
-  // equals the chosen bus name for this daemon.
-  if (dbus_->serviceRegistered(QLatin1String(kFreedesktopService))) {
-    service_ = QLatin1String(kFreedesktopService);
-    path_ = QLatin1String(kFreedesktopPath);
-    iface_ = QLatin1String(kFreedesktopService);
-  } else if (dbus_->serviceRegistered(QLatin1String(kHadessService))) {
-    service_ = QLatin1String(kHadessService);
-    path_ = QLatin1String(kHadessPath);
-    iface_ = QLatin1String(kHadessService);
-  } else {
-    clearState();
-    return;
-  }
+void PowerProfilesService::probeService(bool legacy, quint64 generation) {
+  const auto name = QString::fromLatin1(legacy ? kHadessService : kFreedesktopService);
+  dbus_->serviceRegisteredAsync(this, name, [this, legacy, generation, name](bool present) {
+    if (generation != generation_) return;
+    if (!present) {
+      if (!legacy) return probeService(true, generation);
+      return clearState();
+    }
+    service_ = iface_ = name;
+    path_ = QString::fromLatin1(legacy ? kHadessPath : kFreedesktopPath);
+    if (!dbus_->connectSignal(service_, path_, QLatin1String(kPropertiesIface), QStringLiteral("PropertiesChanged"),
+                              this, SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)))) {
+      qCWarning(lcPowerProfiles) << "PowerProfilesService: failed to connect PropertiesChanged for" << service_;
+      clearState();
+      return;
+    }
+    properties_changed_connected_ = true;
 
-  const std::optional<QVariantMap> properties = dbus_->allProperties(service_, path_, iface_);
-  if (!properties.has_value()) {
-    qCWarning(lcPowerProfiles) << "PowerProfilesService: GetAll failed for" << service_;
-    clearState();
-    return;
-  }
+    dbus_->allPropertiesAsync(this, service_, path_, iface_, [this, generation](auto properties) {
+      if (generation != generation_) return;
+      if (!properties) return clearState();
+      properties->insert(pending_changes_);
+      pending_changes_.clear();
+      applyActiveProfile(properties->value(QLatin1String(kActiveProfileProp)).toString());
+      applyProfiles(parseProfileNames(properties->value(QLatin1String(kProfilesProp))));
 
-  if (!dbus_->connectSignal(service_, path_, QLatin1String(kPropertiesIface), QStringLiteral("PropertiesChanged"), this,
-                            SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)))) {
-    qCWarning(lcPowerProfiles) << "PowerProfilesService: failed to connect PropertiesChanged for" << service_;
-    clearState();
-    return;
-  }
-  properties_changed_connected_ = true;
-
-  applyActiveProfile(properties->value(QLatin1String(kActiveProfileProp)).toString());
-  applyProfiles(parseProfileNames(properties->value(QLatin1String(kProfilesProp))));
-
-  setAvailable(true);
+      setAvailable(true);
+    });
+  });
 }
 
 void PowerProfilesService::onPropertiesChanged(const QString& interface, const QVariantMap& changed,
                                                const QStringList& /*invalidated*/) {
   if (interface != iface_) {
+    return;
+  }
+  if (!available_) {
+    pending_changes_.insert(changed);
     return;
   }
   if (changed.contains(QLatin1String(kActiveProfileProp))) {
@@ -120,9 +120,11 @@ void PowerProfilesService::setProfile(const QString& profile) {
   }
   // No optimistic update: leave active_profile_ untouched and wait for the daemon's
   // PropertiesChanged echo so the UI always reflects the daemon's real state.
-  if (!dbus_->setProperty(service_, path_, iface_, QLatin1String(kActiveProfileProp), profile)) {
-    qCWarning(lcPowerProfiles) << "PowerProfilesService: failed to set profile" << profile;
-  }
+  dbus_->setPropertyAsync(this, service_, path_, iface_, kActiveProfileProp, profile,
+                          [this, generation = generation_, profile](bool ok) {
+                            if (!ok && generation == generation_)
+                              qCWarning(lcPowerProfiles) << "PowerProfilesService: failed to set profile" << profile;
+                          });
 }
 
 void PowerProfilesService::applyActiveProfile(const QString& profile) {

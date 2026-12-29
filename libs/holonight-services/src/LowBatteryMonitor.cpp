@@ -2,7 +2,9 @@
 
 #include "BatteryService.h"
 
-#include <QDBusInterface>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QLoggingCategory>
 #include <QSettings>
 #include <QVariantMap>
@@ -92,17 +94,12 @@ void LowBatteryMonitor::checkThresholds() {
 
 void LowBatteryMonitor::sendNotification(const QString& summary, const QString& body, int urgency,
                                          int expire_timeout_ms) {  // NOLINT(readability-make-member-function-const)
-  QDBusInterface notif(QStringLiteral("org.freedesktop.Notifications"),
-                       QStringLiteral("/org/freedesktop/Notifications"),
-                       QStringLiteral("org.freedesktop.Notifications"));
-  if (!notif.isValid()) {
-    qCWarning(lcLowBattery) << "org.freedesktop.Notifications not available";
-    return;
-  }
-
+  auto notification = QDBusMessage::createMethodCall("org.freedesktop.Notifications",
+                    "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify");
   const QString icon = (urgency >= 2) ? QStringLiteral("battery-low") : QStringLiteral("battery-caution");
   const QVariantMap hints{{QStringLiteral("urgency"), static_cast<quint8>(urgency)}};
 
-  notif.call(QStringLiteral("Notify"), QStringLiteral("HoloNight Shell"), static_cast<uint>(0), icon, summary, body,
-             QStringList{}, hints, expire_timeout_ms);
+  notification.setArguments({QStringLiteral("HoloNight Shell"), static_cast<uint>(0), icon, summary, body,
+             QStringList{}, hints, expire_timeout_ms});
+  QDBusConnection::sessionBus().asyncCall(notification, 2000);
 }

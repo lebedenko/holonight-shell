@@ -53,6 +53,8 @@ class StorageService : public QAbstractListModel {
   [[nodiscard]] bool hasMounted() const;
   [[nodiscard]] QString errorMessage() const { return error_message_; }
   Q_INVOKABLE [[nodiscard]] QString driveLabel(const QString& targetId) const;
+  Q_INVOKABLE [[nodiscard]] QStringList statusIconCandidates() const;
+  Q_INVOKABLE [[nodiscard]] QStringList driveIconCandidates(const QString& driveId) const;
   Q_INVOKABLE [[nodiscard]] QString statusIconName() const;
   Q_INVOKABLE [[nodiscard]] QString driveIconName(const QString& driveId) const;
   Q_INVOKABLE [[nodiscard]] QString driveSubtitle(const QString& driveId) const;

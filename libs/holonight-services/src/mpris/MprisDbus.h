@@ -6,12 +6,13 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <functional>
 #include <optional>
 
 class QObject;
 
 // Test seam: abstracts session-bus D-Bus calls so MprisService unit tests never touch the real
-// bus (REQ-NF-001). Blocking discovery/property reads, two signal-subscription pairs, and three
+// bus (REQ-NF-001). Asynchronous discovery/property reads, two signal-subscription pairs, and three
 // void fire-and-forget command methods (REQ-F-013).
 class IMprisDBus {
  public:
@@ -23,12 +24,13 @@ class IMprisDBus {
   IMprisDBus& operator=(IMprisDBus&&) = delete;
 
   // Discovery (REQ-F-001, REQ-C-003)
-  [[nodiscard]] virtual QStringList listNames() = 0;  // blocking; startup snapshot
+  using Names = std::function<void(QStringList)>;
+  using Properties = std::function<void(std::optional<QVariantMap>)>;
+  virtual void listNames(QObject* owner, Names done) = 0;
   virtual bool connectNameOwnerChanged(QObject* receiver, const char* slot) = 0;
 
   // Per-player property read + live subscription (REQ-F-002, REQ-F-003)
-  [[nodiscard]] virtual QVariantMap getAllRootProperties(const QString& service) = 0;                   // blocking
-  [[nodiscard]] virtual std::optional<QVariantMap> getAllPlayerProperties(const QString& service) = 0;  // blocking
+  virtual void readProperties(QObject* owner, const QString& service, bool root, Properties done) = 0;
   virtual bool connectPropertiesChanged(const QString& service, QObject* receiver, const char* slot) = 0;
   virtual void disconnectPropertiesChanged(const QString& service, QObject* receiver, const char* slot) = 0;
 
@@ -49,10 +51,9 @@ class SystemMprisDBus final : public IMprisDBus {
  public:
   static constexpr int kCallTimeoutMs = 500;
 
-  [[nodiscard]] QStringList listNames() override;
+  void listNames(QObject* owner, Names done) override;
   bool connectNameOwnerChanged(QObject* receiver, const char* slot) override;
-  [[nodiscard]] QVariantMap getAllRootProperties(const QString& service) override;
-  [[nodiscard]] std::optional<QVariantMap> getAllPlayerProperties(const QString& service) override;
+  void readProperties(QObject* owner, const QString& service, bool root, Properties done) override;
   bool connectPropertiesChanged(const QString& service, QObject* receiver, const char* slot) override;
   void disconnectPropertiesChanged(const QString& service, QObject* receiver, const char* slot) override;
   bool connectSeeked(const QString& service, QObject* receiver, const char* slot) override;
@@ -81,6 +82,9 @@ class FakeMprisDBus final : public IMprisDBus {
   void setConnectPropertiesChangedResult(bool result) { connect_properties_changed_result_ = result; }
   void setPlayerPropertiesReadFailure(bool fail) { player_properties_read_failure_ = fail; }
 
+  bool defer_reads = false;
+  QList<std::function<void()>> replies;
+
   // Spies for REQ-F-013/014/015 assertions.
   [[nodiscard]] QStringList playPauseCalls() const { return play_pause_calls_; }
   [[nodiscard]] QStringList nextCalls() const { return next_calls_; }
@@ -91,10 +95,9 @@ class FakeMprisDBus final : public IMprisDBus {
   [[nodiscard]] int getAllPlayerPropertiesCallCount() const { return get_all_player_properties_call_count_; }
 
   // IMprisDBus
-  [[nodiscard]] QStringList listNames() override;
+  void listNames(QObject* owner, Names done) override;
   bool connectNameOwnerChanged(QObject* receiver, const char* slot) override;
-  [[nodiscard]] QVariantMap getAllRootProperties(const QString& service) override;
-  [[nodiscard]] std::optional<QVariantMap> getAllPlayerProperties(const QString& service) override;
+  void readProperties(QObject* owner, const QString& service, bool root, Properties done) override;
   bool connectPropertiesChanged(const QString& service, QObject* receiver, const char* slot) override;
   void disconnectPropertiesChanged(const QString& service, QObject* receiver, const char* slot) override;
   bool connectSeeked(const QString& service, QObject* receiver, const char* slot) override;

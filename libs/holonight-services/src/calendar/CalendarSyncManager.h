@@ -67,7 +67,7 @@ class CalendarSyncManager : public QObject, public IActivityGate {
   // Pause all sync timers on idle; restart them (plus an immediate sync) on resume.
   void setIdlePaused(bool paused);
 
-  void addAccount(std::unique_ptr<ICalendarProvider> provider, const QString& hash);
+  void addAccount(std::shared_ptr<ICalendarProvider> provider, const QString& hash);
   void setColors(const QString& account, const QStringList& colors) { cache_.setColors(account, colors); }
   void pruneAccounts(const QStringList& active);
   [[nodiscard]] QVariantMap statuses() const;

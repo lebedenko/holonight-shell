@@ -3,7 +3,9 @@
 #include "../BatteryService.h"
 #include "ICalendarProvider.h"
 
-#include <QDBusInterface>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QFutureWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -60,11 +62,6 @@ CalendarSyncManager::~CalendarSyncManager() {
   ics_timer_.stop();
   notification_timer_.stop();
   for (const auto& provider : providers_) provider->retire();
-  // Wait for any in-flight sync workers so they finish before providers are destroyed.
-  const auto watchers = findChildren<QFutureWatcherBase*>();
-  for (auto* watcher : watchers) {
-    watcher->waitForFinished();
-  }
 }
 
 void CalendarSyncManager::notifySidebarOpened() {
@@ -82,14 +79,14 @@ void CalendarSyncManager::pruneAccounts(const QStringList& active) {
   refreshModel();
 }
 
-void CalendarSyncManager::addAccount(std::unique_ptr<ICalendarProvider> provider, const QString& hash) {
+void CalendarSyncManager::addAccount(std::shared_ptr<ICalendarProvider> provider, const QString& hash) {
   const SyncKey key{provider->providerType(), provider->accountName()};
   if (providers_.contains(key)) removeAccount(key.first, key.second);
   if (!hash.isEmpty() && cache_.upsertAccount(key.first, key.second, hash)) {
     cache_.forgetAccount(key.first, key.second);
     cache_.upsertAccount(key.first, key.second, hash);
   }
-  providers_.insert(key, std::shared_ptr<ICalendarProvider>(std::move(provider)));
+  providers_.insert(key, std::move(provider));
   if (!idle_paused_ && !lid_paused_ && !timers_paused_) {
     if (!caldav_timer_.isActive()) caldav_timer_.start();
     if (!ics_timer_.isActive()) ics_timer_.start();
@@ -314,15 +311,11 @@ std::optional<CalendarSyncManager::Reminder> CalendarSyncManager::takeReminder(c
 }
 
 void CalendarSyncManager::sendNotification(const QString& summary, const QString& body, int expire_timeout_ms) {
-  QDBusInterface notif(QStringLiteral("org.freedesktop.Notifications"),
-                       QStringLiteral("/org/freedesktop/Notifications"),
-                       QStringLiteral("org.freedesktop.Notifications"));
-  if (!notif.isValid()) {
-    qCWarning(lcCalendarSync) << "org.freedesktop.Notifications not available";
-    return;
-  }
-  notif.call(QStringLiteral("Notify"), QStringLiteral("Calendar reminder"), static_cast<uint>(0),
-             QStringLiteral("calendar"), summary, body, QStringList{}, QVariantMap{}, expire_timeout_ms);
+  auto notification = QDBusMessage::createMethodCall("org.freedesktop.Notifications",
+                    "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify");
+  notification.setArguments({QStringLiteral("Calendar reminder"), static_cast<uint>(0),
+             QStringLiteral("calendar"), summary, body, QStringList{}, QVariantMap{}, expire_timeout_ms});
+  QDBusConnection::sessionBus().asyncCall(notification, 2000);
 }
 
 void CalendarSyncManager::onBatteryChanged() {

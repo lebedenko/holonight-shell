@@ -11,13 +11,11 @@
 #include <QDBusServiceWatcher>
 #include <QFile>
 #include <QFileInfo>
-#include <QIcon>
 #include <QLoggingCategory>
 #include <QStringConverter>
 #include <QTextStream>
 #include <QUrl>
 
-#include <array>
 #include <cerrno>
 #include <holonight_shell_config/config_parsers.h>
 #include <pwd.h>
@@ -123,7 +121,7 @@ void SystemInfoService::readOsRelease() {
   const SystemInfoSnapshot snapshot = systemInfoFromOsRelease(os_release);
   name_ = snapshot.name;
   display_name_ = snapshot.display_name;
-  logo_icon_name_ = resolveThemeLogoIconName(snapshot.logo_icon_name);
+  logo_icon_name_ = snapshot.logo_icon_name;
 
   // Steps 1-3 of the resolution precedence (SPEC.md Appendix A). Only reachable when a valid
   // file override, generic flag, or distro-table hit exists; falls through otherwise.
@@ -187,26 +185,6 @@ bool SystemInfoService::applyLogoConfigOverride(const QHash<QString, QString>& o
   }
 
   return false;
-}
-
-QString SystemInfoService::resolveThemeLogoIconName(const QString& icon_name) {
-  if (!icon_name.isEmpty() && QIcon::hasThemeIcon(icon_name)) {
-    return icon_name;
-  }
-
-  static constexpr std::array fallback_icons = {
-      "distributor-logo",
-      "computer-symbolic",
-  };
-
-  for (const char* fallback_icon : fallback_icons) {
-    const QString candidate = QString::fromLatin1(fallback_icon);
-    if (QIcon::hasThemeIcon(candidate)) {
-      return candidate;
-    }
-  }
-
-  return QStringLiteral("computer-symbolic");
 }
 
 void SystemInfoService::setAccountsOwner(const QString& owner) {

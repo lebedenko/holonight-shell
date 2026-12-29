@@ -178,14 +178,18 @@ TEST(PowerProfilesService, DaemonRestartReplacesPropertiesChangedSubscription) {
 
   auto* watcher = service.findChild<QDBusServiceWatcher*>();
   ASSERT_NE(watcher, nullptr);
-  ASSERT_TRUE(QMetaObject::invokeMethod(watcher, "serviceUnregistered", Qt::DirectConnection,
-                                        Q_ARG(QString, QLatin1String(kFreedesktopService))));
+  dbus_ptr->registered.clear();
+  ASSERT_TRUE(QMetaObject::invokeMethod(watcher, "serviceOwnerChanged", Qt::DirectConnection,
+                                        Q_ARG(QString, QLatin1String(kFreedesktopService)),
+                                        Q_ARG(QString, QStringLiteral(":1.2")), Q_ARG(QString, QStringLiteral(""))));
   EXPECT_FALSE(service.available());
   EXPECT_EQ(dbus_ptr->disconnect_signal_calls, 1);
   EXPECT_EQ(dbus_ptr->disconnected_services, QStringList{QLatin1String(kFreedesktopService)});
 
-  ASSERT_TRUE(QMetaObject::invokeMethod(watcher, "serviceRegistered", Qt::DirectConnection,
-                                        Q_ARG(QString, QLatin1String(kFreedesktopService))));
+  dbus_ptr->registered = {QLatin1String(kFreedesktopService)};
+  ASSERT_TRUE(QMetaObject::invokeMethod(watcher, "serviceOwnerChanged", Qt::DirectConnection,
+                                        Q_ARG(QString, QLatin1String(kFreedesktopService)),
+                                        Q_ARG(QString, QStringLiteral("")), Q_ARG(QString, QStringLiteral(":1.3"))));
   EXPECT_TRUE(service.available());
   EXPECT_EQ(dbus_ptr->connect_signal_calls, 2);
   EXPECT_EQ(dbus_ptr->disconnect_signal_calls, 1);

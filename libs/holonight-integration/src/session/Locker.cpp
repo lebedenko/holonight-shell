@@ -12,7 +12,9 @@ constexpr std::array kLockDaemons = {"hypridle", "swayidle", "xss-lock"};
 constexpr std::array kLockers = {"hyprlock", "swaylock", "gtklock", "waylock"};
 }  // namespace
 
-Locker::Locker(const ProcessEnvironment* env, CommandRunner* runner) : env_(env), runner_(runner) {
+Locker::Locker(const ProcessEnvironment* env, CommandRunner* runner) : env_(env), runner_(runner) { refresh(); }
+
+void Locker::refresh() {
   const Resolution res = resolve();
   locker_available_ = res.mode != Mode::None;
   locker_name_ = res.name;

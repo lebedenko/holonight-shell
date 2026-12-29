@@ -466,63 +466,67 @@ QString StorageService::driveLabel(const QString& targetId) const {
   return drive ? driveName(*drive) : tr("Storage device");
 }
 
+QStringList StorageService::statusIconCandidates() const {
+  return {"removable-devices", "removable-devices-symbolic",     "device-notifier-symbolic",
+          "device-notifier",   "drive-removable-media-symbolic", "drive-removable-media"};
+}
+
 QString StorageService::statusIconName() const {
-  const auto icon = firstIcon({"removable-devices", "removable-devices-symbolic", "device-notifier-symbolic",
-                               "device-notifier", "drive-removable-media-symbolic"});
+  const auto icon = firstIcon(statusIconCandidates());
   return icon.isEmpty() ? QStringLiteral("drive-removable-media") : icon;
 }
 
-QString StorageService::driveIconName(const QString& driveId) const {
+QString StorageService::driveIconName(const QString& driveId) const { return firstIcon(driveIconCandidates(driveId)); }
+
+QStringList StorageService::driveIconCandidates(const QString& driveId) const {
   const auto drive = controller_->drives()->find(driveId);
-  QString icon;
+  QStringList names;
   switch (drive ? classifyDevice(*drive) : DeviceKind::Unknown) {
     case DeviceKind::Optical:
-      icon = firstIcon({"drive-optical-symbolic", "drive-optical", "media-optical-symbolic", "media-optical"});
+      names = {"drive-optical-symbolic", "drive-optical", "media-optical-symbolic", "media-optical"};
       break;
     case DeviceKind::Thumb:
-      icon = firstIcon({
+      names = {
           "drive-removable-symbolic",
           "drive-removable",
           "drive-removable-media-usb-pendrive-symbolic",
           "drive-removable-media-usb-pendrive",
-      });
+      };
       break;
     case DeviceKind::Sd:
     case DeviceKind::Mmc:
-      icon = firstIcon({"media-flash-sd-mmc-symbolic", "media-flash-sd-mmc", "media-flash-symbolic", "media-flash"});
+      names = {"media-flash-sd-mmc-symbolic", "media-flash-sd-mmc", "media-flash-symbolic", "media-flash"};
       break;
     case DeviceKind::MemoryStick:
-      icon = firstIcon(
-          {"media-flash-memory-stick-symbolic", "media-flash-memory-stick", "media-flash-symbolic", "media-flash"});
+      names = {"media-flash-memory-stick-symbolic", "media-flash-memory-stick", "media-flash-symbolic", "media-flash"};
       break;
     case DeviceKind::SmartMedia:
-      icon = firstIcon(
-          {"media-flash-smart-media", "media-flash-smart-media-symbolic", "media-flash-symbolic", "media-flash"});
+      names = {"media-flash-smart-media", "media-flash-smart-media-symbolic", "media-flash-symbolic", "media-flash"};
       break;
     case DeviceKind::CompactFlash:
     case DeviceKind::Flash:
-      icon = firstIcon({"media-flash-symbolic", "media-flash"});
+      names = {"media-flash-symbolic", "media-flash"};
       break;
     case DeviceKind::Floppy:
     case DeviceKind::Zip:
     case DeviceKind::Jaz:
-      icon = firstIcon({"media-floppy-symbolic", "media-floppy"});
+      names = {"media-floppy-symbolic", "media-floppy"};
       break;
     case DeviceKind::HardDisk:
-      icon = firstIcon({"drive-harddisk-symbolic", "drive-harddisk"});
+      names = {"drive-harddisk-symbolic", "drive-harddisk"};
       break;
     case DeviceKind::SolidState:
-      icon = firstIcon({"drive-ssd-symbolic", "drive-ssd", "drive-harddisk-solidstate-symbolic",
-                        "drive-harddisk-solidstate", "drive-harddisk-symbolic", "drive-harddisk"});
+      names = {
+          "drive-ssd-symbolic",      "drive-ssd",     "drive-harddisk-solidstate-symbolic", "drive-harddisk-solidstate",
+          "drive-harddisk-symbolic", "drive-harddisk"};
       break;
     case DeviceKind::Unknown:
       break;
   }
-  if (!icon.isEmpty()) {
-    return icon;
-  }
-  return firstIcon({QStringLiteral("drive-removable-media-symbolic"), QStringLiteral("drive-removable-media")});
+  names << QStringLiteral("drive-removable-media-symbolic") << QStringLiteral("drive-removable-media");
+  return names;
 }
+
 QString StorageService::driveSubtitle(const QString& driveId) const {
   const auto drive = controller_->drives()->find(driveId);
   if (!drive) {

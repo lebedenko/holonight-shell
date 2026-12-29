@@ -59,7 +59,6 @@ class SystemInfoService : public QObject {
   void readOsRelease();
   void setAccountsOwner(const QString& owner);
   void resolveAccount();
-  [[nodiscard]] static QString resolveThemeLogoIconName(const QString& icon_name);
   // Applies the [logo] config precedence (steps 1-3: file override, generic flag, distro alias
   // table). Returns true if it resolved logo_source_/logo_tinted_ itself, in which case
   // readOsRelease() skips the pixmaps/icon-theme fallback chain (steps 4-5).

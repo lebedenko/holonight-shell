@@ -5,7 +5,7 @@
 
 #include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDir>
 #include <QLoggingCategory>
@@ -73,10 +73,12 @@ void SysfsBackend::selectDevice() {
 }
 
 void SysfsBackend::resolveSessionPath() {
-  session_path_ = resolveActiveLogindSessionPath();
-  if (session_path_.isEmpty()) {
-    qCWarning(lcBrightness) << "Could not resolve logind session path; brightness writes disabled";
-  }
+  resolveActiveLogindSessionPath(this, [this](QString path) {
+    session_path_ = std::move(path);
+    if (session_path_.isEmpty()) {
+      qCWarning(lcBrightness) << "Could not resolve logind session path; brightness writes disabled";
+    }
+  });
 }
 
 void SysfsBackend::setupInotify() {
@@ -102,12 +104,9 @@ void SysfsBackend::setBrightness(int value) {
     qCWarning(lcBrightness) << "setBrightness: logind session path unavailable";
     return;
   }
-  QDBusInterface session(QLatin1String(kLogindService), session_path_, QLatin1String(kLogindSessionIface),
-                         QDBusConnection::systemBus());
-  auto* watcher =
-      new QDBusPendingCallWatcher(session.asyncCall(QStringLiteral("SetBrightness"), QStringLiteral("backlight"),
-                                                    device_name_, static_cast<quint32>(value)),
-                                  this);
+  auto call = QDBusMessage::createMethodCall(kLogindService, session_path_, kLogindSessionIface, "SetBrightness");
+  call.setArguments({QStringLiteral("backlight"), device_name_, static_cast<quint32>(value)});
+  auto* watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call, 2000), this);
   connect(watcher, &QDBusPendingCallWatcher::finished, this, [](QDBusPendingCallWatcher* ptr) {
     ptr->deleteLater();
     if (ptr->isError()) {

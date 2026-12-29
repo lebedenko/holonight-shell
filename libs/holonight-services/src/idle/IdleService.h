@@ -82,6 +82,8 @@ class IdleService : public QObject {
   bool idle_backend_available_{false};
   bool daemon_detected_{false};
   bool session_locked_{false};
+  bool acquiring_{false};
+  quint64 hint_generation_{0};
   bool user_inhibited_{false};
   QString session_path_;
 };

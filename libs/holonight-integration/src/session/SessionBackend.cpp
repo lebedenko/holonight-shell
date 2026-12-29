@@ -28,3 +28,5 @@ SessionCommandResult SessionBackend::run(const QString& program, const QStringLi
 bool SessionBackend::lockerAvailable() const { return locker_->lockerAvailable(); }
 
 QString SessionBackend::lockerName() const { return locker_->lockerName(); }
+
+void SessionBackend::refreshLocker() { locker_->refresh(); }

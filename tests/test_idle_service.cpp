@@ -28,14 +28,11 @@ class FakeIdleBackend final : public IdleBackend {
 
 class FakeIdleInhibitor final : public IdleInhibitor {
  public:
-  bool acquire(const QString& reason) override {
+  void acquire(const QString& reason, Completion done) override {
     ++acquire_calls;
     last_reason = reason;
-    if (!acquire_result) {
-      return false;
-    }
-    held = true;
-    return true;
+    held = acquire_result;
+    done(held);
   }
 
   void release() override {
@@ -200,7 +197,10 @@ TEST(IdleInhibitorTest, InitiallyNotHeld) {
 
 TEST(IdleInhibitorTest, AcquireWithoutLogindDoesNotCrash) {
   IdleInhibitor inhibitor;
-  [[maybe_unused]] const bool acquired = inhibitor.acquire(QStringLiteral("test reason"));
+  bool cancelled = false;
+  inhibitor.acquire(QStringLiteral("test reason"), [&](bool ok) { cancelled = !ok; });
+  inhibitor.release();
+  EXPECT_TRUE(cancelled);
   inhibitor.release();
   EXPECT_FALSE(inhibitor.isHeld());
 }

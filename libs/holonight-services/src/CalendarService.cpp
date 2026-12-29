@@ -110,12 +110,24 @@ void CalendarService::onCalendarConfigChanged() {
     if (hashes_.value(key) != hash) sync_manager_->addAccount(create(), hash);
   };
   for (const auto& acct : cal_cfg.caldav_accounts) {
-    if (!credentials_) credentials_ = std::make_unique<LibsecretCredentialStorage>();
+    if (!credentials_) credentials_ = std::make_shared<LibsecretCredentialStorage>();
     sync_manager_->setColors("caldav:" + acct.account_name, acct.colors);
     reconcile("caldav:" + acct.account_name,
               {acct.url, acct.username, acct.password_keyring_key, QJsonArray::fromStringList(acct.include),
                QJsonArray::fromStringList(acct.exclude)},
-              [&] { return std::make_unique<CalDavProvider>(acct, credentials_.get()); });
+              [&] {
+                // The installed provider API borrows its credential store. Keep both alive
+                // through the last in-flight fetch, even after account or service removal.
+                struct Account {
+                  std::shared_ptr<LibsecretCredentialStorage> credentials;
+                  CalDavProvider provider;
+                  Account(const HoloNight::ShellConfig::CalendarCaldavAccountConfig& config,
+                          std::shared_ptr<LibsecretCredentialStorage> storage)
+                      : credentials(std::move(storage)), provider(config, credentials.get()) {}
+                };
+                auto account = std::make_shared<Account>(acct, credentials_);
+                return std::shared_ptr<ICalendarProvider>(account, &account->provider);
+              });
   }
   for (const auto& acct : cal_cfg.ics_accounts) {
     sync_manager_->setColors("ics:" + acct.account_name, acct.colors);

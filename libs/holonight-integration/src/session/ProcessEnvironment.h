@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QString>
+#include <QSet>
+#include <QHash>
 
 // Probe seam for session/lock logic: answers "is this process running?" and "where is this
 // executable on PATH?". Abstract so unit tests can inject a fake and exercise every lock branch
@@ -33,10 +35,17 @@ class ProcessEnvironment {
   ProcessEnvironment() = default;
 };
 
-// Production probe: isRunning scans /proc/<pid>/comm, user service state is read from systemd,
-// and findExecutable delegates to QStandardPaths::findExecutable so no executable paths are ever hardcoded.
+// Immutable during backend dispatch. SessionService refreshes the snapshot
+// asynchronously before an operation.
 class SystemProcessEnvironment final : public ProcessEnvironment {
  public:
+  struct Snapshot {
+    QSet<QString> processes;
+    QSet<QString> services;
+    QHash<QString, QString> executables;
+  };
+  Snapshot snapshot;
+  ManagedSession ownership{ManagedSession::Unverifiable};
   [[nodiscard]] ManagedSession managedSession() const override;
   [[nodiscard]] bool isRunning(const QString& process_name) const override;
   [[nodiscard]] QString findExecutable(const QString& name) const override;

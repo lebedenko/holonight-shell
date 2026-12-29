@@ -1,5 +1,7 @@
 #include "LogindSessionResolver.h"
 
+#include <QTest>
+
 #include <gtest/gtest.h>
 
 TEST(LogindSessionResolverTest, PrefersSessionPathForCurrentPid) {
@@ -53,8 +55,12 @@ TEST(LogindSessionResolverTest, ReturnsEmptyWhenBothResolutionPathsFail) {
 // function's real strategy involves live D-Bus + a loginctl subprocess that cannot be asserted
 // end-to-end. The deterministic hook tests above cover resolver control flow.
 TEST(LogindSessionResolverTest, ResolvesIdempotently) {
-  const QString first = resolveActiveLogindSessionPath();
-  const QString second = resolveActiveLogindSessionPath();
-
-  EXPECT_EQ(first, second);
+  QStringList results;
+  QObject owner;
+  for (int i = 0; i < 2; ++i) {
+    resolveActiveLogindSessionPath(&owner, [&](QString path) { results.append(path); });
+  }
+  EXPECT_TRUE(results.isEmpty());
+  ASSERT_TRUE(QTest::qWaitFor([&] { return results.size() == 2; }, 7000));
+  EXPECT_EQ(results.first(), results.last());
 }

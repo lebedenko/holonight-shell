@@ -85,8 +85,6 @@ class CalendarService : public QObject, public IActivityGate {
   QHash<QString, QString> hashes_;
   UpcomingState upcoming_state_{UpcomingState::Loading};
   QString last_error_;
-  // credentials_ must outlive sync_manager_ (CalDavProviders hold a raw pointer to it).
-  // Members are destroyed in reverse declaration order, so declare credentials_ first.
-  std::unique_ptr<LibsecretCredentialStorage> credentials_;
+  std::shared_ptr<LibsecretCredentialStorage> credentials_;
   std::unique_ptr<CalendarSyncManager> sync_manager_;
 };

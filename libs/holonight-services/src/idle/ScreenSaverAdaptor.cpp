@@ -73,14 +73,29 @@ bool ScreenSaverAdaptor::registerService() {
 uint ScreenSaverAdaptor::GetSessionIdleTime() { return idle_service_->getIdleTimeSeconds(); }
 
 uint ScreenSaverAdaptor::Inhibit(const QString& app_name, const QString& reason) {
-  if (inhibit_cookies_.isEmpty() && !inhibitor_->acquire(reason)) {
-    qCWarning(lcScreenSaver) << "Inhibit from" << app_name << "failed to acquire logind inhibitor";
+  const auto issue = [this, app_name](bool ok) -> uint {
+    if (!ok) return 0;
+    const uint cookie = next_cookie_++;
+    inhibit_cookies_.insert(cookie, app_name);
+    return cookie;
+  };
+  if (!inhibit_cookies_.isEmpty()) return issue(true);
+  if (calledFromDBus()) {
+    setDelayedReply(true);
+    inhibitor_->acquire(reason, [bus = connection(), request = message(), issue](bool ok) {
+      bus.send(request.createReply(QVariant::fromValue(issue(ok))));
+    });
     return 0;
   }
-  const uint cookie = next_cookie_++;
-  inhibit_cookies_.insert(cookie, app_name);
-  qCInfo(lcScreenSaver) << "Inhibit from" << app_name << "reason:" << reason << "cookie:" << cookie;
-  return cookie;
+  // A direct caller can only receive a cookie for an immediate acquisition.
+  auto result = std::make_shared<uint>(0);
+  inhibitor_->acquire(reason, [this, weak = std::weak_ptr<uint>(result), issue](bool ok) {
+    if (auto value = weak.lock())
+      *value = issue(ok);
+    else if (ok && inhibit_cookies_.isEmpty())
+      inhibitor_->release();
+  });
+  return *result;
 }
 
 void ScreenSaverAdaptor::UnInhibit(uint cookie) {

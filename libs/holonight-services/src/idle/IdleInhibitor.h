@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+
 // Manages a single logind inhibitor file descriptor.
 // Calls org.freedesktop.login1.Manager.Inhibit(what="idle:sleep") to acquire the fd;
 // closing the fd releases the inhibitor. The destructor always releases.
@@ -18,7 +20,8 @@ class IdleInhibitor : public QObject {
   IdleInhibitor& operator=(IdleInhibitor&&) = delete;
 
   // Acquires the logind inhibitor with the given reason. No-op if already held.
-  [[nodiscard]] virtual bool acquire(const QString& reason);
+  using Completion = std::function<void(bool)>;
+  virtual void acquire(const QString& reason, Completion done);
 
   // Releases the inhibitor by closing the fd. No-op if not held.
   virtual void release();
@@ -28,5 +31,7 @@ class IdleInhibitor : public QObject {
  private:
   void releaseFd();
 
+  QList<Completion> pending_;
+  quint64 generation_{0};
   int inhibit_fd_{-1};
 };

@@ -15,6 +15,7 @@ struct LogindSessionResolverHooks {
 // cgroup (systemd user service launch), so a `loginctl show-seat` subprocess fallback resolves the
 // active session id, which is then handed to GetSession. Returns an empty string if neither
 // resolution path succeeds.
-[[nodiscard]] QString resolveActiveLogindSessionPath();
+class QObject;
+void resolveActiveLogindSessionPath(QObject* owner, std::function<void(QString)> done);
 
 [[nodiscard]] QString resolveActiveLogindSessionPath(const LogindSessionResolverHooks& hooks);

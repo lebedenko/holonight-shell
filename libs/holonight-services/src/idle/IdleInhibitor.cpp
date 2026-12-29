@@ -1,7 +1,8 @@
 #include "IdleInhibitor.h"
 
+#include "AsyncDbus.h"
+
 #include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusUnixFileDescriptor>
 #include <QLoggingCategory>
@@ -20,33 +21,27 @@ IdleInhibitor::IdleInhibitor(QObject* parent) : QObject(parent) {}
 
 IdleInhibitor::~IdleInhibitor() { releaseFd(); }
 
-bool IdleInhibitor::acquire(const QString& reason) {
-  if (inhibit_fd_ >= 0) {
-    return true;
-  }
-  QDBusInterface manager(QLatin1String(kLogindService), QLatin1String(kLogindPath), QLatin1String(kLogindManagerIface),
-                         QDBusConnection::systemBus());
-  const QDBusMessage reply = manager.call(QStringLiteral("Inhibit"), QStringLiteral("idle:sleep"),
-                                          QStringLiteral("HoloNight Shell"), reason, QStringLiteral("block"));
-  if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
-    qCWarning(lcIdleInhibitor) << "Inhibit call failed:" << reply.errorMessage();
-    return false;
-  }
-  const QVariant& arg = reply.arguments().at(0);
-  if (arg.userType() != qMetaTypeId<QDBusUnixFileDescriptor>()) {
-    qCWarning(lcIdleInhibitor) << "Inhibit reply has unexpected type:" << arg.typeName();
-    return false;
-  }
-  inhibit_fd_ = arg.value<QDBusUnixFileDescriptor>().takeFileDescriptor();
-  if (inhibit_fd_ < 0) {
-    qCWarning(lcIdleInhibitor) << "Inhibit reply did not contain a valid file descriptor";
-    return false;
-  }
-  qCInfo(lcIdleInhibitor) << "Inhibitor acquired, fd:" << inhibit_fd_ << "reason:" << reason;
-  return true;
+void IdleInhibitor::acquire(const QString& reason, Completion done) {
+  if (isHeld()) return done(true);
+  pending_.append(std::move(done));
+  if (pending_.size() > 1) return;
+  requestDbus<QDBusUnixFileDescriptor>(
+      this, QDBusConnection::systemBus(), kLogindService, kLogindPath, kLogindManagerIface, "Inhibit",
+      {QStringLiteral("idle:sleep"), QStringLiteral("HoloNight Shell"), reason, QStringLiteral("block")}, 2000,
+      [this, generation = generation_](const auto& reply) {
+        // An obsolete reply retains ownership of its descriptor and closes it on destruction.
+        if (generation != generation_) return;
+        if (!reply.isError()) inhibit_fd_ = reply.value().takeFileDescriptor();
+        const bool held = isHeld();
+        for (auto& callback : std::exchange(pending_, {})) callback(held);
+      });
 }
 
-void IdleInhibitor::release() { releaseFd(); }
+void IdleInhibitor::release() {
+  ++generation_;
+  releaseFd();
+  for (auto& callback : std::exchange(pending_, {})) callback(false);
+}
 
 void IdleInhibitor::releaseFd() {
   if (inhibit_fd_ < 0) {

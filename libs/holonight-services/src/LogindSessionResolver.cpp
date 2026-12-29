@@ -1,14 +1,10 @@
 #include "LogindSessionResolver.h"
 
-#include <QCoreApplication>
-#include <QDBusConnection>
-#include <QDBusInterface>
-#include <QDBusMessage>
-#include <QDBusObjectPath>
-#include <QLoggingCategory>
-#include <QProcess>
+#include "AsyncDbus.h"
+#include "SessionProbe.h"
 
-Q_LOGGING_CATEGORY(lcDbusSession, "holonight.dbus.session")
+#include <QCoreApplication>
+#include <QDBusObjectPath>
 
 namespace {
 constexpr auto kLogindService = "org.freedesktop.login1";
@@ -31,50 +27,21 @@ QString resolveActiveLogindSessionPath(const LogindSessionResolverHooks& hooks) 
   return hooks.session_path_for_id(session_id);
 }
 
-QString resolveActiveLogindSessionPath() {
-  QDBusInterface manager(QLatin1String(kLogindService), QLatin1String(kLogindPath), QLatin1String(kLogindManagerIface),
-                         QDBusConnection::systemBus());
-
-  LogindSessionResolverHooks hooks;
-  hooks.session_path_for_pid = [&manager] {
-    // Try GetSessionByPID first. This works when the process is in a session-N.scope cgroup
-    // (DM/TTY launch). It fails for processes started via systemd user services (UWSM, autostart)
-    // because they live in user@UID.service/app.slice, not inside session-N.scope.
-    const QDBusMessage pid_reply =
-        manager.call(QStringLiteral("GetSessionByPID"), static_cast<quint32>(QCoreApplication::applicationPid()));
-    if (pid_reply.type() == QDBusMessage::ReplyMessage && !pid_reply.arguments().isEmpty()) {
-      return pid_reply.arguments().at(0).value<QDBusObjectPath>().path();
-    }
-    return QString{};
+void resolveActiveLogindSessionPath(QObject* owner, std::function<void(QString)> done) {
+  const auto lookup = [owner](const QString& method, QVariant argument, auto callback) {
+    requestDbus<QDBusObjectPath>(owner, QDBusConnection::systemBus(), kLogindService, kLogindPath, kLogindManagerIface,
+                                 method, {argument}, kLoginctlTimeoutMs, [callback](const auto& reply) {
+                                   callback(reply.isError() ? QString{} : reply.value().path());
+                                 });
   };
-  hooks.active_session_id = [] {
-    // Fallback: Properties.Get("ActiveSession") v(so) and ListSessions a(susso) both corrupt the
-    // QDBusArgument iterator or trigger a libdbus assertion on this Qt/libdbus build. Use loginctl
-    // as a reliable out-of-process fallback; it is always co-installed with logind.
-    QProcess loginctl;
-    loginctl.start(QStringLiteral("loginctl"), {
-                                                   QStringLiteral("show-seat"),
-                                                   QStringLiteral("--property=ActiveSession"),
-                                                   QStringLiteral("--value"),
-                                                   QStringLiteral("seat0"),
-                                               });
-    if (loginctl.waitForFinished(kLoginctlTimeoutMs) && loginctl.exitCode() == 0) {
-      return QString::fromLatin1(loginctl.readAllStandardOutput()).trimmed();
-    }
-    return QString{};
-  };
-  hooks.session_path_for_id = [&manager](const QString& session_id) {
-    const QDBusMessage sess_reply = manager.call(QStringLiteral("GetSession"), session_id);
-    if (sess_reply.type() == QDBusMessage::ReplyMessage && !sess_reply.arguments().isEmpty()) {
-      const QString session_path = sess_reply.arguments().at(0).value<QDBusObjectPath>().path();
-      if (!session_path.isEmpty()) {
-        qCInfo(lcDbusSession) << "GetSessionByPID unavailable (user service scope); resolved session via loginctl:"
-                              << session_id;
-      }
-      return session_path;
-    }
-    return QString{};
-  };
-
-  return resolveActiveLogindSessionPath(hooks);
+  lookup("GetSessionByPID", static_cast<quint32>(QCoreApplication::applicationPid()),
+         [owner, lookup, done](const QString& path) {
+           if (!path.isEmpty()) return done(path);
+           // Systemd user services can run outside session-N.scope.
+           runSessionQuery(owner, "loginctl", {"show-seat", "--property=ActiveSession", "--value", "seat0"},
+                           kLoginctlTimeoutMs, [lookup, done](bool ok, const QByteArray& id) {
+                             if (!ok || id.isEmpty()) return done({});
+                             lookup("GetSession", QString::fromLatin1(id), done);
+                           });
+         });
 }

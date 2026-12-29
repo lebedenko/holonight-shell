@@ -72,6 +72,9 @@ class BatteryService : public QObject {
   void onPropertiesChanged(const QString& interface, const QVariantMap& changed, const QStringList& invalidated);
 
  private:
+  void inspectDevices(QList<QDBusObjectPath> paths);
+  QSet<QString> changed_during_read_;
+  bool reading_ = false;
   void readProperties();
   void setPercent(int value);
   void setCharging(bool value);

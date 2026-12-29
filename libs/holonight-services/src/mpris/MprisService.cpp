@@ -7,6 +7,7 @@
 
 #include <QDateTime>
 #include <QLoggingCategory>
+#include <QPointer>
 
 #include <algorithm>
 #include <cmath>
@@ -30,11 +31,23 @@ class MprisPlayerPropWatcher : public QObject {
   MprisPlayerPropWatcher(QString service, MprisService* owner, QObject* parent)
       : QObject(parent), service_(std::move(service)), owner_(owner) {}
 
+  struct Read {
+    bool pending = false;
+    bool dirty = false;
+    QStringList invalidated;
+  };
+  Read root_read, player_read;
+  bool initial = true;
+  bool retired = false;
+
  public Q_SLOTS:
   void onPropertiesChanged(const QString& interface_name, const QVariantMap& changed, const QStringList& invalidated) {
+    if (retired) return;
     owner_->onPlayerPropertiesChanged(service_, interface_name, changed, invalidated);
   }
-  void onSeeked(qlonglong position) { owner_->onPlayerSeeked(service_, static_cast<qint64>(position)); }
+  void onSeeked(qlonglong position) {
+    if (!retired) owner_->onPlayerSeeked(service_, static_cast<qint64>(position));
+  }
 
  private:
   QString service_;
@@ -121,26 +134,9 @@ void MprisService::reanchorPositionMark(qint64 fresh_position_us, double fresh_r
   }
 }
 
-bool MprisService::refreshPositionMarkFromDbus() {
-  if (active_service_.isEmpty()) {
-    reanchorPositionMark(0, 1.0);
-    return true;
-  }
-  const std::optional<QVariantMap> props = dbus_->getAllPlayerProperties(active_service_);
-  if (!props.has_value()) {
-    return false;
-  }
-  const int player_index = indexOfService(active_service_);
-  if (player_index < 0) {
-    return false;
-  }
-  MprisPlayer& player = players_[player_index];
-  applyPlayerProperties(player, *props);
-  if (!player.position_known) {
-    return false;
-  }
-  reanchorPositionMark(player.position, player.rate);
-  return true;
+void MprisService::refreshPositionMarkFromDbus() {
+  if (active_service_.isEmpty()) return reanchorPositionMark(0, 1.0);
+  refreshPlayer(active_service_, false);
 }
 
 void MprisService::updateReconcileTimerState() {
@@ -182,12 +178,13 @@ void MprisService::init() {
 // ─── Discovery ───────────────────────────────────────────────────────────────
 
 void MprisService::discoverExistingPlayers() {
-  const QStringList names = dbus_->listNames();
-  for (const QString& name : names) {
-    if (name.startsWith(QLatin1String(kMprisPrefix))) {
-      acquirePlayer(name);
+  dbus_->listNames(this, [this](const QStringList& names) {
+    for (const auto& name : names) {
+      if (name.startsWith(QLatin1String(kMprisPrefix)) && !changed_owners_.contains(name)) acquirePlayer(name);
     }
-  }
+    discovering_ = false;
+    changed_owners_.clear();
+  });
 }
 
 void MprisService::acquirePlayer(const QString& service) {
@@ -212,16 +209,9 @@ void MprisService::acquirePlayer(const QString& service) {
     qCDebug(lcMprisService) << "failed to subscribe to Seeked for" << service;
   }
 
-  applyRootProperties(player, dbus_->getAllRootProperties(service));
-  if (const auto player_properties = dbus_->getAllPlayerProperties(service); player_properties.has_value()) {
-    applyPlayerProperties(player, *player_properties);
-  }
-  MprisActivityTimestamp::update(player, /*previous_status=*/QString(), /*previous_track_id=*/QString(),
-                                 /*is_discovery=*/true, QDateTime::currentMSecsSinceEpoch());
   players_.append(player);
-
-  qCInfo(lcMprisService) << "acquired player" << service;
-  reselectActivePlayer();
+  refreshPlayer(service, true);
+  refreshPlayer(service, false);
 }
 
 void MprisService::releasePlayer(const QString& service) {
@@ -231,6 +221,7 @@ void MprisService::releasePlayer(const QString& service) {
   }
 
   if (auto* watcher = prop_watchers_.take(service); watcher != nullptr) {
+    watcher->retired = true;
     dbus_->disconnectPropertiesChanged(service, watcher, SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
     dbus_->disconnectSeeked(service, watcher, SLOT(onSeeked(qlonglong)));
     watcher->deleteLater();
@@ -247,6 +238,7 @@ void MprisService::onNameOwnerChanged(const QString& name, const QString& oldOwn
   if (!name.startsWith(QLatin1String(kMprisPrefix))) {
     return;
   }
+  if (discovering_) changed_owners_.insert(name);
   if (oldOwner.isEmpty() && !newOwner.isEmpty()) {
     acquirePlayer(name);
   } else if (!oldOwner.isEmpty() && newOwner.isEmpty()) {
@@ -275,7 +267,10 @@ void MprisService::onPlayerPropertiesChanged(const QString& service, const QStri
   } else {
     applyPlayerProperties(player, changed);
   }
-  refreshInvalidatedProperties(player, service, interface_name, invalidated);
+  const bool root = interface_name == QLatin1String(kRootIface);
+  auto* watcher = prop_watchers_.value(service);
+  auto& read = root ? watcher->root_read : watcher->player_read;
+  if (read.pending) read.dirty = true;
   MprisActivityTimestamp::update(player, previous_status, previous_track_id, /*is_discovery=*/false,
                                  QDateTime::currentMSecsSinceEpoch());
   reselectActivePlayer();
@@ -286,43 +281,53 @@ void MprisService::onPlayerPropertiesChanged(const QString& service, const QStri
       reanchorPositionMark(activePosition(), player.rate);
     }
   }
+  if (!invalidated.isEmpty()) refreshPlayer(service, root, invalidated);
 }
 
 void MprisService::onPlayerSeeked(const QString& service, qint64 positionUs) {
   if (service != active_service_) {
     return;  // only the active player's corrections matter (REQ-F-018/021(c))
   }
+  if (auto* watcher = prop_watchers_.value(service); watcher && watcher->player_read.pending)
+    watcher->player_read.dirty = true;
   // Unconditional (not gated by position_tracking_refcount_) — re-anchors the shared mark so
   // whoever next reads activePosition() (immediately, on the widget's own tick, or on reveal) sees
   // the correction; Rate is left untouched since Seeked carries only the corrected position.
   reanchorPositionMark(std::max<qint64>(0, positionUs), active_rate_);
 }
 
-void MprisService::refreshInvalidatedProperties(MprisPlayer& player, const QString& service,
-                                                const QString& interface_name, const QStringList& invalidated) {
-  if (invalidated.isEmpty()) {
-    return;
-  }
-
-  QVariantMap snapshot;
-  if (interface_name == QLatin1String(kRootIface)) {
-    snapshot = dbus_->getAllRootProperties(service);
-  } else {
-    const auto player_snapshot = dbus_->getAllPlayerProperties(service);
-    if (!player_snapshot.has_value()) {
-      return;
+void MprisService::refreshPlayer(QString service, bool root, QStringList invalidated) {
+  auto* watcher = prop_watchers_.value(service);
+  if (!watcher) return;
+  auto& state = root ? watcher->root_read : watcher->player_read;
+  state.invalidated.append(invalidated);
+  state.invalidated.removeDuplicates();
+  if (state.pending) return;
+  state.pending = true;
+  dbus_->readProperties(watcher, service, root, [this, watcher, service, root](std::optional<QVariantMap> result) {
+    if (watcher->retired) return;
+    auto& read = root ? watcher->root_read : watcher->player_read;
+    read.pending = false;
+    if (std::exchange(read.dirty, false)) return refreshPlayer(service, root);
+    auto keys = std::exchange(read.invalidated, {});
+    const auto idx = indexOfService(service);
+    if (idx < 0 || !result) return;
+    for (const auto& key : keys)
+      if (!result->contains(key)) result->insert(key, QVariant());
+    auto& player = players_[idx];
+    if (root)
+      applyRootProperties(player, *result);
+    else {
+      const auto previous = player.playback_status;
+      const auto track = player.track_id;
+      applyPlayerProperties(player, *result);
+      MprisActivityTimestamp::update(player, previous, track, std::exchange(watcher->initial, false),
+                                     QDateTime::currentMSecsSinceEpoch());
     }
-    snapshot = *player_snapshot;
-  }
-  QVariantMap refreshed;
-  for (const QString& property : invalidated) {
-    refreshed.insert(property, snapshot.value(property));
-  }
-  if (interface_name == QLatin1String(kRootIface)) {
-    applyRootProperties(player, refreshed);
-  } else {
-    applyPlayerProperties(player, refreshed);
-  }
+    if (!watcher->initial) reselectActivePlayer();
+    if (!root && active_service_ == service && player.position_known)
+      reanchorPositionMark(player.position, player.rate);
+  });
 }
 
 // ─── Property merging ────────────────────────────────────────────────────────
@@ -397,12 +402,9 @@ void MprisService::reselectActivePlayer() {
   const QString previous_active_service = active_service_;
   active_service_ = selected >= 0 ? players_.at(selected).service_name : QString();
   const bool active_player_changed = active_service_ != previous_active_service;
-  if (selected >= 0 && (active_player_changed || players_.at(selected).track_id != active_track_id_)) {
-    if (const auto snapshot = dbus_->getAllPlayerProperties(active_service_); snapshot.has_value()) {
-      applyPlayerProperties(players_[selected], *snapshot);
-    }
-  }
+  const bool refresh = selected >= 0 && (active_player_changed || players_.at(selected).track_id != active_track_id_);
   applyActiveSnapshot(selected >= 0 ? &players_.at(selected) : nullptr, active_player_changed);
+  if (refresh) refreshPositionMarkFromDbus();
 }
 
 void MprisService::applyActiveSnapshot(  // NOLINT(readability-function-cognitive-complexity)

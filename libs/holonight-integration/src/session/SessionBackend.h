@@ -36,6 +36,7 @@ class SessionBackend {
   [[nodiscard]] SessionCommandResult shutdown();
 
   // Lock-handler availability, forwarded from the shared Locker (identical for every backend).
+  void refreshLocker();
   [[nodiscard]] bool lockerAvailable() const;
   [[nodiscard]] QString lockerName() const;
 

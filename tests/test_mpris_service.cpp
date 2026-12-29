@@ -836,3 +836,34 @@ TEST(MprisService, NewMprisFieldsResetToDefaultsWhenNoActivePlayerRemains) {
   EXPECT_EQ(service->activeLength(), 0);
   EXPECT_FALSE(service->activeCanSeek());
 }
+
+TEST(MprisService, DiscardsDelayedRepliesAfterOwnerReplacement) {
+  auto fake = std::make_unique<FakeMprisDBus>();
+  auto* bus = fake.get();
+  bus->defer_reads = true;
+  bus->seedPlayer(kVlc, playerProperties("Playing", "Old", {}, "/old", "VLC", "vlc"));
+  MprisService service(std::move(fake));
+  ASSERT_EQ(bus->replies.size(), 2);
+  bus->defer_reads = false;
+  bus->seedPlayer(kVlc, playerProperties("Playing", "New", {}, "/new", "VLC", "vlc"));
+  bus->emitNameOwnerChanged(kVlc, ":1.2", ":1.3");
+  for (auto& reply : bus->replies) reply();
+  EXPECT_EQ(service.activeTitle(), "New");
+}
+
+TEST(MprisService, CoalescesReconciliationAcrossTrackChanges) {
+  auto fake = std::make_unique<FakeMprisDBus>();
+  auto* bus = fake.get();
+  bus->seedPlayer(kVlc, playerProperties("Playing", "Old", {}, "/old", "VLC", "vlc"));
+  MprisService service(std::move(fake));
+  bus->defer_reads = true;
+  auto tracking = service.acquirePositionTracking();
+  for (const auto* title : {"First", "Second"})
+    bus->emitPlayerPropertiesChanged(kVlc, {{"Metadata", metadataDict(title, {}, QString("/") + title)}});
+  ASSERT_EQ(bus->replies.size(), 1);
+  bus->replies.takeFirst()();
+  EXPECT_EQ(service.activeTitle(), "Second");
+  ASSERT_EQ(bus->replies.size(), 1);
+  bus->replies.takeFirst()();
+  EXPECT_EQ(service.activeTitle(), "Second");
+}

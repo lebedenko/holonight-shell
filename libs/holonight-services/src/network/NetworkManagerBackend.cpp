@@ -153,27 +153,6 @@ QtNetworkManagerBackend::QtNetworkManagerBackend(QObject* parent)
           &QtNetworkManagerBackend::onQueryFinished);
 }
 
-QtNetworkManagerBackend::~QtNetworkManagerBackend() {
-  shutting_down_ = true;
-  if (poll_timer_ != nullptr) {
-    poll_timer_->stop();
-  }
-
-  if (watcher_ != nullptr) {
-    disconnect(watcher_, nullptr, this, nullptr);
-    watcher_->cancel();
-    watcher_->future().waitForFinished();
-  }
-
-  while (!operation_watchers_.isEmpty()) {
-    QFutureWatcher<void>* operation_watcher = operation_watchers_.takeLast();
-    disconnect(operation_watcher, nullptr, this, nullptr);
-    operation_watcher->cancel();
-    operation_watcher->future().waitForFinished();
-    delete operation_watcher;
-  }
-}
-
 void QtNetworkManagerBackend::start() {
   QDBusConnection bus = dbusConnection();
   if (!bus.isConnected()) {
@@ -197,9 +176,6 @@ void QtNetworkManagerBackend::start() {
 }
 
 void QtNetworkManagerBackend::refresh() {
-  if (shutting_down_) {
-    return;
-  }
   if (query_in_progress_) {
     query_queued_ = true;
     return;
@@ -224,7 +200,9 @@ void QtNetworkManagerBackend::requestScan() {
   scan_timeout_.start();
   emit stateChanged(state_);
 
-  trackOperation(QtConcurrent::run([this, id] {
+  using ScanResult = std::pair<QHash<QString, qint64>, QString>;
+  auto* watcher = new QFutureWatcher<ScanResult>(this);
+  watcher->setFuture(QtConcurrent::run([] {
     const auto devices = wirelessDevicePaths();
     QHash<QString, qint64> requested;
     QString error_detail;
@@ -241,29 +219,29 @@ void QtNetworkManagerBackend::requestScan() {
     const auto error = devices.isEmpty()
                            ? QStringLiteral("No Wi-Fi device found")
                            : operationErrorMessage(QStringLiteral("Wi-Fi scan request failed"), error_detail);
-    QMetaObject::invokeMethod(
-        this,
-        [this, id, requested, error] {
-          if (!state_.scanning || id != scan_id_) {
-            return;
-          }
-          if (requested.isEmpty()) {
-            finishScan(error);
-            return;
-          }
-          // An adapter can finish while another RequestScan reply is still outstanding.
-          pending_scans_ = requested;
-          for (auto it = early_completions_.cbegin(); it != early_completions_.cend(); ++it) {
-            if (it.value() > pending_scans_.value(it.key())) {
-              pending_scans_.remove(it.key());
-            }
-          }
-          if (pending_scans_.isEmpty()) {
-            finishScan();
-          }
-        },
-        Qt::QueuedConnection);
+    return ScanResult{requested, error};
   }));
+  connect(watcher, &QFutureWatcher<ScanResult>::finished, this, [this, watcher, id] {
+    watcher->deleteLater();
+    const auto [requested, error] = watcher->result();
+    if (!state_.scanning || id != scan_id_) {
+      return;
+    }
+    if (requested.isEmpty()) {
+      finishScan(error);
+      return;
+    }
+    // An adapter can finish while another RequestScan reply is still outstanding.
+    pending_scans_ = requested;
+    for (auto it = early_completions_.cbegin(); it != early_completions_.cend(); ++it) {
+      if (it.value() > pending_scans_.value(it.key())) {
+        pending_scans_.remove(it.key());
+      }
+    }
+    if (pending_scans_.isEmpty()) {
+      finishScan();
+    }
+  });
 }
 
 void QtNetworkManagerBackend::onWirelessChanged(const QString& interface, const QVariantMap& changed,
@@ -307,32 +285,28 @@ void QtNetworkManagerBackend::finishScan(const QString& error) {
 }
 
 void QtNetworkManagerBackend::setWirelessEnabled(bool enabled) {
-  trackOperation(QtConcurrent::run([this, enabled] {
+  trackOperation(QtConcurrent::run([enabled] {
     QDBusInterface props(kNmService, kNmPath, kPropsIface, dbusConnection());
     const QDBusReply<void> reply =
         props.call(QStringLiteral("Set"), QLatin1String(kNmIface), QStringLiteral("WirelessEnabled"),
                    QVariant::fromValue(QDBusVariant(QVariant(enabled))));
     if (!reply.isValid()) {
-      const QString message =
-          operationErrorMessage(QStringLiteral("Could not change Wi-Fi radio state"), reply.error().message());
-      QMetaObject::invokeMethod(this, [this, message] { emitError(message); }, Qt::QueuedConnection);
+      return operationErrorMessage(QStringLiteral("Could not change Wi-Fi radio state"), reply.error().message());
     }
-    QMetaObject::invokeMethod(this, &QtNetworkManagerBackend::refresh, Qt::QueuedConnection);
+    return QString{};
   }));
 }
 
 void QtNetworkManagerBackend::activateKnown(const WifiNetwork& network) {
-  trackOperation(QtConcurrent::run([this, network] {
+  trackOperation(QtConcurrent::run([network] {
     QDBusInterface network_manager(kNmService, kNmPath, kNmIface, dbusConnection());
     const QDBusReply<QDBusObjectPath> reply =
         network_manager.call(QStringLiteral("ActivateConnection"), QDBusObjectPath(network.connection_path),
                              QDBusObjectPath(network.device_path), QDBusObjectPath(network.access_point_path));
     if (!reply.isValid()) {
-      const QString message =
-          operationErrorMessage(QStringLiteral("Could not activate saved Wi-Fi network"), reply.error().message());
-      QMetaObject::invokeMethod(this, [this, message] { emitError(message); }, Qt::QueuedConnection);
+      return operationErrorMessage(QStringLiteral("Could not activate saved Wi-Fi network"), reply.error().message());
     }
-    QMetaObject::invokeMethod(this, &QtNetworkManagerBackend::refresh, Qt::QueuedConnection);
+    return QString{};
   }));
 }
 
@@ -351,17 +325,14 @@ void QtNetworkManagerBackend::disconnectActive(const QString& active_connection_
     emitError(QStringLiteral("No active network connection to disconnect"));
     return;
   }
-  trackOperation(QtConcurrent::run([this, active_connection_path] {
+  trackOperation(QtConcurrent::run([active_connection_path] {
     QDBusInterface network_manager(kNmService, kNmPath, kNmIface, dbusConnection());
     const QDBusReply<void> reply =
         network_manager.call(QStringLiteral("DeactivateConnection"), QDBusObjectPath(active_connection_path));
     if (!reply.isValid()) {
-      const QString message =
-          operationErrorMessage(QStringLiteral("Could not disconnect active network"), reply.error().message());
-      // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-      QMetaObject::invokeMethod(this, [this, message] { emitError(message); }, Qt::QueuedConnection);
+      return operationErrorMessage(QStringLiteral("Could not disconnect active network"), reply.error().message());
     }
-    QMetaObject::invokeMethod(this, &QtNetworkManagerBackend::refresh, Qt::QueuedConnection);
+    return QString{};
   }));
 }
 
@@ -370,9 +341,6 @@ void QtNetworkManagerBackend::onPollTimer() { refresh(); }
 void QtNetworkManagerBackend::onNmStateChanged(uint /*state*/) { refresh(); }
 
 void QtNetworkManagerBackend::onQueryFinished() {
-  if (shutting_down_) {
-    return;
-  }
   query_in_progress_ = false;
 
   auto result = watcher_->result();
@@ -814,18 +782,19 @@ bool QtNetworkManagerBackend::callNoReply(const QString& path, const QString& in
   return reply.type() != QDBusMessage::ErrorMessage;
 }
 
-void QtNetworkManagerBackend::trackOperation(const QFuture<void>& future) {
-  auto* operation_watcher = new QFutureWatcher<void>(this);
-  operation_watchers_.append(operation_watcher);
-  connect(operation_watcher, &QFutureWatcher<void>::finished, this, [this, operation_watcher] {
-    operation_watchers_.removeOne(operation_watcher);
-    operation_watcher->deleteLater();
+void QtNetworkManagerBackend::trackOperation(const QFuture<QString>& future) {
+  auto* watcher = new QFutureWatcher<QString>(this);
+  connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
+    watcher->deleteLater();
+    const auto error = watcher->result();
+    if (!error.isEmpty()) emitError(error);
+    refresh();
   });
-  operation_watcher->setFuture(future);
+  watcher->setFuture(future);
 }
 
 void QtNetworkManagerBackend::addAndActivate(const WifiNetwork& network, const QString& password) {
-  trackOperation(QtConcurrent::run([this, network, password] {
+  trackOperation(QtConcurrent::run([network, password] {
     QDBusInterface network_manager(kNmService, kNmPath, kNmIface, dbusConnection());
     QVariantMap options;
     options.insert(QStringLiteral("persist"), QStringLiteral("disk"));
@@ -839,10 +808,8 @@ void QtNetworkManagerBackend::addAndActivate(const WifiNetwork& network, const Q
                                                  QVariant::fromValue(options),
                                              });
     if (reply.type() == QDBusMessage::ErrorMessage) {
-      const QString message =
-          operationErrorMessage(QStringLiteral("Could not add and activate Wi-Fi network"), reply.errorMessage());
-      QMetaObject::invokeMethod(this, [this, message] { emitError(message); }, Qt::QueuedConnection);
+      return operationErrorMessage(QStringLiteral("Could not add and activate Wi-Fi network"), reply.errorMessage());
     }
-    QMetaObject::invokeMethod(this, &QtNetworkManagerBackend::refresh, Qt::QueuedConnection);
+    return QString{};
   }));
 }

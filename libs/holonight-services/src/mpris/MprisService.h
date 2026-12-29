@@ -150,7 +150,7 @@ class MprisService : public QObject {
   void releasePositionTracking();
 
   // Position-tracking mechanics (REQ-F-021, REQ-F-022, REQ-F-024).
-  bool refreshPositionMarkFromDbus();  // successful fresh read -> update player + reanchor
+  void refreshPositionMarkFromDbus();
   void reanchorPositionMark(qint64 fresh_position_us, double fresh_rate);
   void updateReconcileTimerState();  // starts/stops reconcile_timer_ per refcount + Playing status
   void onReconcileTimerTick();
@@ -162,8 +162,7 @@ class MprisService : public QObject {
   void releasePlayer(const QString& service);  // unsubscribe -> erase -> reselect
   static void applyRootProperties(MprisPlayer& player, const QVariantMap& changed);
   static void applyPlayerProperties(MprisPlayer& player, const QVariantMap& changed);
-  void refreshInvalidatedProperties(MprisPlayer& player, const QString& service, const QString& interface_name,
-                                    const QStringList& invalidated);
+  void refreshPlayer(QString service, bool root, QStringList invalidated = {});
   void reselectActivePlayer();
   // nullptr player => hasActivePlayer=false. active_player_changed distinguishes "the active
   // player switched to a different service" from "the same active player's fields changed" —
@@ -172,9 +171,11 @@ class MprisService : public QObject {
   [[nodiscard]] int indexOfService(const QString& service) const;
 
   std::unique_ptr<IMprisDBus> dbus_;
-  QList<MprisPlayer> players_;              // insertion-ordered; REQ-F-001 registry
-  QHash<QString, QObject*> prop_watchers_;  // service -> MprisPlayerPropWatcher* (owned)
-  QString active_service_;                  // "" if none
+  QList<MprisPlayer> players_;  // insertion-ordered; REQ-F-001 registry
+  bool discovering_ = true;
+  QSet<QString> changed_owners_;
+  QHash<QString, class MprisPlayerPropWatcher*> prop_watchers_;  // service -> MprisPlayerPropWatcher* (owned)
+  QString active_service_;                                       // "" if none
 
   bool has_active_player_{false};
   QString active_title_;

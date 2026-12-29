@@ -1,12 +1,13 @@
 #include "IdleService.h"
 
+#include "AsyncDbus.h"
 #include "ExtIdleNotifyBackend.h"
 #include "IdleBackend.h"
 #include "IdleInhibitor.h"
 #include "LogindSessionResolver.h"
 #include "NotificationService.h"
 #include "NotificationTypes.h"
-#include "ProcessEnvironment.h"
+#include "SessionProbe.h"
 
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -25,11 +26,6 @@ constexpr auto kPropertiesIface = "org.freedesktop.DBus.Properties";
 constexpr auto kPropertiesChanged = "PropertiesChanged";
 constexpr int kMissingDaemonNotificationDelayMs = 5000;
 
-bool hasIdleDaemon(const ProcessEnvironment& env) {
-  return env.isRunning(QStringLiteral("hypridle")) || env.isRunning(QStringLiteral("swayidle")) ||
-         env.isUserServiceActive(QStringLiteral("hypridle.service")) ||
-         env.isUserServiceActive(QStringLiteral("swayidle.service"));
-}
 }  // namespace
 
 IdleService::IdleService(NotificationService* notif, QObject* parent)
@@ -77,19 +73,20 @@ void IdleService::setIdleThresholdMs(int threshold_ms) {
 }
 
 void IdleService::setIdleInhibited(bool inhibited) {
-  if (inhibited == user_inhibited_) {
+  if (inhibited == (user_inhibited_ || acquiring_)) return;
+  if (inhibited) {
+    acquiring_ = true;
+    user_inhibitor_->acquire(QStringLiteral("User-requested keep-awake"), [this](bool ok) {
+      acquiring_ = false;
+      if (ok) {
+        user_inhibited_ = true;
+        emit idleInhibitedChanged();
+      }
+    });
     return;
   }
-  if (inhibited) {
-    if (!user_inhibitor_->acquire(QStringLiteral("User-requested keep-awake"))) {
-      return;
-    }
-    user_inhibited_ = true;
-  } else {
-    user_inhibitor_->release();
-    user_inhibited_ = false;
-  }
-  emit idleInhibitedChanged();
+  user_inhibitor_->release();
+  if (std::exchange(user_inhibited_, false)) emit idleInhibitedChanged();
 }
 
 void IdleService::onThresholdExceeded(bool idle) {
@@ -109,6 +106,7 @@ void IdleService::onLockedHintChanged(const QString& interface_name, const QVari
   if (pos == changed_properties.end()) {
     return;
   }
+  ++hint_generation_;
   const bool locked = pos->toBool();
   if (locked == session_locked_) {
     return;
@@ -136,58 +134,61 @@ void IdleService::setIdleBackendAvailable(bool available) {
 }
 
 void IdleService::detectDaemon(NotificationService* notif) {
-  SystemProcessEnvironment env;
-  daemon_detected_ = hasIdleDaemon(env);
-
-  if (!daemon_detected_ && notif != nullptr) {
-    QTimer::singleShot(
-        kMissingDaemonNotificationDelayMs, this, [this, notif_ptr = QPointer<NotificationService>(notif)] {
-          if (notif_ptr == nullptr) {
-            return;
-          }
-          SystemProcessEnvironment delayed_env;
-          const bool delayed_daemon_detected = hasIdleDaemon(delayed_env);
-          if (delayed_daemon_detected) {
-            daemon_detected_ = true;
-            emit idleDaemonDetectedChanged();
-            qCInfo(lcIdleService) << "Idle daemon appeared after startup; suppressing missing-daemon notification";
-            return;
-          }
-          NotificationData data;
-          data.app_name = QStringLiteral("HoloNight Shell");
-          data.summary = QStringLiteral("No idle daemon detected");
-          data.body = QStringLiteral(
-              "Automatic screen lock and screen dimming won't work. "
-              "Install and start hypridle or swayidle.");
-          data.expire_timeout_ms = -1;
-          notif_ptr->addOrReplace(std::move(data));
-        });
-  }
+  const auto detected = [this](const SystemProcessEnvironment::Snapshot& result) {
+    const bool found = result.processes.contains("hypridle") || result.processes.contains("swayidle") ||
+                       result.services.contains("hypridle.service") || result.services.contains("swayidle.service");
+    if (daemon_detected_ != found) {
+      daemon_detected_ = found;
+      Q_EMIT idleDaemonDetectedChanged();
+    }
+    return found;
+  };
+  probeSession(this, [this, detected, notifications = QPointer<NotificationService>(notif)](const auto& result) {
+    if (detected(result) || !notifications) {
+      return;
+    }
+    QTimer::singleShot(kMissingDaemonNotificationDelayMs, this, [this, detected, notifications] {
+      probeSession(
+          this,
+          [detected, notifications](const auto& second) {
+            if (detected(second) || !notifications) {
+              return;
+            }
+            NotificationData data;
+            data.app_name = QStringLiteral("HoloNight Shell");
+            data.summary = QStringLiteral("No idle daemon detected");
+            data.body = QStringLiteral(
+                "Automatic screen lock and screen dimming won't work. "
+                "Install and start hypridle or swayidle.");
+            data.expire_timeout_ms = -1;
+            notifications->addOrReplace(std::move(data));
+          },
+          true);
+    });
+  });
 }
 
 void IdleService::subscribeLockedHint() {
-  session_path_ = resolveActiveLogindSessionPath();
-  if (session_path_.isEmpty()) {
-    qCInfo(lcIdleService) << "Could not determine logind session path; LockedHint unavailable";
-    return;
-  }
+  resolveActiveLogindSessionPath(this, [this](QString path) {
+    session_path_ = std::move(path);
+    if (session_path_.isEmpty()) {
+      qCInfo(lcIdleService) << "Could not determine logind session path; LockedHint unavailable";
+      return;
+    }
 
-  QDBusConnection::systemBus().connect(QLatin1String(kLogindService), session_path_, QLatin1String(kPropertiesIface),
-                                       QLatin1String(kPropertiesChanged), this,
-                                       SLOT(onLockedHintChanged(QString, QVariantMap, QStringList)));
+    QDBusConnection::systemBus().connect(QLatin1String(kLogindService), session_path_, QLatin1String(kPropertiesIface),
+                                         QLatin1String(kPropertiesChanged), this,
+                                         SLOT(onLockedHintChanged(QString, QVariantMap, QStringList)));
 
-  readInitialLockedHint(session_path_);
+    readInitialLockedHint(session_path_);
+  });
 }
 
 void IdleService::readInitialLockedHint(const QString& session_path) {
-  QDBusInterface props(QLatin1String(kLogindService), session_path, QLatin1String(kPropertiesIface),
-                       QDBusConnection::systemBus());
-  const QDBusMessage reply =
-      props.call(QStringLiteral("Get"), QLatin1String(kLogindSessionIface), QStringLiteral("LockedHint"));
-  if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
-    qCInfo(lcIdleService) << "Could not read initial LockedHint:" << reply.errorMessage();
-    return;
-  }
-  const QVariant inner = reply.arguments().at(0).value<QDBusVariant>().variant();
-  session_locked_ = inner.toBool();
+  requestDbus<QDBusVariant>(this, QDBusConnection::systemBus(), kLogindService, session_path, kPropertiesIface, "Get",
+                            {QString::fromLatin1(kLogindSessionIface), QStringLiteral("LockedHint")}, 2000,
+                            [this, generation = hint_generation_](const auto& reply) {
+                              if (!reply.isError() && generation == hint_generation_)
+                                onLockedHintChanged(kLogindSessionIface, {{"LockedHint", reply.value().variant()}}, {});
+                            });
 }

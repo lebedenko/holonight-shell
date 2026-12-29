@@ -32,46 +32,34 @@ void BatteryService::start() {
     return;
   }
 
-  const std::optional<QList<QDBusObjectPath>> devices = dbus_->upowerDevices();
-  if (!devices.has_value()) {
-    qCWarning(lcBattery) << "BatteryService: EnumerateDevices failed";
-    return;
-  }
+  dbus_->upowerDevicesAsync(this, [this](auto devices) {
+    if (devices) inspectDevices(std::move(*devices));
+  });
+}
 
-  for (const QDBusObjectPath& path : *devices) {
-    const std::optional<QVariant> typeVar = dbus_->property(QLatin1String(kUPowerService), path.path(),
-                                                            QLatin1String(kDeviceIface), QStringLiteral("Type"));
-    if (!typeVar.has_value()) {
-      continue;
-    }
-    if (isUPowerBatteryDevice(*typeVar)) {
-      device_path_ = path.path();
-      break;
-    }
-  }
-
-  if (device_path_.isEmpty()) {
-    qCInfo(lcBattery) << "BatteryService: no battery device found (desktop?)";
-    return;
-  }
-
-  readProperties();
-  probeChargeLimit();
-
-  dbus_->connectSignal(QLatin1String(kUPowerService), device_path_, QLatin1String(kPropertiesIface),
-                       QStringLiteral("PropertiesChanged"), this,
-                       SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+void BatteryService::inspectDevices(QList<QDBusObjectPath> paths) {
+  if (paths.isEmpty()) return;
+  const auto path = paths.takeFirst().path();
+  dbus_->propertyAsync(this, kUPowerService, path, kDeviceIface, "Type",
+                       [this, path, paths = std::move(paths)](auto type) mutable {
+                         if (!type || !isUPowerBatteryDevice(*type)) return inspectDevices(std::move(paths));
+                         device_path_ = path;
+                         dbus_->connectSignal(kUPowerService, device_path_, kPropertiesIface, "PropertiesChanged", this,
+                                              SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+                         readProperties();
+                         probeChargeLimit();
+                       });
 }
 
 void BatteryService::readProperties() {
-  const std::optional<QVariantMap> properties =
-      dbus_->allProperties(QLatin1String(kUPowerService), device_path_, QLatin1String(kDeviceIface));
-  if (!properties.has_value()) {
-    qCWarning(lcBattery) << "BatteryService: GetAll failed";
-    return;
-  }
-
-  applyStateUpdate(batteryStateUpdateFromProperties(*properties));
+  reading_ = true;
+  dbus_->allPropertiesAsync(this, kUPowerService, device_path_, kDeviceIface, [this](auto properties) {
+    reading_ = false;
+    if (!properties) return;
+    for (const auto& key : std::as_const(changed_during_read_)) properties->remove(key);
+    changed_during_read_.clear();
+    applyStateUpdate(batteryStateUpdateFromProperties(*properties));
+  });
 }
 
 void BatteryService::applyStateUpdate(const BatteryStateUpdate& update) {
@@ -126,6 +114,8 @@ void BatteryService::onPropertiesChanged(const QString& interface, const QVarian
     return;
   }
 
+  if (reading_)
+    for (auto it = changed.begin(); it != changed.end(); ++it) changed_during_read_.insert(it.key());
   applyStateUpdate(batteryStateUpdateFromProperties(changed));
 }
 
@@ -218,29 +208,29 @@ void BatteryService::setChargeLimit(int value) {
 
 void BatteryService::probeChargeLimit() {
   // Probe 1: UPower ChargeEndThreshold on the battery device object.
-  const std::optional<QVariant> upower_val = dbus_->property(
-      QLatin1String(kUPowerService), device_path_, QLatin1String(kDeviceIface), QStringLiteral("ChargeEndThreshold"));
-  if (upower_val.has_value() && upower_val->isValid()) {
-    const int limit = static_cast<int>(upower_val->toUInt());
-    if (limit > 0) {
-      setChargeLimit(limit);
-      return;
+  dbus_->propertyAsync(this, kUPowerService, device_path_, kDeviceIface, "ChargeEndThreshold", [this](auto upower_val) {
+    if (upower_val.has_value() && upower_val->isValid()) {
+      const int limit = static_cast<int>(upower_val->toUInt());
+      if (limit > 0) {
+        setChargeLimit(limit);
+        return;
+      }
     }
-  }
 
-  // Probes 2–3: sysfs charge_control_end_threshold (paths configurable for tests).
-  for (const QString& sysfs_path : sysfs_charge_limit_paths_) {
-    QFile file{sysfs_path};
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-      continue;
+    // Probes 2–3: sysfs charge_control_end_threshold (paths configurable for tests).
+    for (const QString& sysfs_path : sysfs_charge_limit_paths_) {
+      QFile file{sysfs_path};
+      if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        continue;
+      }
+      const int limit = file.readAll().trimmed().toInt();
+      if (limit > 0) {
+        setChargeLimit(limit);
+        return;
+      }
     }
-    const int limit = file.readAll().trimmed().toInt();
-    if (limit > 0) {
-      setChargeLimit(limit);
-      return;
-    }
-  }
 
-  // All probes failed — charge_limit_ stays -1, ChargeLimitRow remains hidden.
-  qCInfo(lcBattery) << "BatteryService: charge limit not available on this system";
+    // All probes failed — charge_limit_ stays -1, ChargeLimitRow remains hidden.
+    qCInfo(lcBattery) << "BatteryService: charge limit not available on this system";
+  });
 }

@@ -1,5 +1,7 @@
 #include "DbusPropertyClient.h"
 
+#include "AsyncDbus.h"
+
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
@@ -117,4 +119,50 @@ bool QtDbusPropertyClient::connectSignal(const QString& service, const QString& 
 bool QtDbusPropertyClient::disconnectSignal(const QString& service, const QString& path, const QString& interface,
                                             const QString& signal, QObject* receiver, const char* slot) const {
   return dbusConnection().disconnect(service, path, interface, signal, receiver, slot);
+}
+
+void QtDbusPropertyClient::serviceRegisteredAsync(QObject* owner, const QString& service,
+                                                  std::function<void(bool)> done) const {
+  requestDbus<bool>(owner, dbusConnection(), "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                    "NameHasOwner", {service}, 2000,
+                    [done](const auto& reply) { done(!reply.isError() && reply.value()); });
+}
+void QtDbusPropertyClient::allPropertiesAsync(QObject* owner, const QString& service, const QString& path,
+                                              const QString& interface,
+                                              std::function<void(std::optional<QVariantMap>)> done) const {
+  requestDbus<QVariantMap>(owner, dbusConnection(), service, path, kPropertiesIface, "GetAll", {interface}, 2000,
+                           [done](const auto& reply) {
+                             if (reply.isError())
+                               done(std::nullopt);
+                             else
+                               done(reply.value());
+                           });
+}
+void QtDbusPropertyClient::propertyAsync(QObject* owner, const QString& service, const QString& path,
+                                         const QString& interface, const QString& name,
+                                         std::function<void(std::optional<QVariant>)> done) const {
+  requestDbus<QDBusVariant>(owner, dbusConnection(), service, path, kPropertiesIface, "Get", {interface, name}, 2000,
+                            [done](const auto& reply) {
+                              if (reply.isError())
+                                done(std::nullopt);
+                              else
+                                done(reply.value().variant());
+                            });
+}
+void QtDbusPropertyClient::setPropertyAsync(QObject* owner, const QString& service, const QString& path,
+                                            const QString& interface, const QString& name, const QVariant& value,
+                                            std::function<void(bool)> done) const {
+  requestDbus<void>(owner, dbusConnection(), service, path, kPropertiesIface, "Set",
+                    {interface, name, QVariant::fromValue(QDBusVariant(value))}, 2000,
+                    [done](const auto& reply) { done(!reply.isError()); });
+}
+void QtDbusPropertyClient::upowerDevicesAsync(QObject* owner,
+                                              std::function<void(std::optional<QList<QDBusObjectPath>>)> done) const {
+  requestDbus<QList<QDBusObjectPath>>(owner, dbusConnection(), kUPowerService, kUPowerPath, kUPowerIface,
+                                      "EnumerateDevices", {}, 2000, [done](const auto& reply) {
+                                        if (reply.isError())
+                                          done(std::nullopt);
+                                        else
+                                          done(reply.value());
+                                      });
 }

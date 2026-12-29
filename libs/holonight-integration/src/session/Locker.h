@@ -14,12 +14,11 @@ class CommandRunner;
 //   2. Otherwise resolve a locker from PATH in priority order (hyprlock, swaylock, gtklock,
 //      waylock) and spawn the first found — unless it is already running (idempotency guard).
 //   3. If nothing is available, do nothing (no crash, no error).
-// Exposed lockerAvailable()/lockerName() are a snapshot taken at construction (CONSTANT to QML);
-// lock() itself re-probes live so it reflects daemons/lockers started after construction.
 class Locker {
  public:
   Locker(const ProcessEnvironment* env, CommandRunner* runner);
 
+  void refresh();
   [[nodiscard]] SessionCommandResult lock();
 
   [[nodiscard]] bool lockerAvailable() const { return locker_available_; }

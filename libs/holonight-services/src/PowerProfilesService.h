@@ -65,6 +65,9 @@ class PowerProfilesService : public QObject {
 
  private:
   void initFromService();
+  void probeService(bool legacy, quint64 generation);
+  quint64 generation_ = 0;
+  QVariantMap pending_changes_;
   void setupWatcher();
   void disconnectPropertiesChanged();
   void setAvailable(bool value);

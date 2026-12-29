@@ -68,7 +68,6 @@ class QtNetworkManagerBackend final : public NetworkManagerBackend {
   };
 
   explicit QtNetworkManagerBackend(QObject* parent = nullptr);
-  ~QtNetworkManagerBackend() override;
 
   QtNetworkManagerBackend(const QtNetworkManagerBackend&) = delete;
   QtNetworkManagerBackend& operator=(const QtNetworkManagerBackend&) = delete;
@@ -123,7 +122,7 @@ class QtNetworkManagerBackend final : public NetworkManagerBackend {
                                      NetworkStats* stats);
   [[nodiscard]] static bool callNoReply(const QString& path, const QString& interface, const QString& method,
                                         const QVariantList& args = {});
-  void trackOperation(const QFuture<void>& future);
+  void trackOperation(const QFuture<QString>& future);
   void addAndActivate(const WifiNetwork& network, const QString& password);
 
   NetworkBackendState state_;
@@ -133,11 +132,9 @@ class QtNetworkManagerBackend final : public NetworkManagerBackend {
   QHash<QString, qint64> early_completions_;
   QTimer* poll_timer_{nullptr};
   QFutureWatcher<std::pair<NetworkBackendState, NetworkStats>>* watcher_{nullptr};
-  QList<QFutureWatcher<void>*> operation_watchers_;
   bool query_in_progress_{false};
   bool query_queued_{false};
   QHash<QString, quint64> previous_rx_bytes_;
   QHash<QString, quint64> previous_tx_bytes_;
   QHash<QString, qint64> previous_stat_time_ms_;
-  bool shutting_down_{false};
 };

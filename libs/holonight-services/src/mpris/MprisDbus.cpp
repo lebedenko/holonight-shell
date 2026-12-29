@@ -1,11 +1,13 @@
 #include "MprisDbus.h"
 
+#include "AsyncDbus.h"
+
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
-#include <QDBusInterface>
 #include <QDBusReply>
 #include <QMetaObject>
 #include <QObject>
+#include <QPointer>
 
 namespace {
 constexpr auto kMprisPath = "/org/mpris/MediaPlayer2";
@@ -34,13 +36,10 @@ QByteArray slotMemberName(const char* slot) {
 
 // ─── SystemMprisDBus ─────────────────────────────────────────────────────────
 
-QStringList SystemMprisDBus::listNames() {
-  auto* iface = QDBusConnection::sessionBus().interface();
-  if (iface == nullptr) {
-    return {};
-  }
-  const QDBusReply<QStringList> reply = iface->registeredServiceNames();
-  return reply.isValid() ? reply.value() : QStringList{};
+void SystemMprisDBus::listNames(QObject* owner, Names done) {
+  requestDbus<QStringList>(owner, QDBusConnection::sessionBus(), kDbusService, kDbusPath, kDbusIface, "ListNames", {},
+                           kCallTimeoutMs,
+                           [done](const auto& reply) { done(reply.isError() ? QStringList{} : reply.value()); });
 }
 
 bool SystemMprisDBus::connectNameOwnerChanged(QObject* receiver, const char* slot) {
@@ -49,21 +48,15 @@ bool SystemMprisDBus::connectNameOwnerChanged(QObject* receiver, const char* slo
                                                slot);
 }
 
-namespace {
-std::optional<QVariantMap> getAllProperties(const QString& service, const char* interface_name) {
-  QDBusInterface iface(service, QLatin1String(kMprisPath), QLatin1String(kPropsIface), QDBusConnection::sessionBus());
-  iface.setTimeout(SystemMprisDBus::kCallTimeoutMs);
-  const QDBusReply<QVariantMap> reply = iface.call(QStringLiteral("GetAll"), QLatin1String(interface_name));
-  return reply.isValid() ? std::optional<QVariantMap>(reply.value()) : std::nullopt;
-}
-}  // namespace
-
-QVariantMap SystemMprisDBus::getAllRootProperties(const QString& service) {
-  return getAllProperties(service, kRootIface).value_or(QVariantMap{});
-}
-
-std::optional<QVariantMap> SystemMprisDBus::getAllPlayerProperties(const QString& service) {
-  return getAllProperties(service, kPlayerIface);
+void SystemMprisDBus::readProperties(QObject* owner, const QString& service, bool root, Properties done) {
+  requestDbus<QVariantMap>(owner, QDBusConnection::sessionBus(), service, kMprisPath, kPropsIface, "GetAll",
+                           {QString::fromLatin1(root ? kRootIface : kPlayerIface)}, kCallTimeoutMs,
+                           [done](const auto& reply) {
+                             if (reply.isError())
+                               done(std::nullopt);
+                             else
+                               done(reply.value());
+                           });
 }
 
 bool SystemMprisDBus::connectPropertiesChanged(const QString& service, QObject* receiver, const char* slot) {
@@ -87,21 +80,18 @@ void SystemMprisDBus::disconnectSeeked(const QString& service, QObject* receiver
 }
 
 void SystemMprisDBus::asyncPlayPause(const QString& service) {
-  QDBusInterface iface(service, QLatin1String(kMprisPath), QLatin1String(kPlayerIface), QDBusConnection::sessionBus());
-  iface.setTimeout(kCallTimeoutMs);
-  iface.asyncCall(QStringLiteral("PlayPause"));
+  QDBusConnection::sessionBus().asyncCall(
+      QDBusMessage::createMethodCall(service, kMprisPath, kPlayerIface, "PlayPause"), kCallTimeoutMs);
 }
 
 void SystemMprisDBus::asyncNext(const QString& service) {
-  QDBusInterface iface(service, QLatin1String(kMprisPath), QLatin1String(kPlayerIface), QDBusConnection::sessionBus());
-  iface.setTimeout(kCallTimeoutMs);
-  iface.asyncCall(QStringLiteral("Next"));
+  QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(service, kMprisPath, kPlayerIface, "Next"),
+                                          kCallTimeoutMs);
 }
 
 void SystemMprisDBus::asyncPrevious(const QString& service) {
-  QDBusInterface iface(service, QLatin1String(kMprisPath), QLatin1String(kPlayerIface), QDBusConnection::sessionBus());
-  iface.setTimeout(kCallTimeoutMs);
-  iface.asyncCall(QStringLiteral("Previous"));
+  QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(service, kMprisPath, kPlayerIface, "Previous"),
+                                          kCallTimeoutMs);
 }
 
 // ─── FakeMprisDBus ───────────────────────────────────────────────────────────
@@ -169,7 +159,7 @@ void FakeMprisDBus::emitPlayerPropertiesChanged(const QString& service, const QV
   emitPropertiesChanged(service, QLatin1String(kPlayerIface), changed, invalidated);
 }
 
-QStringList FakeMprisDBus::listNames() { return player_properties_.keys(); }
+void FakeMprisDBus::listNames(QObject*, Names done) { done(player_properties_.keys()); }
 
 bool FakeMprisDBus::connectNameOwnerChanged(QObject* receiver, const char* slot) {
   name_owner_receiver_ = receiver;
@@ -177,20 +167,19 @@ bool FakeMprisDBus::connectNameOwnerChanged(QObject* receiver, const char* slot)
   return true;
 }
 
-QVariantMap FakeMprisDBus::getAllRootProperties(const QString& service) {
-  properties_requested_before_subscription_ =
-      properties_requested_before_subscription_ || !prop_receivers_.contains(service);
-  return root_properties_.value(service);
-}
-
-std::optional<QVariantMap> FakeMprisDBus::getAllPlayerProperties(const QString& service) {
-  properties_requested_before_subscription_ =
-      properties_requested_before_subscription_ || !prop_receivers_.contains(service);
-  ++get_all_player_properties_call_count_;
-  if (player_properties_read_failure_) {
-    return std::nullopt;
+void FakeMprisDBus::readProperties(QObject* owner, const QString& service, bool root, Properties done) {
+  properties_requested_before_subscription_ |= !prop_receivers_.contains(service);
+  std::optional<QVariantMap> result = root ? root_properties_.value(service) : player_properties_.value(service);
+  if (!root) {
+    ++get_all_player_properties_call_count_;
+    if (player_properties_read_failure_) result.reset();
   }
-  return player_properties_.value(service);
+  if (defer_reads)
+    replies.append([guard = QPointer<QObject>(owner), done, result] {
+      if (guard) done(result);
+    });
+  else
+    done(result);
 }
 
 bool FakeMprisDBus::connectPropertiesChanged(const QString& service, QObject* receiver, const char* slot) {

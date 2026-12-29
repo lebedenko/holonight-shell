@@ -7,6 +7,7 @@
 #include <QVariant>
 #include <QVariantMap>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -39,6 +40,26 @@ class DbusPropertyClient {
   virtual bool disconnectSignal(const QString& service, const QString& path, const QString& interface,
                                 const QString& signal, QObject* receiver, const char* slot) const = 0;
 
+  // In-memory clients can complete immediately. The system client always uses pending calls.
+  virtual void serviceRegisteredAsync(QObject*, const QString& service, std::function<void(bool)> done) const {
+    done(serviceRegistered(service));
+  }
+  virtual void allPropertiesAsync(QObject*, const QString& service, const QString& path, const QString& interface,
+                                  std::function<void(std::optional<QVariantMap>)> done) const {
+    done(allProperties(service, path, interface));
+  }
+  virtual void propertyAsync(QObject*, const QString& service, const QString& path, const QString& interface,
+                             const QString& name, std::function<void(std::optional<QVariant>)> done) const {
+    done(property(service, path, interface, name));
+  }
+  virtual void setPropertyAsync(QObject*, const QString& service, const QString& path, const QString& interface,
+                                const QString& name, const QVariant& value, std::function<void(bool)> done) const {
+    done(setProperty(service, path, interface, name, value));
+  }
+  virtual void upowerDevicesAsync(QObject*, std::function<void(std::optional<QList<QDBusObjectPath>>)> done) const {
+    done(upowerDevices());
+  }
+
  protected:
   DbusPropertyClient() = default;
 };
@@ -51,6 +72,15 @@ class QtDbusPropertyClient final : public DbusPropertyClient {
 
   static void setDbusConnection(const QDBusConnection& connection);
   static void resetDbusConnection();
+  void serviceRegisteredAsync(QObject* owner, const QString& service, std::function<void(bool)> done) const override;
+  void allPropertiesAsync(QObject* owner, const QString& service, const QString& path, const QString& interface,
+                          std::function<void(std::optional<QVariantMap>)> done) const override;
+  void propertyAsync(QObject* owner, const QString& service, const QString& path, const QString& interface,
+                     const QString& name, std::function<void(std::optional<QVariant>)> done) const override;
+  void setPropertyAsync(QObject* owner, const QString& service, const QString& path, const QString& interface,
+                        const QString& name, const QVariant& value, std::function<void(bool)> done) const override;
+  void upowerDevicesAsync(QObject* owner,
+                          std::function<void(std::optional<QList<QDBusObjectPath>>)> done) const override;
 
   [[nodiscard]] bool systemBusConnected() const override;
   [[nodiscard]] bool serviceRegistered(const QString& service) const override;
