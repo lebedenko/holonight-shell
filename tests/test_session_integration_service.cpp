@@ -8,9 +8,11 @@
 #include <QFile>
 #include <QMutex>
 #include <QProcessEnvironment>
+#include <QSemaphore>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QThread>
 #include <QThreadPool>
 #include <QVariantMap>
@@ -771,22 +773,42 @@ TEST(SessionIntegrationServiceTest, RefreshDispatchesDiagnosticsInParallelNotSeq
   EXPECT_TRUE(anyIntervalsOverlap(intervals));
 }
 
-TEST(SessionIntegrationServiceTest, DestructionWaitsForActiveRefreshWorkers) {
-  constexpr int kDelayMs = 100;
-  const ThreadPoolCapacityGuard pool_guard(7);
+TEST(SessionIntegrationServiceTest, ActiveRefreshOwnsInputsAfterServiceDestruction) {
+  struct Gate {
+    QSemaphore started;
+    QSemaphore resume;
+    QSemaphore timed_out;
+    QSemaphore destroyed;
+  };
+  struct BlockingProbe final : ISessionIntegrationBusProbe {
+    std::shared_ptr<Gate> gate = std::make_shared<Gate>();
 
-  auto timeline = std::make_shared<DelayTimeline>();
-  auto runner = std::make_unique<DelayingCommandRunner>(timeline, kDelayMs);
-  auto bus = std::make_unique<DelayingBusProbe>(timeline, kDelayMs);
-  auto service = std::make_unique<SessionIntegrationService>(std::move(runner), std::move(bus),
+    ~BlockingProbe() override { gate->destroyed.release(); }
+    bool isConnected() const override {
+      gate->started.release();
+      // Bound the wait so a blocking destructor fails the test without hanging the suite.
+      if (!gate->resume.tryAcquire(1, 5000)) {
+        gate->timed_out.release();
+      }
+      return false;
+    }
+    QString ownerForName(const QString&) const override { return {}; }
+    QStringList registeredNames() const override { return {}; }
+  };
+
+  auto bus = std::make_unique<BlockingProbe>();
+  const auto gate = bus->gate;
+  auto service = std::make_unique<SessionIntegrationService>(std::make_unique<FakeCommandRunner>(), std::move(bus),
                                                              baseEnvironment(QStringLiteral("/tmp")), QStringList{});
-
+  QSignalSpy changes(service.get(), &SessionIntegrationService::diagnosticsChanged);
   service->refresh();
-  QElapsedTimer elapsed;
-  elapsed.start();
+  ASSERT_TRUE(gate->started.tryAcquire(1, 5000));
   service.reset();
-
-  EXPECT_GE(elapsed.elapsed(), kDelayMs / 2);
+  EXPECT_EQ(gate->destroyed.available(), 0);
+  gate->resume.release();
+  ASSERT_TRUE(QTest::qWaitFor([&] { return gate->destroyed.available() == 1; }, 5000));
+  EXPECT_EQ(gate->timed_out.available(), 0);
+  EXPECT_TRUE(changes.isEmpty());
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)

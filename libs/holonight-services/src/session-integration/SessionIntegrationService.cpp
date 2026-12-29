@@ -145,12 +145,6 @@ SessionIntegrationService::SessionIntegrationService(std::unique_ptr<ISessionInt
       environment_(environment),
       application_dirs_(std::move(application_dirs)) {}
 
-SessionIntegrationService::~SessionIntegrationService() {
-  if (refresh_watcher_ != nullptr) {
-    refresh_watcher_->future().waitForFinished();
-  }
-}
-
 void SessionIntegrationService::refresh() {
   if (refresh_in_progress_) {
     refresh_pending_ = true;
@@ -158,15 +152,16 @@ void SessionIntegrationService::refresh() {
   }
   setRefreshInProgress(true);
 
-  using DiagFn = QVariantList (SessionIntegrationService::*)() const;
+  const Diagnostics inputs{command_runner_, bus_probe_, environment_, application_dirs_, expected_cursor_theme_};
+  using DiagFn = QVariantList (Diagnostics::*)() const;
   static constexpr std::array<DiagFn, 7> kDiagnosticFns{
-      &SessionIntegrationService::addProcessEnvironmentDiagnostics,
-      &SessionIntegrationService::addSystemdEnvironmentDiagnostics,
-      &SessionIntegrationService::addDbusActivationDiagnostics,
-      &SessionIntegrationService::addXdgMenuDiagnostics,
-      &SessionIntegrationService::addKdeCacheDiagnostics,
-      &SessionIntegrationService::addMimeDiagnostics,
-      &SessionIntegrationService::addPortalAndDesktopServiceDiagnostics,
+      &Diagnostics::addProcessEnvironmentDiagnostics,
+      &Diagnostics::addSystemdEnvironmentDiagnostics,
+      &Diagnostics::addDbusActivationDiagnostics,
+      &Diagnostics::addXdgMenuDiagnostics,
+      &Diagnostics::addKdeCacheDiagnostics,
+      &Diagnostics::addMimeDiagnostics,
+      &Diagnostics::addPortalAndDesktopServiceDiagnostics,
   };
 
   // QtFuture::whenAll(begin, end) over QFuture<QVariantList> returns
@@ -175,11 +170,10 @@ void SessionIntegrationService::refresh() {
   // match that wrapped-list type, not the per-diagnostic result type.
   using CombinedFuture = QList<QFuture<QVariantList>>;
   auto* watcher = new QFutureWatcher<CombinedFuture>(this);
-  refresh_watcher_ = watcher;
   QList<QFuture<QVariantList>> futures;
   futures.reserve(kDiagnosticFns.size());
   for (DiagFn diag_fn : kDiagnosticFns) {
-    futures.append(QtConcurrent::run([this, diag_fn] { return (this->*diag_fn)(); }));
+    futures.append(QtConcurrent::run([inputs, diag_fn] { return (inputs.*diag_fn)(); }));
   }
   watcher->setFuture(QtFuture::whenAll(futures.begin(), futures.end()));
   connect(watcher, &QFutureWatcher<CombinedFuture>::finished, this, [this, watcher] {
@@ -189,7 +183,6 @@ void SessionIntegrationService::refresh() {
     }
     addLastRebuildDiagnostics();  // unchanged: reads last_rebuild_steps_, main-thread only
     overall_status_ = deriveOverallStatus();
-    refresh_watcher_ = nullptr;
     watcher->deleteLater();
     setRefreshInProgress(false);
     emit diagnosticsChanged();
@@ -200,13 +193,10 @@ void SessionIntegrationService::refresh() {
 }
 
 void SessionIntegrationService::setExpectedCursorTheme(QString cursor_theme) {
-  {
-    const QMutexLocker locker(&expected_cursor_mutex_);
-    if (expected_cursor_theme_ == cursor_theme) {
-      return;
-    }
-    expected_cursor_theme_ = std::move(cursor_theme);
+  if (expected_cursor_theme_ == cursor_theme) {
+    return;
   }
+  expected_cursor_theme_ = std::move(cursor_theme);
   refresh();
 }
 
@@ -256,7 +246,7 @@ QVariantMap SessionIntegrationService::addDiagnostic(const QString& diagnostic_i
   return row;
 }
 
-QVariantList SessionIntegrationService::addProcessEnvironmentDiagnostics() const {
+QVariantList SessionIntegrationService::Diagnostics::addProcessEnvironmentDiagnostics() const {
   QVariantList rows;
   for (const auto* variable : kRequiredEnvironment) {
     const QString name = QString::fromLatin1(variable);
@@ -273,11 +263,7 @@ QVariantList SessionIntegrationService::addProcessEnvironmentDiagnostics() const
                         : QStringLiteral("The shell process has this desktop-session variable.")));
   }
   const QString active_cursor = envValue(QStringLiteral("XCURSOR_THEME"));
-  QString expected_cursor;
-  {
-    const QMutexLocker locker(&expected_cursor_mutex_);
-    expected_cursor = expected_cursor_theme_;
-  }
+  const QString& expected_cursor = expected_cursor_theme_;
   const bool cursor_matches = !expected_cursor.isEmpty() && active_cursor == expected_cursor;
   rows.append(
       addDiagnostic(QStringLiteral("cursor-theme"), QStringLiteral("Session cursor theme"),
@@ -311,7 +297,7 @@ QVariantList SessionIntegrationService::addProcessEnvironmentDiagnostics() const
   return rows;
 }
 
-QVariantList SessionIntegrationService::addSystemdEnvironmentDiagnostics() const {
+QVariantList SessionIntegrationService::Diagnostics::addSystemdEnvironmentDiagnostics() const {
   QVariantList rows;
   if (!command_runner_->executableExists(QStringLiteral("systemctl"))) {
     rows.append(addDiagnostic(QStringLiteral("systemd-user-env"), QStringLiteral("systemd user environment"),
@@ -355,7 +341,7 @@ QVariantList SessionIntegrationService::addSystemdEnvironmentDiagnostics() const
   return rows;
 }
 
-QVariantList SessionIntegrationService::addDbusActivationDiagnostics() const {
+QVariantList SessionIntegrationService::Diagnostics::addDbusActivationDiagnostics() const {
   QVariantList rows;
   const QString bus_address = envValue(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"));
   rows.append(addDiagnostic(QStringLiteral("dbus-activation-address"), QStringLiteral("D-Bus session bus"),
@@ -386,7 +372,7 @@ QVariantList SessionIntegrationService::addDbusActivationDiagnostics() const {
   return rows;
 }
 
-QVariantList SessionIntegrationService::addXdgMenuDiagnostics() const {
+QVariantList SessionIntegrationService::Diagnostics::addXdgMenuDiagnostics() const {
   const QString prefix = envValue(QStringLiteral("XDG_MENU_PREFIX"));
   const QString selected = prefix + QStringLiteral("applications.menu");
   const QStringList menu_dirs = xdgMenuSearchPaths();
@@ -416,7 +402,7 @@ QVariantList SessionIntegrationService::addXdgMenuDiagnostics() const {
   return rows;
 }
 
-QVariantList SessionIntegrationService::addKdeCacheDiagnostics() const {
+QVariantList SessionIntegrationService::Diagnostics::addKdeCacheDiagnostics() const {
   if (!command_runner_->executableExists(QStringLiteral("kbuildsycoca6"))) {
     return {
         addDiagnostic(QStringLiteral("kde-sycoca"), QStringLiteral("KDE application cache"), QStringLiteral("info"),
@@ -451,7 +437,7 @@ QVariantList SessionIntegrationService::addKdeCacheDiagnostics() const {
   };
 }
 
-QVariantList SessionIntegrationService::addMimeDiagnostics() const {
+QVariantList SessionIntegrationService::Diagnostics::addMimeDiagnostics() const {
   QVariantList rows;
   struct RoleCheck {
     QString id;
@@ -542,7 +528,7 @@ QVariantList SessionIntegrationService::addMimeDiagnostics() const {
   return rows;
 }
 
-QVariantList SessionIntegrationService::addPortalAndDesktopServiceDiagnostics() const {
+QVariantList SessionIntegrationService::Diagnostics::addPortalAndDesktopServiceDiagnostics() const {
   if (!bus_probe_->isConnected()) {
     return {
         addDiagnostic(QStringLiteral("dbus-session-services"), QStringLiteral("D-Bus desktop services"),
@@ -638,9 +624,11 @@ void SessionIntegrationService::addLastRebuildDiagnostics() {
   }
 }
 
-QString SessionIntegrationService::envValue(const QString& name) const { return environment_.value(name).trimmed(); }
+QString SessionIntegrationService::Diagnostics::envValue(const QString& name) const {
+  return environment_.value(name).trimmed();
+}
 
-QStringList SessionIntegrationService::xdgMenuSearchPaths() const {
+QStringList SessionIntegrationService::Diagnostics::xdgMenuSearchPaths() const {
   QStringList paths;
   const QString config_home = envValue(QStringLiteral("XDG_CONFIG_HOME")).isEmpty()
                                   ? QDir::homePath() + QStringLiteral("/.config")
@@ -658,7 +646,7 @@ QStringList SessionIntegrationService::xdgMenuSearchPaths() const {
   return paths;
 }
 
-QStringList SessionIntegrationService::discoverApplicationMenus(const QStringList& menu_dirs) {
+QStringList SessionIntegrationService::Diagnostics::discoverApplicationMenus(const QStringList& menu_dirs) {
   QStringList menus;
   for (const QString& dir_path : menu_dirs) {
     QDir dir(dir_path);
@@ -672,7 +660,7 @@ QStringList SessionIntegrationService::discoverApplicationMenus(const QStringLis
   return menus;
 }
 
-QString SessionIntegrationService::xdgCacheHome() const {
+QString SessionIntegrationService::Diagnostics::xdgCacheHome() const {
   const QString cache_home = envValue(QStringLiteral("XDG_CACHE_HOME"));
   return cache_home.isEmpty() ? QDir::homePath() + QStringLiteral("/.cache") : cache_home;
 }

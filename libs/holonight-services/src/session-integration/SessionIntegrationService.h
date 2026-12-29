@@ -1,7 +1,5 @@
 #pragma once
 
-#include <QFutureWatcher>
-#include <QMutex>
 #include <QObject>
 #include <QProcessEnvironment>
 #include <QQmlEngine>
@@ -85,7 +83,6 @@ class SessionIntegrationService : public QObject {
                             std::unique_ptr<ISessionIntegrationBusProbe> bus_probe,
                             const QProcessEnvironment& environment, QStringList application_dirs,
                             QObject* parent = nullptr);
-  ~SessionIntegrationService() override;
 
   SessionIntegrationService(const SessionIntegrationService&) = delete;
   SessionIntegrationService& operator=(const SessionIntegrationService&) = delete;
@@ -114,24 +111,31 @@ class SessionIntegrationService : public QObject {
                                                  const QString& status, const QString& observed,
                                                  const QString& expected, const QString& detail,
                                                  const QString& command = {});
-  [[nodiscard]] QVariantList addProcessEnvironmentDiagnostics() const;
-  [[nodiscard]] QVariantList addSystemdEnvironmentDiagnostics() const;
-  [[nodiscard]] QVariantList addDbusActivationDiagnostics() const;
-  [[nodiscard]] QVariantList addXdgMenuDiagnostics() const;
-  [[nodiscard]] QVariantList addKdeCacheDiagnostics() const;
-  [[nodiscard]] QVariantList addMimeDiagnostics() const;
-  [[nodiscard]] QVariantList addPortalAndDesktopServiceDiagnostics() const;
+  struct Diagnostics {
+    std::shared_ptr<ISessionIntegrationCommandRunner> command_runner_;
+    std::shared_ptr<ISessionIntegrationBusProbe> bus_probe_;
+    QProcessEnvironment environment_;
+    QStringList application_dirs_;
+    QString expected_cursor_theme_;
+    [[nodiscard]] QVariantList addProcessEnvironmentDiagnostics() const;
+    [[nodiscard]] QVariantList addSystemdEnvironmentDiagnostics() const;
+    [[nodiscard]] QVariantList addDbusActivationDiagnostics() const;
+    [[nodiscard]] QVariantList addXdgMenuDiagnostics() const;
+    [[nodiscard]] QVariantList addKdeCacheDiagnostics() const;
+    [[nodiscard]] QVariantList addMimeDiagnostics() const;
+    [[nodiscard]] QVariantList addPortalAndDesktopServiceDiagnostics() const;
+    [[nodiscard]] QString envValue(const QString& name) const;
+    [[nodiscard]] QStringList xdgMenuSearchPaths() const;
+    [[nodiscard]] static QStringList discoverApplicationMenus(const QStringList& menu_dirs);
+    [[nodiscard]] QString xdgCacheHome() const;
+  };
   void addLastRebuildDiagnostics();
-  [[nodiscard]] QString envValue(const QString& name) const;
-  [[nodiscard]] QStringList xdgMenuSearchPaths() const;
-  [[nodiscard]] static QStringList discoverApplicationMenus(const QStringList& menu_dirs);
-  [[nodiscard]] QString xdgCacheHome() const;
   [[nodiscard]] QString deriveOverallStatus() const;
   void setRefreshInProgress(bool val);
   void setRebuildInProgress(bool val);
 
-  std::unique_ptr<ISessionIntegrationCommandRunner> command_runner_;
-  std::unique_ptr<ISessionIntegrationBusProbe> bus_probe_;
+  std::shared_ptr<ISessionIntegrationCommandRunner> command_runner_;
+  std::shared_ptr<ISessionIntegrationBusProbe> bus_probe_;
   QProcessEnvironment environment_;
   QStringList application_dirs_;
   QVector<ApplicationCacheRebuildStep> last_rebuild_steps_;
@@ -142,7 +146,5 @@ class SessionIntegrationService : public QObject {
   bool refresh_in_progress_{false};
   bool refresh_pending_{false};
   QString expected_cursor_theme_;
-  mutable QMutex expected_cursor_mutex_;
   bool rebuild_in_progress_{false};
-  QFutureWatcher<QList<QFuture<QVariantList>>>* refresh_watcher_{nullptr};
 };
