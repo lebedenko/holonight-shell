@@ -131,7 +131,7 @@ class FakeNetworkManagerBackend final : public NetworkManagerBackend {
 TEST(NetworkService, DetectsVpnConnectionTypes) {
   EXPECT_TRUE(isVpnConnectionType(QStringLiteral("vpn")));
   EXPECT_TRUE(isVpnConnectionType(QStringLiteral("wireguard")));
-  EXPECT_TRUE(isVpnConnectionType(QStringLiteral("tun")));
+  EXPECT_FALSE(isVpnConnectionType(QStringLiteral("tun")));
   EXPECT_FALSE(isVpnConnectionType(QStringLiteral("802-3-ethernet")));
   EXPECT_FALSE(isVpnConnectionType(QStringLiteral("802-11-wireless")));
   EXPECT_FALSE(isVpnConnectionType(QString()));
@@ -220,6 +220,22 @@ TEST(NetworkService, BuildsNoPrimaryConnectionStateUpdate) {
   EXPECT_TRUE(update.access_point_path->isEmpty());
   ASSERT_TRUE(update.vpn_active.has_value());
   EXPECT_FALSE(*update.vpn_active);
+}
+
+TEST(NetworkService, VirtualMachineTapDoesNotIndicateVpnUnlessVpnIsActive) {
+  NetworkQuerySnapshot snapshot{
+      .online = true,
+      .primary_connection_path = QStringLiteral("/active/wired"),
+      .connection_type = QStringLiteral("802-3-ethernet"),
+      .active_connection_types =
+          QList<QString>{QStringLiteral("802-3-ethernet"), QStringLiteral("loopback"), QStringLiteral("bridge"),
+                         QStringLiteral("bridge"), QStringLiteral("tun")},
+  };
+
+  EXPECT_EQ(buildNetworkStateUpdate(snapshot).vpn_active, false);
+
+  snapshot.active_connection_types->append(QStringLiteral("vpn"));
+  EXPECT_EQ(buildNetworkStateUpdate(snapshot).vpn_active, true);
 }
 
 TEST(NetworkService, BuildsWiredConnectionStateUpdateWithVpn) {

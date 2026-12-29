@@ -245,6 +245,22 @@ TEST(NotificationService, defaultActionInvocationEmitsAndClosesNonResident) {
   EXPECT_EQ(service.rowCount(), 0);
 }
 
+TEST(NotificationService, shellToastUsesBundledIconOnlyForShellIdentity) {
+  NotificationService service(nullptr, nullptr);
+  auto data = makeNotif("DP-1");
+  auto* groups = service.toastGroupsForMonitor(data.monitor_name);
+  data.app_name = "HoloNight Shell";
+  data.app_icon = "holonight-shell";
+  service.addOrReplace(data);
+  ASSERT_EQ(groups->rowCount(), 1);
+  const auto preview = groups->index(0, 0).data(NotificationService::PreviewRole).toMap();
+  EXPECT_EQ(preview.value("appIcon").toString(), "qrc:/HolonightShell/holonight-shell.svg");
+
+  data.app_name = "Other";
+  service.addOrReplace(data);
+  EXPECT_EQ(service.index(1, 0).data(NotificationService::AppIconRole).toString(), data.app_icon);
+}
+
 TEST(NotificationService, bluetoothToastPreviewAndMembersKeepDeviceIcons) {
   NotificationService service(nullptr, nullptr);
   auto data = makeNotif("DP-1");
@@ -302,6 +318,27 @@ TEST(NotificationService, toastGroupsUseAppIdentityAndMonitorAtCapacity) {
   service.dismiss(first_id);
   EXPECT_EQ(row.data(NotificationService::GroupIdRole).toUInt(), first_id);
   EXPECT_EQ(row.data(NotificationService::MemberCountRole).toInt(), 1);
+}
+
+TEST(NotificationService, replacementRecolorsGroupPreviewAndNewestMember) {
+  NotificationService service(nullptr, nullptr);
+  auto data = makeNotif(QStringLiteral("DP-1"));
+  data.app_name = QStringLiteral("Chat");
+  auto* groups = service.toastGroupsForMonitor(data.monitor_name);
+  service.addOrReplace(data);
+  data.category = QStringLiteral("im");
+  data.id = service.addOrReplace(data);
+  const auto previewAccent = [groups] {
+    return groups->index(0, 0).data(NotificationService::PreviewRole).toMap().value(QStringLiteral("accentKind"));
+  };
+  EXPECT_EQ(previewAccent().toString(), QStringLiteral("violet"));
+  data.category = QStringLiteral("x-holonight.agent.activity");
+  EXPECT_EQ(service.addOrReplace(data), data.id);
+  EXPECT_EQ(previewAccent().toString(), QStringLiteral("blue"));
+  auto* members = groups->index(0, 0).data(NotificationService::MembersRole).value<QAbstractItemModel*>();
+  ASSERT_NE(members, nullptr);
+  EXPECT_EQ(members->index(0, 0).data(NotificationService::AccentKindRole).toString(), QStringLiteral("blue"));
+  EXPECT_EQ(members->index(1, 0).data(NotificationService::AccentKindRole).toString(), QStringLiteral("cyan"));
 }
 
 TEST(NotificationService, criticalPreemptionAndFifoPromotionOperateOnGroups) {

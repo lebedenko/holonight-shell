@@ -22,8 +22,8 @@ static constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
 static constexpr uint kNmStateConnectedGlobal = 70;
 
 bool isVpnConnectionType(const QString& connection_type) {
-  return connection_type == QLatin1String("vpn") || connection_type == QLatin1String("wireguard") ||
-         connection_type == QLatin1String("tun");
+  // NetworkManager also reports virtual machine TAP interfaces as "tun".
+  return connection_type == QLatin1String("vpn") || connection_type == QLatin1String("wireguard");
 }
 
 QList<QDBusObjectPath> activeConnectionPaths(const QVariant& value) {

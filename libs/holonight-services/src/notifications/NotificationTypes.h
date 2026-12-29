@@ -15,7 +15,7 @@ enum class NotifUrgency : uint8_t { Low = 0, Normal = 1, Critical = 2 };
 // freedesktop close reason codes (notification-spec v1.2).
 enum class NotifCloseReason : uint8_t { Expired = 1, Dismissed = 2, Closed = 3 };
 
-enum class NotifAccentKind : uint8_t { Cyan, Violet, Critical };
+enum class NotifAccentKind : uint8_t { Cyan, Violet, Blue, Critical };
 
 enum class NotifLifecycle : uint8_t { Visible, Queued, Closed };
 
@@ -53,6 +53,7 @@ struct NotificationData {
 };
 
 struct NotificationHistoryItem {
+  QString history_id;  // Session-local, never serialized.
   uint32_t id{0};
   QString app_name;
   QString summary;
@@ -66,11 +67,8 @@ struct NotificationHistoryItem {
   QList<NotifAction> actions;
 };
 
-// Encodes the three-way accent rule (REQ-F-035/036/037):
-//   urgency == Critical                                  -> Critical
-//   category begins with "im."/"call."/"presence."       -> Violet
-//   otherwise                                            -> Cyan
-[[nodiscard]] NotifAccentKind accentForData(const NotificationData& data);
+// Critical urgency takes priority over agent activity, then chat metadata.
+[[nodiscard]] NotifAccentKind accentForData(const NotificationData& data, bool chat_app = false);
 
 // Applies the expire_timeout policy (REQ-F-014/015/016):
 //   expire_timeout  > 0                       -> expire_timeout

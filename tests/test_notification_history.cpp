@@ -174,6 +174,50 @@ TEST(NotificationServiceHistory, closePersistsBoundedHistoryInMemory) {
   qunsetenv("XDG_STATE_HOME");
 }
 
+TEST(NotificationServiceHistory, SavedShellWarningsUseBundledIconWithoutReplacingBatteryArtwork) {
+  QTemporaryDir config_dir;
+  QTemporaryDir state_dir;
+  ASSERT_TRUE(config_dir.isValid());
+  ASSERT_TRUE(state_dir.isValid());
+  qputenv("XDG_CONFIG_HOME", config_dir.path().toUtf8());
+  qputenv("XDG_STATE_HOME", state_dir.path().toUtf8());
+  const auto restore = qScopeGuard([] {
+    qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_STATE_HOME");
+  });
+  writeFile(config_dir.filePath("holonight/config.toml"), "[notifications.history]\nenabled = true\n");
+  ConfigService config;
+  auto warning = makeHistoryItem("No idle daemon detected", {});
+  warning.app_name = "HoloNight Shell";
+  warning.app_icon.clear();
+  warning.timestamp_ms = QDateTime::currentMSecsSinceEpoch();
+  auto battery = warning;
+  battery.id = 2;
+  battery.summary = "Low battery";
+  battery.app_icon = "battery-low";
+  {
+    NotificationStore store(config.notificationHistory());
+    store.persist({battery, warning});
+  }
+
+  const QString icon = QStringLiteral("qrc:/HolonightShell/holonight-shell.svg");
+  {
+    NotificationService service(&config, nullptr);
+    EXPECT_EQ(service.recentHistory(1).value(0).toMap().value("appIcon").toString(), icon);
+    EXPECT_EQ(service.recentHistoryGrouped(1).value(0).toMap().value("appIcon").toString(), icon);
+    const auto group = service.historyByDay().value(0).toMap();
+    EXPECT_EQ(group.value("appIcon").toString(), icon);
+    const auto members = group.value("members").toList();
+    ASSERT_EQ(members.size(), 2);
+    EXPECT_EQ(members.first().toMap().value("appIcon").toString(), icon);
+    EXPECT_EQ(members.last().toMap().value("appIcon").toString(), battery.app_icon);
+  }
+  NotificationStore store(config.notificationHistory());
+  const auto saved = store.load();
+  ASSERT_EQ(saved.size(), 2);
+  EXPECT_TRUE(saved.last().app_icon.isEmpty());
+}
+
 TEST(NotificationServiceHistory, BluetoothMembersRetainIconsAfterReload) {
   QTemporaryDir config_dir;
   QTemporaryDir state_dir;
@@ -259,4 +303,114 @@ TEST(NotificationServiceHistory, ClearUpdatesReadHistoryAndPersistsWithoutDismis
   }
   NotificationService reopened(&config, nullptr);
   EXPECT_TRUE(reopened.historyByDay().isEmpty());
+}
+
+TEST(NotificationServiceHistory, RecentHistoryPreservesIndividualEntriesAndNewestFirstTies) {
+  QTemporaryDir config_dir;
+  QTemporaryDir state_dir;
+  ASSERT_TRUE(config_dir.isValid());
+  ASSERT_TRUE(state_dir.isValid());
+  qputenv("XDG_CONFIG_HOME", config_dir.path().toUtf8());
+  qputenv("XDG_STATE_HOME", state_dir.path().toUtf8());
+  const auto restore = qScopeGuard([] {
+    qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_STATE_HOME");
+  });
+  writeFile(config_dir.filePath("holonight/config.toml"),
+            "[notifications.history]\nenabled = true\npersist_body = true\n");
+  ConfigService config;
+  auto first = makeHistoryItem("First", "First body");
+  first.app_name = "Ghostty";
+  first.timestamp_ms = QDateTime::currentMSecsSinceEpoch();
+  auto older = makeHistoryItem("Older", {});
+  older.timestamp_ms = first.timestamp_ms - 1000;
+  auto last = first;
+  last.summary = "Last";
+  last.body = "Line one\nLine two";
+  last.app_icon.clear();
+  {
+    NotificationStore store(config.notificationHistory());
+    store.persist({first, older, last});
+  }
+  NotificationService service(&config, nullptr);
+  EXPECT_TRUE(service.recentHistory(-1).isEmpty());
+  EXPECT_TRUE(service.recentHistory(0).isEmpty());
+  const auto entries = service.recentHistory(10);
+  ASSERT_EQ(entries.size(), 3);
+  EXPECT_EQ(service.recentHistory(2), entries.first(2));
+  const QVariantMap expected{{"appName", last.app_name},
+                             {"appIcon", last.app_icon},
+                             {"latestSummary", last.summary},
+                             {"latestBody", last.body},
+                             {"latestTimestampMs", last.timestamp_ms}};
+  EXPECT_EQ(entries.front().toMap(), expected);
+  EXPECT_EQ(entries.at(1).toMap().value("appIcon").toString(), first.app_icon);
+  EXPECT_EQ(entries.at(1).toMap().value("latestSummary").toString(), first.summary);
+  EXPECT_EQ(entries.back().toMap().value("latestSummary").toString(), older.summary);
+  service.clearHistory();
+  EXPECT_TRUE(service.recentHistory(3).isEmpty());
+}
+
+TEST(NotificationServiceHistory, SelectiveRemovalUsesStableSnapshotIdsAndLeavesToastsAlone) {
+  QTemporaryDir config_dir;
+  QTemporaryDir state_dir;
+  ASSERT_TRUE(config_dir.isValid());
+  ASSERT_TRUE(state_dir.isValid());
+  qputenv("XDG_CONFIG_HOME", config_dir.path().toUtf8());
+  qputenv("XDG_STATE_HOME", state_dir.path().toUtf8());
+  const auto restore = qScopeGuard([] {
+    qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_STATE_HOME");
+  });
+  writeFile(config_dir.filePath("holonight/config.toml"), "[notifications.history]\nenabled = true\n");
+  ConfigService config;
+  {
+    auto first = makeHistoryItem("First", {});
+    first.timestamp_ms = QDateTime::currentMSecsSinceEpoch();
+    auto second = first;
+    second.summary = "Second";
+    auto yesterday = first;
+    yesterday.timestamp_ms = QDateTime::currentDateTime().addDays(-1).toMSecsSinceEpoch();
+    NotificationStore store(config.notificationHistory());
+    store.persist({yesterday, first, second});
+  }
+  {
+    NotificationService service(&config, nullptr);
+    const auto members = [&] { return service.historyByDay().value(0).toMap().value("members").toList(); };
+    const auto id = [](const QVariant& member) { return member.toMap().value("historyId").toString(); };
+    const auto snapshot = members();
+    ASSERT_EQ(snapshot.size(), 2);
+    const auto newest = id(snapshot.front());
+    const auto oldest = id(snapshot.back());
+    ASSERT_FALSE(newest.isEmpty());
+    ASSERT_NE(oldest, newest);
+    service.removeHistoryEntries({newest});
+    ASSERT_EQ(members().size(), 1);
+    EXPECT_EQ(id(members().front()), oldest);
+    EXPECT_EQ(service.historyByDay().front().toMap().value("latestSummary").toString(), "First");
+
+    service.requestClose(service.addOrReplace(makeHistoryNotif("Third")));
+    const auto third = id(members().front());
+    service.requestClose(service.addOrReplace(makeHistoryNotif("New arrival")));
+    const auto live = service.addOrReplace(makeHistoryNotif("Active"));
+    ASSERT_EQ(service.unreadCount(), 2);
+    QSignalSpy changed(&service, &NotificationService::historyChanged);
+    QSignalSpy unread(&service, &NotificationService::unreadCountChanged);
+    QSignalSpy closed(&service, &NotificationService::notificationClosed);
+    service.removeHistoryEntries({oldest, third, third, newest, "unknown"});
+    service.removeHistoryEntries({oldest, third});
+    service.removeHistoryEntries({});
+    EXPECT_EQ(changed.count(), 1);
+    EXPECT_EQ(unread.count(), 1);
+    EXPECT_EQ(service.unreadCount(), 1);
+    EXPECT_EQ(closed.count(), 0);
+    EXPECT_EQ(service.rowCount(), 1);
+    EXPECT_EQ(service.index(0).data(NotificationService::NotifIdRole).toUInt(), live);
+  }
+  NotificationService reopened(&config, nullptr);
+  const auto groups = reopened.historyByDay();
+  ASSERT_EQ(groups.size(), 2);
+  EXPECT_EQ(groups.front().toMap().value("latestSummary").toString(), "New arrival");
+  EXPECT_EQ(groups.back().toMap().value("latestSummary").toString(), "First");
+  EXPECT_EQ(reopened.recentHistory(10).size(), 2);
 }

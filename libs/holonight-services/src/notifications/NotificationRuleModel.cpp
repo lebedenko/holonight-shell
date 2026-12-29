@@ -162,10 +162,22 @@ DesktopEntry NotificationRuleModel::displayDesktopEntry(const AppNotificationRul
     }
   }
 
+  return uniqueEntryForAppName(rule.app_name);
+}
+
+bool NotificationRuleModel::isChatApp(const NotificationData& data) const {
+  const QString id = normalizedDesktopEntryId(data.hints.value(QStringLiteral("desktop-entry")).toString());
+  const DesktopEntry entry = id.isEmpty() ? uniqueEntryForAppName(data.app_name) : desktop_entries_.value(id);
+  const QStringList categories = entry.categories.split(QLatin1Char(';'));
+  return categories.contains(QStringLiteral("Chat")) || categories.contains(QStringLiteral("InstantMessaging")) ||
+         categories.contains(QStringLiteral("IRCClient"));
+}
+
+DesktopEntry NotificationRuleModel::uniqueEntryForAppName(const QString& app_name) const {
   DesktopEntry matched_entry;
   QSet<QString> seen_desktop_files;
   for (const DesktopEntry& entry : desktop_entries_) {
-    if (seen_desktop_files.contains(entry.desktop_file) || !desktopEntryMatchesAppName(entry, rule.app_name)) {
+    if (seen_desktop_files.contains(entry.desktop_file) || !desktopEntryMatchesAppName(entry, app_name)) {
       continue;
     }
     seen_desktop_files.insert(entry.desktop_file);

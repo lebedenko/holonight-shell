@@ -16,6 +16,8 @@ add_library(holonight_app STATIC
     app/ResourceMonitorService.cpp
     app/ShellApplication.h
     app/ShellApplication.cpp
+    app/NotificationSettings.h
+    app/NotificationSettings.cpp
     app/SettingsNavigationService.h
     app/SettingsNavigationService.cpp
 )
@@ -175,6 +177,10 @@ install(TARGETS holonight-shell DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(
     FILES ${PROJECT_SOURCE_DIR}/data/applications/org.holonight.Shell.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+)
+install(
+    FILES ${PROJECT_SOURCE_DIR}/assets/holonight-shell.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
 )
 install(
     FILES ${PROJECT_SOURCE_DIR}/data/xdg-desktop-portal/holonight-portals.conf

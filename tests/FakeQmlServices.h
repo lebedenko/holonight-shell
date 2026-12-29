@@ -1034,7 +1034,40 @@ class FakeNotificationService : public QObject {
     Q_EMIT historyChanged();
   }
   Q_INVOKABLE QVariantList historyByDay() const { return history_groups_; }
-  Q_INVOKABLE void clearHistory() { setHistoryGroups({}); }
+  Q_INVOKABLE void setRecentHistory(QVariantList entries) {
+    recent_history_ = std::move(entries);
+    Q_EMIT historyChanged();
+  }
+  [[nodiscard]] Q_INVOKABLE QVariantList recentHistory(int max_items) const {
+    return max_items > 0 ? recent_history_.mid(0, max_items) : QVariantList{};
+  }
+  Q_INVOKABLE void removeHistoryEntries(const QStringList& ids) {
+    const auto selected = [&ids](const QVariant& entry) {
+      return ids.contains(entry.toMap().value("historyId").toString());
+    };
+    QVariantList remaining;
+    for (const auto& entry : std::as_const(history_groups_)) {
+      auto group = entry.toMap();
+      auto members = group.value("members").toList();
+      if (members.removeIf(selected)) {
+        if (members.isEmpty()) {
+          continue;
+        }
+        group.insert(members.front().toMap());
+        group["members"] = members;
+        group["totalCount"] = members.size();
+      }
+      remaining.append(group);
+    }
+    if (remaining != history_groups_) {
+      recent_history_.removeIf(selected);
+      setHistoryGroups(remaining);
+    }
+  }
+  Q_INVOKABLE void clearHistory() {
+    recent_history_.clear();
+    setHistoryGroups({});
+  }
 
   [[nodiscard]] Q_INVOKABLE QVariantList recentHistoryGrouped(int max_groups) const {
     if (max_groups >= history_groups_.size()) {
@@ -1079,6 +1112,7 @@ class FakeNotificationService : public QObject {
   int unread_count_{0};
   QString unread_app_names_;
   QVariantList history_groups_;
+  QVariantList recent_history_;
   uint32_t last_action_id_{0};
   QString last_action_key_;
   uint32_t last_dismiss_id_{0};

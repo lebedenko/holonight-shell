@@ -44,6 +44,7 @@ class NotificationRuleModel : public QAbstractListModel {
   // Called on every Notify() arrival with a non-empty app_name.
   void ensureApp(const QString& app_name);
   void ensureApp(const NotificationData& data);
+  [[nodiscard]] bool isChatApp(const NotificationData& data) const;
 
   // Reference for the filter pipeline — passed to evaluateFilter() on each notification.
   [[nodiscard]] const QList<AppNotificationRule>& rules() const { return rules_; }
@@ -60,6 +61,7 @@ class NotificationRuleModel : public QAbstractListModel {
 
  private:
   void persist(const QString& action) const;
+  [[nodiscard]] DesktopEntry uniqueEntryForAppName(const QString& app_name) const;
   [[nodiscard]] DesktopEntry displayDesktopEntry(const AppNotificationRule& rule) const;
   static QHash<QString, DesktopEntry> desktopEntriesById(const QVector<DesktopEntry>& entries);
   static QList<AppNotificationRule> boundedRules(QList<AppNotificationRule> rules);

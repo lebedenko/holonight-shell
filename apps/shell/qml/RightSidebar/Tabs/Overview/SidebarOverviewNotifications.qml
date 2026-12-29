@@ -9,40 +9,44 @@ import "../Notifications"
 ColumnLayout {
     id: root
     objectName: "sidebarRecentNotifications"
-    property var groups: []
+    property var entries: []
     signal switchTab(string tabId)
-    spacing: 8
+    spacing: HnMetrics.internalSpacing(HnControlSize.Hero)
 
-    function refresh() { groups = NotificationService.recentHistoryGrouped(3) }
+    function refresh() { entries = NotificationService.recentHistory(3) }
     Component.onCompleted: refresh()
     Connections {
         target: NotificationService
         function onHistoryChanged() { Qt.callLater(root.refresh) }
     }
 
-    RowLayout {
+    GridLayout {
+        columns: root.width >= heading.implicitWidth + viewAll.implicitWidth + columnSpacing ? 2 : 1
         Layout.fillWidth: true
         HnLabel {
+            id: heading
             Layout.fillWidth: true
             rawText: qsTr("Recent notifications")
             role: HnTypographyRole.Subheading
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
         Controls.Button {
+            id: viewAll
+            Layout.alignment: Qt.AlignRight
             text: qsTr("View all")
             onClicked: root.switchTab("notifications")
         }
     }
 
     HnLabel {
-        visible: root.groups.length === 0
+        visible: root.entries.length === 0
         rawText: qsTr("No recent notifications")
         color: HoloniightPalette.textSecondary
     }
 
     Repeater {
-        model: root.groups
-        SidebarNotificationRow {
+        model: root.entries
+        SidebarNotificationCard {
             required property var modelData
             Layout.fillWidth: true
             notification: modelData

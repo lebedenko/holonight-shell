@@ -242,6 +242,7 @@ holonight_add_test_exe(test_holonight_app
   test_resource_monitor_service.cpp
   test_shell_application.cpp
   test_settings_navigation_service.cpp
+  test_notification_settings.cpp
 )
 target_link_libraries(test_holonight_app PRIVATE
   holonight_app

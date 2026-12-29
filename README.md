@@ -16,7 +16,7 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Workspaces | `ext-workspace-v1` protocol + Hyprland IPC sync; per-state glow (active, urgent, occupied) |
 | Active window | Per-monitor tracking via Hyprland IPC; category icon from XDG desktop files; gradient fade on truncated titles |
 | Media (MPRIS) | Now-playing pill for any `org.mpris.MediaPlayer2.*` player — app icon, artist—title (gradient fade on truncation), and play/pause/next/previous controls gated by the active player's reported capabilities. Auto-selects the most recently active Playing player, falling back to Paused; collapses to zero width when no player is present. Commands are fire-and-forget over D-Bus — controls reflect the real player state only after it reports back, never optimistically |
-| Network | Wi-Fi strength, wired and disconnected icons with a VPN indicator. Hover for SSID and signal strength. In the popup, Ethernet shows IP address and link speed side by side. Wi-Fi also shows signal strength and band. The password prompt stays tied to the selected access point. If it disappears, select a network again. Select **Rescan** to refresh nearby networks. The refresh icon rotates beside **Scanning…** while existing results stay visible. If the scan fails or times out, the popup shows the error and you can retry. |
+| Network | Wi-Fi strength, wired and disconnected icons. The VPN indicator appears only for active NetworkManager connections of type `vpn` or `wireguard`. Hover for SSID and signal strength. In the popup, Ethernet shows IP address and link speed side by side. Wi-Fi also shows signal strength and band. The password prompt stays tied to the selected access point. If it disappears, select a network again. Select **Rescan** to refresh nearby networks. The refresh icon rotates beside **Scanning…** while existing results stay visible. If the scan fails or times out, the popup shows the error and you can retry. |
 | Headset | Battery and device controls for powered or charging [HeadsetControl devices](#headset-control) |
 | Audio | Low, medium, high and muted volume icons via PipeWire/PulseAudio-compatible control (libpulse). Hover for the exact percentage or scroll to adjust by 5%. |
 | Battery | Vertical charge icon in 10% steps and a charging variant via UPower D-Bus. Hover for the exact percentage. The bar icon pulses once when charging or discharging begins or when the low or critical warning changes, then holds its status glow. |
@@ -27,7 +27,7 @@ HoloNight is designed around TokyoNight Storm colors, thin HUD geometry, and res
 | Session | Canvas-drawn power button (top bar); session actions (lock, log out, sleep, reboot, shut down) are in the right sidebar |
 | Status popups | Click a status widget such as Weather, Network, or Audio to open a positioned popup below the widget (notch aligned to widget center, per-id sizing) via `StatusPopupSurface`; Left-click empty bar space or another bar control to dismiss the popup. The clicked control still acts, so the clock opens the sidebar and another status widget opens its popup. Re-click the active widget, click below the bar outside the popup, or press Esc to dismiss it. The Audio popup is a mini-pavucontrol (Output / Input / Applications tabs with per-row mute + volume slider, click-row-to-set-default, and a Master Volume bar). The Battery popup shows charge percentage, a fill bar, charging state, time to empty or full, and health and cycle count when available. |
 | Tooltips | 450 ms hover-delay tooltips on every widget via `TooltipSurface` |
-| Notifications | In-process freedesktop notification daemon (owns `org.freedesktop.Notifications`); HUD-styled toasts grouped by app on the focused monitor with actions, body markup (`<b>/<i>/<u>/<a>`), per-urgency/category accent (critical red, IM/call/presence violet, else cyan), hover-pause timeouts, replace semantics, and a per-monitor critical-priority overflow queue (`max_visible`, default 3). Critical notifications (urgency=2) are persistent until dismissed and always bypass DND. Configurable via `[notifications]`. The topbar bell switches to its unread icon until all notifications are read. Hover for the unread count and application names. Click the bell to open the sidebar. History is persisted to `~/.local/state/holonight/notifications/history.json` (XDG_STATE_HOME). Dismissed notifications are never stored. Configurable via `[notifications.history]`. If another notification daemon already owns the bus name at startup, a diagnostic appears in the sidebar Notifications tab |
+| Notifications | In-process freedesktop notification daemon (owns `org.freedesktop.Notifications`); HUD-styled toasts grouped by app on the focused monitor with actions, body markup (`<b>/<i>/<u>/<a>`), toast accents (critical red, HoloNight agent blue, chat violet, otherwise cyan), hover-pause timeouts, replace semantics, and a per-monitor critical-priority overflow queue (`max_visible`, default 3). Critical notifications (urgency=2) are persistent until dismissed and always bypass DND. Configurable via `[notifications]`. The topbar bell switches to its unread icon until all notifications are read. Hover for the unread count and application names. Click the bell to open the sidebar. History is persisted to `~/.local/state/holonight/notifications/history.json` (XDG_STATE_HOME). Dismissed notifications are never stored. Configurable via `[notifications.history]`. If another notification daemon already owns the bus name at startup, a diagnostic appears in Settings → Notifications |
 
 Expand **Settings → Bar → Sections → Statuses** to reorder or hide widgets on
 all monitors. The [bar configuration](docs/config.md) preserves preferences
@@ -128,11 +128,28 @@ mounted local filesystem. Rows follow the configured order.
 - *Low battery notifications* — fires a desktop notification at 20 % (warning) and 10 % (critical) while discharging; each threshold fires at most once per discharge cycle and resets on charging, full charge, or battery re-insertion. Thresholds are configurable via `holonight/power/warningThreshold` and `holonight/power/criticalThreshold` in QSettings.
 - *Lid-close activity gating* — pauses background activity (e.g. suspend-inhibitor polling) when the laptop lid is closed; resumes when opened. Desktop systems without a lid are detected and skipped automatically.
 
-**Overview** shows all timed events in progress, ordered by end time, then the next three events when calendars are configured and the three most recent notification groups, with links to Calendar and Notifications.
+**Overview** shows all timed events in progress, ordered by end time, then the next three events when calendars are configured and the three most recent individual notifications, including repeats from the same app, with links to Calendar and Notifications.
 
 **Calendar** shows a month grid with up to three calendar colors per day, a Today shortcut, and an agenda for the selected day. Without accounts, only the month and selected date appear. Add subscriptions or CalDAV accounts in **Settings → Calendar**. Both tabs show live countdowns and progress for ongoing meetings, including cached events while offline. Ongoing all-day events stay in the selected date’s agenda. Timed reminders announce the time remaining within 15 minutes of the start and say “starts now” at the start. The upcoming list covers the next seven days of cached CalDAV and ICS events. The first calendar view opened in the drawer refreshes the cache when sync is overdue.
 
-**Notifications** groups stored history by app within Today and Earlier. Do Not Disturb mutes non-critical toasts, and Clear all erases stored history while active toasts stay visible. Open **App rules and diagnostics** for per-app urgency filters and notification daemon conflict details.
+**Notifications** groups stored history by app within Today and Earlier. Each heading counts individual notifications. Today’s entries show the local time. Older entries add Yesterday, the weekday for entries two to six days old, or the date. Dates outside the current year include the year. Hover over a timestamp for the full date and time.
+
+Hover over a card or use Tab to reveal **×**. On a collapsed card it clears all entries for that app in that section. Expand the card to clear individual rows or use **Clear group**. Removal is immediate.
+
+Do Not Disturb mutes non-critical toasts, and Clear all erases stored history while active toasts stay visible. Use the gear beside the title to open **Settings → Notifications** for per-app rules and notification daemon conflict details.
+
+Desktop toast colors follow this priority, including the visible notification in a collapsed group.
+
+| First matching condition | Theme role |
+|---|---|
+| Critical urgency from any source | `error` |
+| HoloNight agent activity (`x-holonight.agent.activity`) | `accentBlue` |
+| Chat app or notification category `im`, `im.*`, `call.*` or `presence.*` | `accentViolet` |
+| Other notifications | `accentCyan` |
+
+Chat apps declare `Chat`, `InstantMessaging` or `IRCClient` in their desktop file’s `Categories` list.
+Without a `desktop-entry` hint, the shell uses the application name only if it identifies one desktop file.
+An explicit notification category still applies when the name is ambiguous.
 
 ## Planned
 
@@ -777,7 +794,7 @@ The Storage topbar icon stays hidden until a removable device is connected. It u
 - Keyboard navigation scrolls focused drives, partitions, removal buttons and retry actions into view.
 - Operations show progress inline and disable conflicting actions. **Try Again** repeats a failed action, including opening Files after a successful mount.
 
-Newly connected drives show **Drive connected**, and successful eject or power-off shows **Safe to remove**. Both notifications show the drive name in the body. Neither enters the shell’s notification history. Startup discovery, mounting and unmounting are silent. If the last device disappears while the popup is open, the popup shows an empty state.
+Connecting a drive or inserting media shows **Drive connected**. Unplugging a drive or removing media shows **Drive disconnected** once per drive, even with multiple partitions. A successful eject or power-off from the shell shows only **Safe to remove** for the affected drives. Each notification shows the drive name and device icon for five seconds, bypasses Do Not Disturb and stays out of notification history. Startup discovery, UDisks reconnection, mounting and unmounting are silent. If the last device disappears while the popup is open, the popup shows an empty state.
 
 ### Sharing Sway finalization with regular UWSM sessions
 

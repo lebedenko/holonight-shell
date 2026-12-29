@@ -48,6 +48,7 @@ Controls.ToolButton {
 
                 anchors.fill: parent
                 source: root.iconSource
+                name: root.iconName === "notifications" && !String(source) ? "notifications-normal" : ""
                 size: 24
                 normalColor: root.iconColor
             }
@@ -57,7 +58,7 @@ Controls.ToolButton {
                 objectName: "sidebarTabFallback"
 
                 anchors.fill: parent
-                visible: String(root.iconSource).length === 0 || artwork.hasError
+                visible: !artwork.name && (!String(root.iconSource) || artwork.hasError)
 
                 onPaint: {
                     const ctx = getContext("2d")
@@ -78,6 +79,7 @@ Controls.ToolButton {
             }
         }
         Rectangle {
+            objectName: "sidebarUnreadDot"
             visible: root.badgeCount > 0
             anchors.right: parent.right
             anchors.top: parent.top
@@ -133,23 +135,6 @@ Controls.ToolButton {
             ctx.arc(24, 28, 2, 0, Math.PI * 2)
             ctx.arc(34, 28, 2, 0, Math.PI * 2)
             ctx.fill()
-        } else if (name === "notifications") {
-            // Bell shape
-            ctx.beginPath()
-            ctx.moveTo(24, 4)
-            ctx.bezierCurveTo(24, 4, 14, 10, 14, 22)
-            ctx.lineTo(14, 32)
-            ctx.lineTo(10, 36)
-            ctx.lineTo(38, 36)
-            ctx.lineTo(34, 32)
-            ctx.lineTo(34, 22)
-            ctx.bezierCurveTo(34, 10, 24, 4, 24, 4)
-            ctx.stroke()
-            // Bell bottom clapper
-            ctx.beginPath()
-            ctx.moveTo(20, 36)
-            ctx.bezierCurveTo(20, 41, 28, 41, 28, 36)
-            ctx.stroke()
         } else if (name === "system") {
             // Monitor screen
             ctx.beginPath()

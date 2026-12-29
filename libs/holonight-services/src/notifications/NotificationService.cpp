@@ -76,6 +76,15 @@ class ToastListModel : public QAbstractListModel {
 
 namespace {
 
+constexpr QLatin1StringView kShellAppName{"HoloNight Shell"};
+
+QString displayIcon(const QString& app_name, const QString& app_icon) {
+  if (app_name == kShellAppName && (app_icon.isEmpty() || app_icon == QStringLiteral("holonight-shell"))) {
+    return QStringLiteral("qrc:/HolonightShell/holonight-shell.svg");
+  }
+  return app_icon;
+}
+
 // Per-monitor visible filter: accepts a source row only when its monitor matches and its
 // lifecycle is Visible. Overriding filterAcceptsRow lets us combine the two predicates that a
 // stock single-role QSortFilterProxyModel cannot. No Q_OBJECT needed — only the virtual is
@@ -114,6 +123,8 @@ QString accentKindString(NotifAccentKind accent) {
   switch (accent) {
     case NotifAccentKind::Critical:
       return QStringLiteral("critical");
+    case NotifAccentKind::Blue:
+      return QStringLiteral("blue");
     case NotifAccentKind::Violet:
       return QStringLiteral("violet");
     case NotifAccentKind::Cyan:
@@ -186,6 +197,9 @@ void NotificationService::ensureHistoryStore() {
   }
   store_ = new NotificationStore(history_config_, this);
   history_ = store_->load();
+  for (auto& item : history_) {
+    item.history_id = QString::number(next_history_id_++);
+  }
   connect(store_, &NotificationStore::writeCompleted, this, [this] {
     if (runEviction()) {
       const int old_count = unread_count_;
@@ -227,7 +241,7 @@ QVariant NotificationService::data(const QModelIndex& index, int role) const {
     case BodyRole:
       return notif.body;
     case AppIconRole:
-      return notif.app_icon;
+      return displayIcon(notif.app_name, notif.app_icon);
     case ActionsRole:
       return actionsToVariant(notif.actions);
     case HasDefaultActionRole:
@@ -271,7 +285,7 @@ uint32_t NotificationService::addOrReplace(NotificationData data) {
     return 0;
   }
 
-  data.accent = accentForData(data);
+  data.accent = accentForData(data, rule_model_ != nullptr && rule_model_->isChatApp(data));
   data.effective_timeout_ms = effectiveTimeoutMs(data, default_timeout_ms_);
 
   // Replace path: data.id carries the caller's replaces_id.
@@ -455,6 +469,7 @@ void NotificationService::closeNotification(uint32_t notif_id, NotifCloseReason 
                              (reason == NotifCloseReason::Expired || reason == NotifCloseReason::Closed);
   NotificationHistoryItem hist_item;
   if (write_history) {
+    hist_item.history_id = QString::number(next_history_id_++);
     hist_item.id = found->id;
     hist_item.app_name = found->app_name;
     hist_item.summary = found->summary;
@@ -721,11 +736,53 @@ QString NotificationService::unreadAppNames() const {
   return names.join(QStringLiteral(", "));
 }
 
+QList<const NotificationHistoryItem*> NotificationService::newestFirst() const {
+  QList<const NotificationHistoryItem*> sorted;
+  sorted.reserve(history_.size());
+  for (auto it = history_.crbegin(); it != history_.crend(); ++it) {
+    sorted.append(&*it);
+  }
+  std::ranges::stable_sort(sorted, std::greater{}, &NotificationHistoryItem::timestamp_ms);
+  return sorted;
+}
+
+QVariantList NotificationService::recentHistory(int maxItems) const {
+  if (maxItems <= 0) {
+    return {};
+  }
+  QVariantList result;
+  for (const auto* item : newestFirst()) {
+    result.append(QVariantMap{{"appName", item->app_name},
+                              {"appIcon", displayIcon(item->app_name, item->app_icon)},
+                              {"latestSummary", item->summary},
+                              {"latestBody", item->body},
+                              {"latestTimestampMs", item->timestamp_ms}});
+    if (result.size() == maxItems) {
+      break;
+    }
+  }
+  return result;
+}
+
 QVariantList NotificationService::recentHistoryGrouped(int maxGroups) const {
   return groupedHistory(std::max(0, maxGroups), false);
 }
 
 QVariantList NotificationService::historyByDay() const { return groupedHistory(-1, true); }
+
+void NotificationService::removeHistoryEntries(const QStringList& historyIds) {
+  const QSet<QString> ids(historyIds.cbegin(), historyIds.cend());
+  if (!history_.removeIf([&ids](const NotificationHistoryItem& item) { return ids.contains(item.history_id); })) {
+    return;
+  }
+  const int old_count = unread_count_;
+  recomputeUnreadCount();
+  store_->persist(history_);
+  if (old_count != unread_count_) {
+    emit unreadCountChanged();
+  }
+  emit historyChanged();
+}
 
 void NotificationService::clearHistory() {
   if (history_.isEmpty()) {
@@ -743,12 +800,6 @@ void NotificationService::clearHistory() {
 }
 
 QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_day) const {
-  QList<const NotificationHistoryItem*> sorted;
-  sorted.reserve(history_.size());
-  for (auto it = history_.crbegin(); it != history_.crend(); ++it) {
-    sorted.append(&*it);
-  }
-  std::ranges::stable_sort(sorted, std::greater{}, &NotificationHistoryItem::timestamp_ms);
   const auto today = QDate::currentDate();
   struct Group {
     const NotificationHistoryItem* latest;
@@ -760,7 +811,7 @@ QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_d
   };
   QHash<std::pair<bool, QString>, qsizetype> positions;
   QList<Group> groups;
-  for (const auto* item : sorted) {
+  for (const auto* item : newestFirst()) {
     const bool is_today = QDateTime::fromMSecsSinceEpoch(item->timestamp_ms).date() == today;
     const auto key = std::make_pair(split_by_day && is_today, item->app_name);
     const auto found = positions.constFind(key);
@@ -769,19 +820,22 @@ QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_d
         continue;
       }
       positions.insert(key, groups.size());
-      groups.append(Group{.latest = item, .app_icon = item->app_icon, .today = is_today});
+      groups.append(Group{.latest = item, .app_icon = {}, .today = is_today});
     }
     auto& group = groups[positions.value(key)];
+    const auto icon = displayIcon(item->app_name, item->app_icon);
     if (group.app_icon.isEmpty()) {
-      group.app_icon = item->app_icon;
+      group.app_icon = icon;
     }
     ++group.total_count;
     group.unread_count += item->read ? 0 : 1;
     if (split_by_day) {
-      QVariantMap member{
-          {"latestSummary", item->summary}, {"latestBody", item->body}, {"latestTimestampMs", item->timestamp_ms}};
-      if (item->app_name == QStringLiteral("Bluetooth")) {
-        member.insert(QStringLiteral("appIcon"), item->app_icon);
+      QVariantMap member{{"historyId", item->history_id},
+                         {"latestSummary", item->summary},
+                         {"latestBody", item->body},
+                         {"latestTimestampMs", item->timestamp_ms}};
+      if (item->app_name == kShellAppName || item->app_name == QStringLiteral("Bluetooth")) {
+        member.insert(QStringLiteral("appIcon"), icon);
       }
       group.members.append(member);
     }
@@ -814,6 +868,7 @@ void NotificationService::setDndEnabled(bool enabled) {
 void NotificationService::setDaemonConflict(const QString& owner) {
   daemon_conflict_ = true;
   daemon_conflict_owner_ = owner;
+  emit daemonConflictChanged();
 }
 
 void NotificationService::onConfigChanged() {

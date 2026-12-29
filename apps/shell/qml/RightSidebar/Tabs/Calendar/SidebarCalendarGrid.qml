@@ -25,7 +25,6 @@ ColumnLayout {
     readonly property var weekdays: Array.from({length: 7}, (_, index) =>
         Qt.locale().dayName((index + (CalendarService.weekStartDay === "Sun" ? 6 : 0)) % 7 + 1,
                             Locale.ShortFormat))
-    readonly property real dayCellHeight: Math.max(32, dayFontMetrics.height + 8)
 
     Layout.fillWidth: true
     spacing: 4
@@ -82,13 +81,15 @@ ColumnLayout {
         const firstDate = new Date(year, month, 1)
         const firstDayOfWeek = firstDate.getDay()
         const leadingDays = (firstDayOfWeek - startDayOffset + 7) % 7
+        const daysInMonth = new Date(year, month + 1, 0).getDate()
+        const cellCount = leadingDays + daysInMonth > 35 ? 42 : 35
         const today = root.today
         const todayYear = today.getFullYear()
         const todayMonth = today.getMonth()
         const todayDay = today.getDate()
         const result = []
 
-        for (let i = 0; i < 42; i++) {
+        for (let i = 0; i < cellCount; i++) {
             const dayDate = new Date(year, month, 1 - leadingDays + i)
             const dayYear = dayDate.getFullYear()
             const dayMonth = dayDate.getMonth()
@@ -110,29 +111,42 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
 
+        Controls.ToolButton {
+            objectName: "previousMonth"
+            icon.name: "chevron-left"
+            Accessible.name: qsTr("Previous month")
+            onClicked: root.moveMonth(-1)
+        }
         HnLabel {
+            objectName: "displayedMonth"
             rawText: Qt.formatDate(root.month, "MMMM yyyy")
             role: HnTypographyRole.Subheading
             Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
         }
-        Controls.Button {
+        Controls.ToolButton {
+            objectName: "nextMonth"
+            icon.name: "chevron-right"
+            Accessible.name: qsTr("Next month")
+            onClicked: root.moveMonth(1)
+        }
+        Controls.ToolButton {
+            id: todayButton
+            objectName: "selectToday"
             text: qsTr("Today")
+            enabled: root.selectedDate !== root.dateKey(root.today)
+            contentItem: HnLabel {
+                rawText: todayButton.text
+                horizontalAlignment: Text.AlignRight
+                verticalAlignment: Text.AlignVCenter
+                color: todayButton.enabled ? HoloniightPalette.primary : HoloniightPalette.textDisabled
+            }
             onClicked: {
                 root.today = new Date()
                 root.month = new Date(root.today.getFullYear(), root.today.getMonth(), 1)
                 root.selectedDate = root.dateKey(root.today)
             }
-        }
-        Controls.ToolButton {
-            text: "‹"
-            Accessible.name: qsTr("Previous month")
-            onClicked: root.moveMonth(-1)
-        }
-        Controls.ToolButton {
-            text: "›"
-            Accessible.name: qsTr("Next month")
-            onClicked: root.moveMonth(1)
         }
     }
 
@@ -149,7 +163,7 @@ ColumnLayout {
                 x: index * width
                 width: dayHeaderRow.width / 7
                 horizontalAlignment: Text.AlignHCenter
-                rawText: modelData
+                rawText: modelData.toLocaleUpperCase()
                 role: HnTypographyRole.Caption
                 color: HoloniightPalette.textSecondary
             }
@@ -159,7 +173,8 @@ ColumnLayout {
     Item {
         id: dayGrid
         Layout.fillWidth: true
-        implicitHeight: 6 * root.dayCellHeight
+        readonly property real cellSize: width / 7
+        implicitHeight: root.dayModel.length / 7 * cellSize
 
         Repeater {
             model: root.dayModel
@@ -171,8 +186,8 @@ ColumnLayout {
                 readonly property bool selected: root.selectedDate === modelData.key
                 x: (index % 7) * width
                 y: Math.floor(index / 7) * height
-                width: dayGrid.width / 7
-                height: root.dayCellHeight
+                width: dayGrid.cellSize
+                height: dayGrid.cellSize
                 text: String(modelData.day)
                 Accessible.name: Qt.formatDate(new Date(modelData.year, modelData.month, modelData.day),
                                                Qt.locale().dateFormat(Locale.LongFormat))
@@ -203,7 +218,7 @@ ColumnLayout {
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 3
+                    anchors.bottomMargin: 5
                     objectName: "eventMarker"
                     spacing: 2
                     visible: markers.count > 0
@@ -212,9 +227,9 @@ ColumnLayout {
                         model: root.dayColors(dayButton.modelData.key)
                         Rectangle {
                             required property string modelData
-                            width: 4
-                            height: 4
-                            radius: 2
+                            width: 6
+                            height: width
+                            radius: width / 2
                             color: CalendarService.indicatorColor(modelData, (dayButton.selected
                                    ? daySurface.color : HoloniightPalette.surface).toString())
                         }

@@ -31,8 +31,8 @@ class NotificationService : public QAbstractListModel {
   Q_PROPERTY(int unreadCount READ unreadCount NOTIFY unreadCountChanged FINAL)
   Q_PROPERTY(QString unreadAppNames READ unreadAppNames NOTIFY unreadCountChanged FINAL)
   Q_PROPERTY(bool dndEnabled READ dndEnabled WRITE setDndEnabled NOTIFY dndEnabledChanged FINAL)
-  Q_PROPERTY(bool daemonConflict READ daemonConflict CONSTANT FINAL)
-  Q_PROPERTY(QString daemonConflictOwner READ daemonConflictOwner CONSTANT FINAL)
+  Q_PROPERTY(bool daemonConflict READ daemonConflict NOTIFY daemonConflictChanged FINAL)
+  Q_PROPERTY(QString daemonConflictOwner READ daemonConflictOwner NOTIFY daemonConflictChanged FINAL)
 
  public:
   enum Roles : quint16 {  // NOLINT(cppcoreguidelines-use-enum-class): Qt model roles are int-compatible.
@@ -105,12 +105,16 @@ class NotificationService : public QAbstractListModel {
   Q_INVOKABLE void hoverEntered(uint notif_id);
   Q_INVOKABLE void hoverLeft(uint notif_id);
 
+  // Individual entries, newest first, with each entry's own app name, icon, summary, body and timestamp.
+  [[nodiscard]] Q_INVOKABLE QVariantList recentHistory(int maxItems) const;
+
   // Returns up to maxGroups notification history groups, each a QVariantMap with keys:
   // appName, appIcon, unreadCount, latestSummary, latestTimestampMs, totalCount.
   // Groups are ordered by latestTimestampMs descending (most recent first).
   [[nodiscard]] Q_INVOKABLE QVariantList recentHistoryGrouped(int maxGroups) const;
 
   [[nodiscard]] Q_INVOKABLE QVariantList historyByDay() const;
+  Q_INVOKABLE void removeHistoryEntries(const QStringList& historyIds);
   Q_INVOKABLE void clearHistory();
 
   [[nodiscard]] int unreadCount() const { return unread_count_; }
@@ -124,6 +128,7 @@ class NotificationService : public QAbstractListModel {
   void setDaemonConflict(const QString& owner);
 
  Q_SIGNALS:
+  void daemonConflictChanged();
   void dndEnabledChanged();
   void notificationAdded(uint notif_id, const QString& monitor_name);
   void notificationUpdated(uint notif_id);
@@ -164,6 +169,7 @@ class NotificationService : public QAbstractListModel {
   [[nodiscard]] int rowForId(uint32_t notif_id) const;
   [[nodiscard]] QString resolveMonitorName() const;
 
+  [[nodiscard]] QList<const NotificationHistoryItem*> newestFirst() const;
   [[nodiscard]] QVariantList groupedHistory(int max_groups, bool split_by_day) const;
   bool runEviction();
   void recomputeUnreadCount();
@@ -196,6 +202,7 @@ class NotificationService : public QAbstractListModel {
   QHash<uint32_t, QTimer*> timers_;                      // id → active auto-dismiss timer
 
   QList<NotificationHistoryItem> history_;
+  quint64 next_history_id_{1};
   int unread_count_{0};
   NotificationStore* store_{nullptr};
   HoloNight::ShellConfig::NotificationHistoryConfig history_config_;

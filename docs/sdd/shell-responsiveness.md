@@ -21,7 +21,7 @@ Keep the drawer geometry, rail, focus and keyboard handlers available
 while the selected page incubates. Switching tabs replaces the loader
 source. Closing cancels unfinished work and keeps completed content
 through the slide-out. Coalesce repeated history changes on the QML event
-loop and instantiate rule rows only while viewing rules.
+loop. The sidebar opens Settings for per-application rules.
 
 The launcher keeps search and keyboard routing in the root. Only the
 visible mode observes the results model. The browse side panel incubates
