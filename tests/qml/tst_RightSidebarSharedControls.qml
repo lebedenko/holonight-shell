@@ -73,6 +73,7 @@ TestCase {
     Component { id: overviewTab; SidebarOverview { width: 380 } }
 
     function cleanup() {
+        NotificationService.clearHistory()
         CalendarService.setCards(0, 0)
         CalendarService.calendarEvents = []
         CalendarService.hasCalendars = false
@@ -338,28 +339,103 @@ TestCase {
         verify(!gear.visible)
     }
 
+    Component {
+        id: narrowCard
+        SidebarNotificationCard { width: 240 }
+    }
+
+    function test_narrow_notification_preview() {
+        const card = createTemporaryObject(narrowCard, this, { notification: {
+            appName: "Long application name".repeat(5), appIcon: "nonexistent-holonight-sidebar-icon",
+            latestSummary: "Long summary".repeat(10), latestTimestampMs: Date.now(),
+            latestBody: "Long body".repeat(10) + "\nNext line"
+        } })
+        verify(card)
+        const summary = findChild(card, "notificationSummary")
+        const body = findChild(card, "notificationBody")
+        tryVerify(() => summary.truncated && body.truncated)
+        compare(body.lineCount, 2)
+        compare(summary.width, body.width)
+        verify(body.mapToItem(card, body.width, body.height).x <= card.width - card.padding)
+    }
+
+    function findChildren(item, name) {
+        let matches = []
+        for (const child of item.children) {
+            if (child.objectName === name)
+                matches.push(child)
+            matches = matches.concat(findChildren(child, name))
+        }
+        return matches
+    }
+
     function test_clear_updates_history_and_overview() {
         failOnWarning(/.*Binding loop detected.*/)
         const sidebar = createTemporaryObject(sidebarComponent, this)
         verify(sidebar)
-        NotificationService.setHistoryGroups([{
-            appName: "Test Mail", latestSummary: "Message received",
-            appIcon: "nonexistent-holonight-sidebar-icon",
-            latestTimestampMs: Date.now(), today: true, totalCount: 1
-        }])
+        const now = Date.now()
+        const latest = { appName: "Ghostty", appIcon: "", latestSummary: "Build finished",
+                         latestBody: "One\nTwo\nThree", latestTimestampMs: now }
+        const previous = Object.assign({}, latest, { latestSummary: "Build started", latestBody: "",
+                                                    latestTimestampMs: now - 1 })
+        const mail = { appName: "Mail", latestSummary: "Inbox", latestTimestampMs: now - 2 }
+        const earlier = Object.assign({}, mail, { latestTimestampMs: now - 86400000 })
+        NotificationService.setHistoryGroups([
+            Object.assign({}, latest, { today: true, totalCount: 2, members: [latest, previous] }),
+            Object.assign({}, mail, { today: true, totalCount: 1 }),
+            Object.assign({}, earlier, { today: false, totalCount: 1 })
+        ])
         const overview = findChild(sidebar, "sidebarRecentNotifications")
         verify(overview)
-        compare(overview.groups.length, 1)
+        NotificationService.setRecentHistory([latest, previous, mail, earlier])
+        const cards = findChildren(overview, "sidebarNotificationCard")
+        compare(cards.length, 3)
+        compare(cards[0].notification.latestSummary, "Build finished")
+        compare(cards[1].notification.latestSummary, "Build started")
+        compare(cards[2].notification.appName, "Mail")
+        for (const card of cards)
+            verify(!findChild(card, "notificationDisclosure").visible)
+        compare(findChild(cards[0], "notificationBody").text, "One\nTwo…")
+        verify(!findChild(cards[1], "notificationBody").visible)
 
         sidebar.selectTab("notifications")
+        const scroll = findChild(sidebar, "notificationScroll")
+        compare(findChild(scroll, "todayTotal").rawText, "3")
+        compare(findChild(scroll, "earlierTotal").rawText, "1")
+        const groups = findChildren(scroll, "sidebarNotificationCard")
+        compare(groups.length, 3)
+        const group = groups[0]
+        const button = findChild(group, "notificationDisclosure")
+        tryVerify(() => button.visible)
+        waitForRendering(button)
+        const collapsed = group.height
+        button.forceActiveFocus(Qt.TabFocusReason)
+        verify(button.visualFocus)
+        keyClick(Qt.Key_Space)
+        tryVerify(() => group.height > collapsed)
+        compare(findChildren(group, "notificationSummary")[1].rawText, "Build started")
+        compare(findChildren(scroll, "sidebarNotificationCard").length, 3)
+        tryVerify(() => scroll.contentHeight > scroll.availableHeight)
+        scroll.contentItem.contentY = scroll.contentHeight - scroll.availableHeight
+        verify(scroll.contentItem.contentY > 0)
+        scroll.contentItem.contentY = 0
+        keyClick(Qt.Key_Space)
+        tryCompare(group, "height", collapsed)
+        tryCompare(group, "expanded", false)
+
         const clear = findChild(sidebar, "sidebarClearHistory")
         verify(clear)
         verify(clear.enabled)
+        verify(clear.mapToItem(sidebar, 0, 0).x > sidebar.width / 2)
+        const toolbarY = clear.mapToItem(sidebar, 0, 0).y
         clear.clicked()
         verify(!clear.enabled)
+        verify(!scroll.visible)
+        waitForPolish(sidebar)
+        compare(clear.mapToItem(sidebar, 0, 0).y, toolbarY)
 
         sidebar.selectTab("overview")
-        compare(findChild(sidebar, "sidebarRecentNotifications").groups.length, 0)
+        compare(findChild(sidebar, "sidebarRecentNotifications").entries.length, 0)
     }
 
     Component {

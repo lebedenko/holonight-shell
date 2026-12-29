@@ -105,6 +105,9 @@ class NotificationService : public QAbstractListModel {
   Q_INVOKABLE void hoverEntered(uint notif_id);
   Q_INVOKABLE void hoverLeft(uint notif_id);
 
+  // Individual entries, newest first, with each entry's own app name, icon, summary, body and timestamp.
+  [[nodiscard]] Q_INVOKABLE QVariantList recentHistory(int maxItems) const;
+
   // Returns up to maxGroups notification history groups, each a QVariantMap with keys:
   // appName, appIcon, unreadCount, latestSummary, latestTimestampMs, totalCount.
   // Groups are ordered by latestTimestampMs descending (most recent first).
@@ -165,6 +168,7 @@ class NotificationService : public QAbstractListModel {
   [[nodiscard]] int rowForId(uint32_t notif_id) const;
   [[nodiscard]] QString resolveMonitorName() const;
 
+  [[nodiscard]] QList<const NotificationHistoryItem*> newestFirst() const;
   [[nodiscard]] QVariantList groupedHistory(int max_groups, bool split_by_day) const;
   bool runEviction();
   void recomputeUnreadCount();

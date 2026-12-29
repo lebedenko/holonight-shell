@@ -561,37 +561,10 @@ TEST(QmlSmoke, LoadsTopbarTrayAndStatusComponentsWithFakeServices) {
   expectBatteryIndicatorState(&engine, source_root, 8, true, false, false, QStringLiteral("charging"), false, false,
                               true, QColor(QStringLiteral("#9a8cff")));
 
-  services.notifications().setHistoryGroups({
-      QVariantMap{
-          {QStringLiteral("appName"), QStringLiteral("Mail")},
-          {QStringLiteral("latestSummary"), QStringLiteral("Inbox")},
-          {QStringLiteral("totalCount"), 5},
-          {QStringLiteral("latestTimestampMs"), 1718000000000LL},
-      },
-      QVariantMap{
-          {QStringLiteral("appName"), QStringLiteral("Chat")},
-          {QStringLiteral("latestSummary"), QStringLiteral("Ping")},
-          {QStringLiteral("totalCount"), 1},
-          {QStringLiteral("latestTimestampMs"), 1718000005000LL},
-      },
-      QVariantMap{
-          {QStringLiteral("appName"), QStringLiteral("System")},
-          {QStringLiteral("latestSummary"), QStringLiteral("Update")},
-          {QStringLiteral("totalCount"), 2},
-          {QStringLiteral("latestTimestampMs"), 1718000010000LL},
-      },
-      QVariantMap{
-          {QStringLiteral("appName"), QStringLiteral("Calendar")},
-          {QStringLiteral("latestSummary"), QStringLiteral("Event")},
-          {QStringLiteral("totalCount"), 3},
-          {QStringLiteral("latestTimestampMs"), 1718000015000LL},
-      },
-      QVariantMap{
-          {QStringLiteral("appName"), QStringLiteral("Weather")},
-          {QStringLiteral("latestSummary"), QStringLiteral("Rain")},
-          {QStringLiteral("totalCount"), 4},
-          {QStringLiteral("latestTimestampMs"), 1718000020000LL},
-      },
+  services.notifications().setRecentHistory({
+      QVariantMap{{"appName", "Mail"}, {"latestSummary", "Inbox"}, {"latestTimestampMs", 1718000020000LL}},
+      QVariantMap{{"appName", "Mail"}, {"latestSummary", "Reply"}, {"latestTimestampMs", 1718000015000LL}},
+      QVariantMap{{"appName", "System"}, {"latestSummary", "Update"}, {"latestTimestampMs", 1718000010000LL}},
   });
 
   const auto sidebar_overview = createQmlObject(

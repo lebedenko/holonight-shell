@@ -260,3 +260,49 @@ TEST(NotificationServiceHistory, ClearUpdatesReadHistoryAndPersistsWithoutDismis
   NotificationService reopened(&config, nullptr);
   EXPECT_TRUE(reopened.historyByDay().isEmpty());
 }
+
+TEST(NotificationServiceHistory, RecentHistoryPreservesIndividualEntriesAndNewestFirstTies) {
+  QTemporaryDir config_dir;
+  QTemporaryDir state_dir;
+  ASSERT_TRUE(config_dir.isValid());
+  ASSERT_TRUE(state_dir.isValid());
+  qputenv("XDG_CONFIG_HOME", config_dir.path().toUtf8());
+  qputenv("XDG_STATE_HOME", state_dir.path().toUtf8());
+  const auto restore = qScopeGuard([] {
+    qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_STATE_HOME");
+  });
+  writeFile(config_dir.filePath("holonight/config.toml"),
+            "[notifications.history]\nenabled = true\npersist_body = true\n");
+  ConfigService config;
+  auto first = makeHistoryItem("First", "First body");
+  first.app_name = "Ghostty";
+  first.timestamp_ms = QDateTime::currentMSecsSinceEpoch();
+  auto older = makeHistoryItem("Older", {});
+  older.timestamp_ms = first.timestamp_ms - 1000;
+  auto last = first;
+  last.summary = "Last";
+  last.body = "Line one\nLine two";
+  last.app_icon.clear();
+  {
+    NotificationStore store(config.notificationHistory());
+    store.persist({first, older, last});
+  }
+  NotificationService service(&config, nullptr);
+  EXPECT_TRUE(service.recentHistory(-1).isEmpty());
+  EXPECT_TRUE(service.recentHistory(0).isEmpty());
+  const auto entries = service.recentHistory(10);
+  ASSERT_EQ(entries.size(), 3);
+  EXPECT_EQ(service.recentHistory(2), entries.first(2));
+  const QVariantMap expected{{"appName", last.app_name},
+                             {"appIcon", last.app_icon},
+                             {"latestSummary", last.summary},
+                             {"latestBody", last.body},
+                             {"latestTimestampMs", last.timestamp_ms}};
+  EXPECT_EQ(entries.front().toMap(), expected);
+  EXPECT_EQ(entries.at(1).toMap().value("appIcon").toString(), first.app_icon);
+  EXPECT_EQ(entries.at(1).toMap().value("latestSummary").toString(), first.summary);
+  EXPECT_EQ(entries.back().toMap().value("latestSummary").toString(), older.summary);
+  service.clearHistory();
+  EXPECT_TRUE(service.recentHistory(3).isEmpty());
+}

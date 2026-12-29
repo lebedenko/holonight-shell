@@ -723,6 +723,34 @@ QString NotificationService::unreadAppNames() const {
   return names.join(QStringLiteral(", "));
 }
 
+QList<const NotificationHistoryItem*> NotificationService::newestFirst() const {
+  QList<const NotificationHistoryItem*> sorted;
+  sorted.reserve(history_.size());
+  for (auto it = history_.crbegin(); it != history_.crend(); ++it) {
+    sorted.append(&*it);
+  }
+  std::ranges::stable_sort(sorted, std::greater{}, &NotificationHistoryItem::timestamp_ms);
+  return sorted;
+}
+
+QVariantList NotificationService::recentHistory(int maxItems) const {
+  if (maxItems <= 0) {
+    return {};
+  }
+  QVariantList result;
+  for (const auto* item : newestFirst()) {
+    result.append(QVariantMap{{"appName", item->app_name},
+                              {"appIcon", item->app_icon},
+                              {"latestSummary", item->summary},
+                              {"latestBody", item->body},
+                              {"latestTimestampMs", item->timestamp_ms}});
+    if (result.size() == maxItems) {
+      break;
+    }
+  }
+  return result;
+}
+
 QVariantList NotificationService::recentHistoryGrouped(int maxGroups) const {
   return groupedHistory(std::max(0, maxGroups), false);
 }
@@ -745,12 +773,6 @@ void NotificationService::clearHistory() {
 }
 
 QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_day) const {
-  QList<const NotificationHistoryItem*> sorted;
-  sorted.reserve(history_.size());
-  for (auto it = history_.crbegin(); it != history_.crend(); ++it) {
-    sorted.append(&*it);
-  }
-  std::ranges::stable_sort(sorted, std::greater{}, &NotificationHistoryItem::timestamp_ms);
   const auto today = QDate::currentDate();
   struct Group {
     const NotificationHistoryItem* latest;
@@ -762,7 +784,7 @@ QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_d
   };
   QHash<std::pair<bool, QString>, qsizetype> positions;
   QList<Group> groups;
-  for (const auto* item : sorted) {
+  for (const auto* item : newestFirst()) {
     const bool is_today = QDateTime::fromMSecsSinceEpoch(item->timestamp_ms).date() == today;
     const auto key = std::make_pair(split_by_day && is_today, item->app_name);
     const auto found = positions.constFind(key);
