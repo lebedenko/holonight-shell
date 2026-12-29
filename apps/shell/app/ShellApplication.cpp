@@ -653,7 +653,7 @@ void ShellApplication::startShell() {
 
 void ShellApplication::connectSessionFailureNotifications() {
   connect(session_, &SessionService::commandFailed, this, [this](const QString& action, const QString& reason) {
-    notification_server_->Notify(QStringLiteral("HoloNight Shell"), 0, QString(),
+    notification_server_->Notify(QStringLiteral("HoloNight Shell"), 0, QStringLiteral("holonight-shell"),
                                  QStringLiteral("Session command failed: %1").arg(action), reason, {}, {}, -1);
   });
 }
@@ -661,7 +661,7 @@ void ShellApplication::connectSessionFailureNotifications() {
 void ShellApplication::connectNotificationRuleFailureNotifications() {
   connect(notification_rule_model_, &NotificationRuleModel::rulePersistenceFailed, this,
           [this](const QString& action, const QString& reason) {
-            notification_server_->Notify(QStringLiteral("HoloNight Shell"), 0, QString(),
+            notification_server_->Notify(QStringLiteral("HoloNight Shell"), 0, QStringLiteral("holonight-shell"),
                                          QStringLiteral("Notification rule save failed: %1").arg(action), reason, {},
                                          {}, -1);
           });

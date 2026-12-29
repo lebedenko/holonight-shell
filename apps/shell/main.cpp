@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QLocalSocket>
 
 #include <print>
@@ -88,6 +89,7 @@ int main(int argc, char* argv[]) {
 
   QGuiApplication::setDesktopFileName(QStringLiteral("org.holonight.Shell"));
   QGuiApplication app(argc, argv);
+  QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/HolonightShell/holonight-shell.svg")));
   ShellApplication shell(&app);
   holonight::configureQuickControls();
   shell.registerQmlTypes();

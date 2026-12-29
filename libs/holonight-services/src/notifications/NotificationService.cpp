@@ -76,6 +76,15 @@ class ToastListModel : public QAbstractListModel {
 
 namespace {
 
+constexpr QLatin1StringView kShellAppName{"HoloNight Shell"};
+
+QString displayIcon(const QString& app_name, const QString& app_icon) {
+  if (app_name == kShellAppName && (app_icon.isEmpty() || app_icon == QStringLiteral("holonight-shell"))) {
+    return QStringLiteral("qrc:/HolonightShell/holonight-shell.svg");
+  }
+  return app_icon;
+}
+
 // Per-monitor visible filter: accepts a source row only when its monitor matches and its
 // lifecycle is Visible. Overriding filterAcceptsRow lets us combine the two predicates that a
 // stock single-role QSortFilterProxyModel cannot. No Q_OBJECT needed — only the virtual is
@@ -229,7 +238,7 @@ QVariant NotificationService::data(const QModelIndex& index, int role) const {
     case BodyRole:
       return notif.body;
     case AppIconRole:
-      return notif.app_icon;
+      return displayIcon(notif.app_name, notif.app_icon);
     case ActionsRole:
       return actionsToVariant(notif.actions);
     case HasDefaultActionRole:
@@ -740,7 +749,7 @@ QVariantList NotificationService::recentHistory(int maxItems) const {
   QVariantList result;
   for (const auto* item : newestFirst()) {
     result.append(QVariantMap{{"appName", item->app_name},
-                              {"appIcon", item->app_icon},
+                              {"appIcon", displayIcon(item->app_name, item->app_icon)},
                               {"latestSummary", item->summary},
                               {"latestBody", item->body},
                               {"latestTimestampMs", item->timestamp_ms}});
@@ -793,19 +802,20 @@ QVariantList NotificationService::groupedHistory(int max_groups, bool split_by_d
         continue;
       }
       positions.insert(key, groups.size());
-      groups.append(Group{.latest = item, .app_icon = item->app_icon, .today = is_today});
+      groups.append(Group{.latest = item, .app_icon = {}, .today = is_today});
     }
     auto& group = groups[positions.value(key)];
+    const auto icon = displayIcon(item->app_name, item->app_icon);
     if (group.app_icon.isEmpty()) {
-      group.app_icon = item->app_icon;
+      group.app_icon = icon;
     }
     ++group.total_count;
     group.unread_count += item->read ? 0 : 1;
     if (split_by_day) {
       QVariantMap member{
           {"latestSummary", item->summary}, {"latestBody", item->body}, {"latestTimestampMs", item->timestamp_ms}};
-      if (item->app_name == QStringLiteral("Bluetooth")) {
-        member.insert(QStringLiteral("appIcon"), item->app_icon);
+      if (item->app_name == kShellAppName || item->app_name == QStringLiteral("Bluetooth")) {
+        member.insert(QStringLiteral("appIcon"), icon);
       }
       group.members.append(member);
     }

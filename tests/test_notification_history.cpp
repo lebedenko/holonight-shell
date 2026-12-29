@@ -174,6 +174,50 @@ TEST(NotificationServiceHistory, closePersistsBoundedHistoryInMemory) {
   qunsetenv("XDG_STATE_HOME");
 }
 
+TEST(NotificationServiceHistory, SavedShellWarningsUseBundledIconWithoutReplacingBatteryArtwork) {
+  QTemporaryDir config_dir;
+  QTemporaryDir state_dir;
+  ASSERT_TRUE(config_dir.isValid());
+  ASSERT_TRUE(state_dir.isValid());
+  qputenv("XDG_CONFIG_HOME", config_dir.path().toUtf8());
+  qputenv("XDG_STATE_HOME", state_dir.path().toUtf8());
+  const auto restore = qScopeGuard([] {
+    qunsetenv("XDG_CONFIG_HOME");
+    qunsetenv("XDG_STATE_HOME");
+  });
+  writeFile(config_dir.filePath("holonight/config.toml"), "[notifications.history]\nenabled = true\n");
+  ConfigService config;
+  auto warning = makeHistoryItem("No idle daemon detected", {});
+  warning.app_name = "HoloNight Shell";
+  warning.app_icon.clear();
+  warning.timestamp_ms = QDateTime::currentMSecsSinceEpoch();
+  auto battery = warning;
+  battery.id = 2;
+  battery.summary = "Low battery";
+  battery.app_icon = "battery-low";
+  {
+    NotificationStore store(config.notificationHistory());
+    store.persist({battery, warning});
+  }
+
+  const QString icon = QStringLiteral("qrc:/HolonightShell/holonight-shell.svg");
+  {
+    NotificationService service(&config, nullptr);
+    EXPECT_EQ(service.recentHistory(1).value(0).toMap().value("appIcon").toString(), icon);
+    EXPECT_EQ(service.recentHistoryGrouped(1).value(0).toMap().value("appIcon").toString(), icon);
+    const auto group = service.historyByDay().value(0).toMap();
+    EXPECT_EQ(group.value("appIcon").toString(), icon);
+    const auto members = group.value("members").toList();
+    ASSERT_EQ(members.size(), 2);
+    EXPECT_EQ(members.first().toMap().value("appIcon").toString(), icon);
+    EXPECT_EQ(members.last().toMap().value("appIcon").toString(), battery.app_icon);
+  }
+  NotificationStore store(config.notificationHistory());
+  const auto saved = store.load();
+  ASSERT_EQ(saved.size(), 2);
+  EXPECT_TRUE(saved.last().app_icon.isEmpty());
+}
+
 TEST(NotificationServiceHistory, BluetoothMembersRetainIconsAfterReload) {
   QTemporaryDir config_dir;
   QTemporaryDir state_dir;

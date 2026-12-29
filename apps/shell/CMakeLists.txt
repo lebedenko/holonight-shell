@@ -179,6 +179,10 @@ install(
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
 )
 install(
+    FILES ${PROJECT_SOURCE_DIR}/assets/holonight-shell.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+)
+install(
     FILES ${PROJECT_SOURCE_DIR}/data/xdg-desktop-portal/holonight-portals.conf
     DESTINATION ${CMAKE_INSTALL_DATADIR}/xdg-desktop-portal
 )

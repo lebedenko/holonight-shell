@@ -245,6 +245,22 @@ TEST(NotificationService, defaultActionInvocationEmitsAndClosesNonResident) {
   EXPECT_EQ(service.rowCount(), 0);
 }
 
+TEST(NotificationService, shellToastUsesBundledIconOnlyForShellIdentity) {
+  NotificationService service(nullptr, nullptr);
+  auto data = makeNotif("DP-1");
+  auto* groups = service.toastGroupsForMonitor(data.monitor_name);
+  data.app_name = "HoloNight Shell";
+  data.app_icon = "holonight-shell";
+  service.addOrReplace(data);
+  ASSERT_EQ(groups->rowCount(), 1);
+  const auto preview = groups->index(0, 0).data(NotificationService::PreviewRole).toMap();
+  EXPECT_EQ(preview.value("appIcon").toString(), "qrc:/HolonightShell/holonight-shell.svg");
+
+  data.app_name = "Other";
+  service.addOrReplace(data);
+  EXPECT_EQ(service.index(1, 0).data(NotificationService::AppIconRole).toString(), data.app_icon);
+}
+
 TEST(NotificationService, bluetoothToastPreviewAndMembersKeepDeviceIcons) {
   NotificationService service(nullptr, nullptr);
   auto data = makeNotif("DP-1");

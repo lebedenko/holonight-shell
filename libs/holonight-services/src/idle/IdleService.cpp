@@ -155,6 +155,7 @@ void IdleService::detectDaemon(NotificationService* notif) {
           }
           NotificationData data;
           data.app_name = QStringLiteral("HoloNight Shell");
+          data.app_icon = QStringLiteral("holonight-shell");
           data.summary = QStringLiteral("No idle daemon detected");
           data.body = QStringLiteral(
               "Automatic screen lock and screen dimming won't work. "
