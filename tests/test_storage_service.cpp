@@ -38,8 +38,8 @@ class FakeStorage : public StorageBackend {
         .errorMessage = {},
     });
   }
-  void publish() {
-    emit snapshotChanged(drives, volumes, true);
+  void publish(bool available = true) {
+    emit snapshotChanged(drives, volumes, available);
     QCoreApplication::processEvents();
   }
   // Completes the most recently dispatched request as the real UDisks2Backend eventually
@@ -111,10 +111,14 @@ class StorageNotifications : public testing::Test {
     ASSERT_TRUE(QTest::qWaitFor([&] { return reply.isFinished(); }));
     ASSERT_FALSE(reply.isError());
   }
-  [[nodiscard]] QString summary() const {
-    return notifications_->index(0).data(NotificationService::SummaryRole).toString();
+  void expectLast(int count, const QString& summary, const QString& body, const QString& icon) const {
+    flushNotifications();
+    ASSERT_EQ(notifications_->rowCount(), count);
+    const auto notification = notifications_->index(count - 1);
+    EXPECT_EQ(notification.data(NotificationService::SummaryRole).toString(), summary);
+    EXPECT_EQ(notification.data(NotificationService::BodyRole).toString(), body);
+    EXPECT_EQ(notification.data(NotificationService::AppIconRole).toString(), icon);
   }
-  [[nodiscard]] QString body() const { return notifications_->index(0).data(NotificationService::BodyRole).toString(); }
   // NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes): TEST_F state.
   QTemporaryDir state_dir_;
   // NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes): TEST_F state.
@@ -388,6 +392,8 @@ TEST(ShellStorage, DriveCapacityDoesNotCountUnlockedBackingTwice) {
 }
 
 TEST_F(StorageNotifications, InitialDiscoveryIsSilentAndHotplugNotifiesOnce) {
+  StorageIconThemes themes;
+  themes.select("Stick", {"drive-removable-symbolic"});
   FakeStorage backend;
   StorageController controller(&backend);
   StorageService model(&controller);
@@ -397,16 +403,60 @@ TEST_F(StorageNotifications, InitialDiscoveryIsSilentAndHotplugNotifiesOnce) {
   flushNotifications();
   EXPECT_EQ(notifications_->rowCount(), 0);
   backend.drives.append(device("second"));
+  backend.drives.last().media = "thumb";
   backend.drives.last().model = "JetFlash Transcend 64GB <Backup> & Photos";
   backend.volumes.append(volume("b", "second"));
+  backend.volumes.append(volume("c", "second"));
   backend.publish();
-  flushNotifications();
-  ASSERT_EQ(notifications_->rowCount(), 1);
-  EXPECT_EQ(summary(), "Drive connected");
-  EXPECT_EQ(body(), "JetFlash Transcend 64GB &lt;Backup&gt; &amp; Photos");
+  backend.publish();
+  expectLast(1, "Drive connected", "JetFlash Transcend 64GB &lt;Backup&gt; &amp; Photos", "drive-removable-symbolic");
+
+  backend.drives.last().model = "Updated name";
+  backend.publish();
+  backend.volumes = {volume("a", "first")};
   backend.publish();
   flushNotifications();
   EXPECT_EQ(notifications_->rowCount(), 1);
+  backend.drives.removeLast();
+  backend.publish();
+  backend.publish();
+  expectLast(2, "Drive disconnected", "Updated name", "drive-removable-symbolic");
+}
+
+TEST_F(StorageNotifications, VolumeChangesAreSilentAndMediaCanBeReinserted) {
+  StorageIconThemes themes;
+  themes.select("Generic", {"drive-removable-media"});
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService model(&controller);
+  backend.drives = {device()};
+  backend.volumes = {volume()};
+  backend.publish();
+  backend.volumes.clear();
+  backend.publish();
+  backend.volumes = {volume("replacement")};
+  backend.publish();
+  backend.drives.first().mediaPresent = false;
+  backend.publish();
+  expectLast(1, "Drive disconnected", "USB SSD", "drive-removable-media");
+  backend.drives.first().mediaPresent = true;
+  backend.publish();
+  expectLast(2, "Drive connected", "USB SSD", "drive-removable-media");
+}
+
+TEST_F(StorageNotifications, ServiceLossAndRediscoveryAreSilent) {
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService model(&controller);
+  backend.drives = {device()};
+  backend.volumes = {volume()};
+  backend.publish();
+  backend.publish(false);
+  backend.drives = {device("new")};
+  backend.volumes = {volume("other", "new")};
+  backend.publish();
+  flushNotifications();
+  EXPECT_EQ(notifications_->rowCount(), 0);
 }
 
 TEST_F(StorageNotifications, HotplugBypassesDndAndAppRulesWithoutEnteringHistory) {
@@ -473,23 +523,83 @@ TEST_F(StorageNotifications, MountAndUnmountRemainSilent) {
 }
 
 TEST_F(StorageNotifications, PowerOffRetainsNameAfterDriveDisappears) {
+  StorageIconThemes themes;
+  themes.select("Disk", {"drive-harddisk-symbolic"});
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService model(&controller);
+  backend.drives = {device(), device("sibling")};
+  backend.drives.first().rotationRate = 5400;
+  for (auto& drive : backend.drives) {
+    drive.siblingId = "physical";
+  }
+  backend.volumes = {volume(), volume("other", "sibling")};
+  backend.publish();
+  model.powerOff("drive");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !backend.calls.isEmpty(); }));
+  backend.drives.removeFirst();
+  backend.volumes.removeFirst();
+  backend.publish();
+  flushNotifications();
+  EXPECT_EQ(notifications_->rowCount(), 0);
+  backend.completeLast(true);
+  backend.drives.clear();
+  backend.volumes.clear();
+  backend.publish();
+  expectLast(1, "Safe to remove", "USB SSD", "drive-harddisk-symbolic");
+}
+
+TEST_F(StorageNotifications, SuccessfulEjectSuppressesOnlyTheEjectedMedia) {
+  StorageIconThemes themes;
+  themes.select("Optical", {"drive-optical"});
   FakeStorage backend;
   StorageController controller(&backend);
   StorageService model(&controller);
   backend.drives = {device()};
-  backend.volumes = {volume()};
+  auto& drive = backend.drives.first();
+  drive.optical = true;
+  drive.canEject = true;
   backend.publish();
-  flushNotifications();
+  model.eject("drive");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return !backend.calls.isEmpty(); }));
+  backend.completeLast(true);
+  drive.mediaPresent = false;
+  backend.publish();
+  expectLast(1, "Safe to remove", "USB SSD", "drive-optical");
+  drive.mediaPresent = true;
+  backend.publish();
+  expectLast(2, "Drive connected", "USB SSD", "drive-optical");
+  model.eject("drive");
+  ASSERT_TRUE(QTest::qWaitFor([&] { return backend.calls.size() == 2; }));
+  drive.mediaPresent = false;
+  backend.publish();
+  backend.completeLast(true);
+  expectLast(3, "Safe to remove", "USB SSD", "drive-optical");
+}
+
+TEST_F(StorageNotifications, FailedPowerOffDoesNotHideUnplugBeforeOrAfterCompletion) {
+  StorageIconThemes themes;
+  themes.select("Fallback", {"drive-removable-media-symbolic"});
+  FakeStorage backend;
+  StorageController controller(&backend);
+  StorageService model(&controller);
+  backend.drives = {device(), device("sibling")};
+  for (auto& drive : backend.drives) {
+    drive.siblingId = "physical";
+  }
+  backend.volumes = {volume(), volume("other", "sibling")};
+  backend.publish();
   model.powerOff("drive");
   ASSERT_TRUE(QTest::qWaitFor([&] { return !backend.calls.isEmpty(); }));
+  backend.drives.removeLast();
+  backend.volumes.removeLast();
+  backend.publish();
+  backend.completeLast(false);
+  expectLast(1, "Drive disconnected", "USB SSD", "drive-removable-media-symbolic");
   backend.drives.clear();
   backend.volumes.clear();
   backend.publish();
-  backend.completeLast(true);
-  flushNotifications();
-  ASSERT_EQ(notifications_->rowCount(), 1);
-  EXPECT_EQ(summary(), "Safe to remove");
-  EXPECT_EQ(body(), "USB SSD");
+  expectLast(2, "Drive disconnected", "USB SSD", "drive-removable-media-symbolic");
 }
 
 TEST_F(StorageNotifications, OtherBusClientsCannotBypassDndByImpersonatingStorage) {

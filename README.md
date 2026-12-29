@@ -777,7 +777,7 @@ The Storage topbar icon stays hidden until a removable device is connected. It u
 - Keyboard navigation scrolls focused drives, partitions, removal buttons and retry actions into view.
 - Operations show progress inline and disable conflicting actions. **Try Again** repeats a failed action, including opening Files after a successful mount.
 
-Newly connected drives show **Drive connected**, and successful eject or power-off shows **Safe to remove**. Both notifications show the drive name in the body. Neither enters the shell’s notification history. Startup discovery, mounting and unmounting are silent. If the last device disappears while the popup is open, the popup shows an empty state.
+Connecting a drive or inserting media shows **Drive connected**. Unplugging a drive or removing media shows **Drive disconnected** once per drive, even with multiple partitions. A successful eject or power-off from the shell shows only **Safe to remove** for the affected drives. Each notification shows the drive name and device icon for five seconds, bypasses Do Not Disturb and stays out of notification history. Startup discovery, UDisks reconnection, mounting and unmounting are silent. If the last device disappears while the popup is open, the popup shows an empty state.
 
 ### Sharing Sway finalization with regular UWSM sessions
 

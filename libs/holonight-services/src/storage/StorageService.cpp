@@ -178,13 +178,10 @@ StorageService::StorageService(StorageController* controller, QObject* parent)
   connect(controller_, &StorageController::availableChanged, this, &StorageService::refresh);
   connect(controller_, &StorageController::operationFinished, this, [this](const StorageResult& result) {
     in_flight_ops_.remove(result.targetId);
-    const auto removal_label = removal_labels_.take(result.targetId);
+    finishRemoval(result);
     error_message_ = operationError(result);
     if (result.succeeded()) {
       last_errors_.remove(result.targetId);
-      if (result.operation == StorageOperation::Eject || result.operation == StorageOperation::PowerOff) {
-        sendSafeToRemoveNotification(removal_label.isEmpty() ? driveLabel(result.targetId) : removal_label);
-      }
       if (result.operation == StorageOperation::Mount && pending_open_after_mount_.remove(result.targetId)) {
         launchFiles(result.mountPath, result.targetId);
       }
@@ -308,16 +305,12 @@ void StorageService::refresh() {
     return first.value("driveId").toString() + first.value("targetId").toString() <
            second.value("driveId").toString() + second.value("targetId").toString();
   });
-  QSet<QString> current_drive_ids;
-  for (const auto& row : rows) {
-    current_drive_ids.insert(row.value("driveId").toString());
-  }
-  notifyNewlyConnectedDrives(current_drive_ids);
   if (rows != rows_) {
     beginResetModel();
     rows_ = std::move(rows);
     endResetModel();
   }
+  updateDriveNotifications();
   emit changed();
 }
 bool StorageService::visibleTarget(const QString& targetId, const char* capability) const {
@@ -354,41 +347,87 @@ void StorageService::beginOperation(const QString& targetId, StorageOperation op
   last_errors_.remove(targetId);
   in_flight_ops_.insert(targetId, operation);
   if (operation == StorageOperation::Eject || operation == StorageOperation::PowerOff) {
-    removal_labels_.insert(targetId, driveLabel(targetId));
+    pending_removals_.insert(targetId,
+                             {.drive = known_drives_.value(targetId),
+                              .scope = controller_->removalScope(targetId, operation == StorageOperation::PowerOff),
+                              .disconnected = {}});
   }
   refresh();
 }
-void StorageService::notifyNewlyConnectedDrives(const QSet<QString>& current_drive_ids) {
-  // The initial snapshot populates both models before availableChanged fires. Constructor
-  // refreshes and intermediate model signals must not seed an incomplete startup snapshot.
-  if (!controller_->available()) {
+void StorageService::updateDriveNotifications() {
+  if (!available()) {
+    known_drives_.clear();
+    pending_removals_.clear();
+    discovery_complete_ = false;
     return;
   }
-  if (known_drive_ids_seeded_) {
-    for (const auto& driveId : current_drive_ids) {
-      if (!known_drive_ids_.contains(driveId)) {
-        sendDriveConnectedNotification(driveId);
-      }
+  const auto visible = driveIds();
+  for (const auto& id : visible) {
+    const bool connected = !known_drives_.contains(id);
+    auto& drive = known_drives_[id];
+    drive.label = driveLabel(id);
+    drive.icon = driveIconName(id);
+    if (connected && discovery_complete_) {
+      sendStorageNotification(tr("Drive connected"), drive);
     }
   }
-  known_drive_ids_ = current_drive_ids;
-  known_drive_ids_seeded_ = true;
+  discovery_complete_ = true;
+  // UDisks service loss clears both models before availableChanged. Wait for the full snapshot.
+  if (known_drives_.size() > visible.size() && !disconnect_check_queued_) {
+    disconnect_check_queued_ = true;
+    QTimer::singleShot(0, this, &StorageService::checkDisconnectedDrives);
+  }
 }
-void StorageService::sendStorageNotification(const QString& summary, const QString& label) {
+void StorageService::checkDisconnectedDrives() {
+  disconnect_check_queued_ = false;
+  for (auto it = known_drives_.begin(); it != known_drives_.end();) {
+    const auto drive = controller_->drives()->find(it.key());
+    if (drive && drive->mediaPresent) {
+      // Volumes can disappear independently of the physical drive.
+      ++it;
+      continue;
+    }
+    if (!it->safe_to_remove) {
+      auto removal = std::ranges::find_if(pending_removals_,
+                                          [&](const auto& pending) { return pending.scope.contains(it.key()); });
+      if (removal != pending_removals_.end()) {
+        removal->disconnected.append(*it);
+        removal->scope.removeAll(it.key());
+      } else {
+        sendStorageNotification(tr("Drive disconnected"), *it);
+      }
+    }
+    it = known_drives_.erase(it);
+  }
+}
+void StorageService::finishRemoval(const StorageResult& result) {
+  if (!pending_removals_.contains(result.targetId)) {
+    return;
+  }
+  const auto removal = pending_removals_.take(result.targetId);
+  if (result.succeeded()) {
+    for (const auto& id : removal.scope) {
+      auto drive = known_drives_.find(id);
+      if (drive != known_drives_.end()) {
+        drive->safe_to_remove = true;
+      }
+    }
+    sendStorageNotification(tr("Safe to remove"), removal.drive);
+  } else {
+    for (const auto& drive : removal.disconnected) {
+      sendStorageNotification(tr("Drive disconnected"), drive);
+    }
+  }
+}
+void StorageService::sendStorageNotification(const QString& summary, const DriveNotification& drive) {
   auto message = QDBusMessage::createMethodCall(
       QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
       QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
-  message << QStringLiteral("holonight-shell") << 0U << QString() << summary << label.toHtmlEscaped() << QStringList{}
+  message << QStringLiteral("holonight-shell") << 0U << drive.icon << summary << drive.label.toHtmlEscaped() << QStringList{}
           << QVariantMap{{QStringLiteral("transient"), true},
                          {QStringLiteral("category"), QString::fromLatin1(kStorageNotificationCategory)},}
           << 5000;
   QDBusConnection::sessionBus().asyncCall(message);
-}
-void StorageService::sendSafeToRemoveNotification(const QString& label) {
-  sendStorageNotification(tr("Safe to remove"), label);
-}
-void StorageService::sendDriveConnectedNotification(const QString& driveId) const {
-  sendStorageNotification(tr("Drive connected"), driveLabel(driveId));
 }
 
 void StorageService::mount(const QString& targetId) {
