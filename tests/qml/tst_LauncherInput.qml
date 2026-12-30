@@ -152,6 +152,67 @@ TestCase {
         compare(list.currentIndex, 0)
     }
 
+    function test_input_and_catalog_change_before_first_layout() {
+        const launcher = createTemporaryObject(launcherComponent, test, {width: 0, height: 0})
+        verify(launcher)
+        const field = findChild(launcher, "launcherSearchField")
+        verify(field.activeFocus)
+        keyClick(Qt.Key_A)
+        compare(LauncherService.query, "a")
+        keyClick(Qt.Key_Backspace)
+        LauncherService.seedResults([{name: "New"}, {name: "Alpha"}, {name: "Beta"}])
+        keyClick(Qt.Key_Down)
+        compare(LauncherService.selectedIndex, 1)
+        launcher.width = 1200
+        launcher.height = 800
+        waitForRendering(launcher)
+        const list = findChild(launcher, "launcherBrowseList")
+        compare(list.currentIndex, 1)
+        compare(list.currentItem.appName, "Alpha")
+        verify(field.activeFocus)
+        keyClick(Qt.Key_Return)
+        compare(LauncherService.lastLaunchedIndex, 1)
+    }
+
+    function test_first_layout_uses_final_footer_height_data() {
+        return [{tag: "wide", width: 1200}, {tag: "wrapped", width: 640}]
+    }
+
+    function test_first_layout_uses_final_footer_height(data) {
+        failOnWarning(/.*Binding loop detected.*/)
+        const results = []
+        for (let i = 0; i < 30; ++i)
+            results.push({name: "App " + i, desktopFile: i + ".desktop"})
+        LauncherService.seedResults(results)
+        const launcher = createTemporaryObject(launcherComponent, test, {width: 0, height: 0})
+        verify(launcher)
+        const list = findChild(launcher, "launcherBrowseList")
+        compare(list.itemAtIndex(0), null)
+        const heights = []
+        list.heightChanged.connect(() => {
+            if (list.height > 0)
+                heights.push(list.height)
+        })
+        launcher.width = data.width
+        launcher.height = 800
+        waitForRendering(launcher)
+        verify(list.height > 0)
+        compare(heights, [list.height])
+        const first = list.itemAtIndex(0)
+        verify(first)
+        const count = Math.ceil(list.height / first.height)
+        for (let index = 0; index < count; ++index) {
+            const row = list.itemAtIndex(index)
+            verify(row && row.visible && row.y < list.contentY + list.height)
+        }
+        const next = list.itemAtIndex(count)
+        verify(!next || next.y >= list.contentY + list.height)
+        const launch = findChild(launcher, "launcher-launchKey").parent
+        const escape = findChild(launcher, "launcher-escKey").parent
+        compare(escape.y > launch.y, data.tag === "wrapped")
+        verify(escape.y + escape.height <= escape.parent.height + 1)
+    }
+
     function test_footer_uses_semantic_hints_within_its_bounds() {
         const launcher = createTemporaryObject(launcherComponent, test)
         verify(launcher)

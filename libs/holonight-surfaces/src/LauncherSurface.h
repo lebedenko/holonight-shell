@@ -11,6 +11,7 @@
 
 #include <functional>
 
+class QQmlComponent;
 class QScreen;
 
 class LauncherSurface : public TransientSurfaceHost {
@@ -54,7 +55,7 @@ class LauncherSurface : public TransientSurfaceHost {
 
  private:
   void toggleMode(bool clipboard, const QString& screen_name);
-  bool ensureSurface(const QString& screen_name);
+  void ensureSurface(const QString& screen_name);
   void destroySurface();
   void executeCommand(const LauncherSurfaceCommand& command);
   void setVisible(bool visible);
@@ -62,6 +63,9 @@ class LauncherSurface : public TransientSurfaceHost {
   void onSurfaceTerminated() override;
 
   SurfaceEngine engine_;
+  QQmlComponent* loading_ = nullptr;
+  QPointer<QScreen> loading_output_;
+  bool resolved_ = false;
   std::function<void(QQmlEngine&)> decorate_engine_;
   LauncherSurfaceLifecycle lifecycle_;
   bool visible_{false};

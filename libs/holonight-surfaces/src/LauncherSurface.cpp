@@ -4,6 +4,7 @@
 
 #include <QGuiApplication>
 #include <QLoggingCategory>
+#include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QScreen>
@@ -15,9 +16,13 @@ Q_LOGGING_CATEGORY(lcLauncher, "holonight.launcher")
 using namespace Holonight::Wayland;
 
 LauncherSurface::LauncherSurface(QObject* parent) : TransientSurfaceHost("LauncherSurface", parent) {
-  connect(LayerShellContext::instance(), &LayerShellContext::availabilityChanged, this, [this] {
-    executeCommand(lifecycle_.providerAvailabilityChanged(LayerShellContext::instance()->isAvailable()));
+  connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this](QScreen* screen) {
+    if (loading_ && loading_output_ == screen) {
+      retire();
+    }
   });
+  connect(LayerShellContext::instance(), &LayerShellContext::availabilityChanged, this,
+          [this] { executeCommand(lifecycle_.providerAvailabilityChanged(providerAvailable())); });
 }
 
 LauncherSurface::~LauncherSurface() { destroySurface(); }
@@ -39,7 +44,7 @@ void LauncherSurface::toggleMode(bool clipboard, const QString& screen_name) {
     return;
   }
   setClipboardMode(clipboard);
-  executeCommand(lifecycle_.show(screen_name, LayerShellContext::instance()->isAvailable()));
+  executeCommand(lifecycle_.show(screen_name, providerAvailable()));
 }
 
 void LauncherSurface::show(const QString& screen_name) {
@@ -47,10 +52,9 @@ void LauncherSurface::show(const QString& screen_name) {
     return;
   }
   setClipboardMode(false);
-  qCInfo(lcLauncher) << "show requested" << screen_name << "provider available"
-                     << LayerShellContext::instance()->isAvailable() << "visible" << visible_ << "closing"
-                     << lifecycle_.closing() << "view" << view();
-  executeCommand(lifecycle_.show(screen_name, LayerShellContext::instance()->isAvailable()));
+  qCInfo(lcLauncher) << "show requested" << screen_name << "provider available" << providerAvailable() << "visible"
+                     << visible_ << "closing" << lifecycle_.closing() << "view" << view();
+  executeCommand(lifecycle_.show(screen_name, providerAvailable()));
 }
 
 void LauncherSurface::hide() {
@@ -80,7 +84,7 @@ void LauncherSurface::setEngineDecorator(std::function<void(QQmlEngine&)> decora
   decorate_engine_ = std::move(decorator);
 }
 
-bool LauncherSurface::ensureSurface(const QString& screen_name) {
+void LauncherSurface::ensureSurface(const QString& screen_name) {
   qCInfo(lcLauncher) << "ensureSurface" << screen_name;
   QScreen* screen = QGuiApplication::primaryScreen();
   if (!screen_name.isEmpty()) {
@@ -93,7 +97,8 @@ bool LauncherSurface::ensureSurface(const QString& screen_name) {
   }
   if (screen == nullptr) {
     qCritical("LauncherSurface: no screen available");
-    return false;
+    retire();
+    return;
   }
 
   auto spec = surfaceSpec(screen);
@@ -104,11 +109,50 @@ bool LauncherSurface::ensureSurface(const QString& screen_name) {
     };
   }
   engine_.prepare(spec, *this);
-  return openSurface(spec);
+  if (resolved_) {
+    executeCommand(lifecycle_.surfaceCreated(openSurface(spec)));
+    return;
+  }
+
+  // A distinct component identifies each pending request, even when the
+  // replacement uses the same mode and output. The engine shares the load.
+  loading_output_ = screen;
+  loading_ = new QQmlComponent(spec.engine, spec.qml_url, QQmlComponent::Asynchronous, this);
+  const auto complete = [this, component = loading_, clipboard = clipboard_mode_, spec] {
+    if (component != loading_ || component->isLoading()) {
+      return;
+    }
+    if (component->isError()) {
+      qCWarning(lcLauncher) << component->errors();
+      spec.engine->clearComponentCache();
+    }
+    if (!component->isReady() || !loading_output_ || !providerAvailable() || clipboard != clipboard_mode_) {
+      retire();
+      return;
+    }
+    // setSource reuses the compiled unit while each open gets a fresh view.
+    resolved_ = true;
+    loading_ = nullptr;
+    loading_output_.clear();
+    component->deleteLater();
+    executeCommand(lifecycle_.surfaceCreated(openSurface(spec)));
+  };
+  if (loading_->isLoading()) {
+    // Leave the loader callback before clearing a failed component from the
+    // cache. The component owns the queued callback and is a child of this host.
+    connect(loading_, &QQmlComponent::statusChanged, loading_, complete, Qt::QueuedConnection);
+  } else {
+    complete();
+  }
 }
 
 void LauncherSurface::destroySurface() {
   qCInfo(lcLauncher) << "destroySurface" << "view" << view();
+  if (loading_) {
+    loading_->deleteLater();
+    loading_ = nullptr;
+    loading_output_.clear();
+  }
   clearPendingSurface();
   closeSurface();
 }
@@ -139,7 +183,7 @@ void LauncherSurface::executeCommand(const LauncherSurfaceCommand& command) {
       break;
     case LauncherSurfaceCommandType::CreateSurface: {
       destroySurface();
-      executeCommand(lifecycle_.surfaceCreated(ensureSurface(command.screen_name)));
+      ensureSurface(command.screen_name);
       break;
     }
     case LauncherSurfaceCommandType::DestroySurface:

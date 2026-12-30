@@ -238,6 +238,7 @@ Item {
         }
 
         ColumnLayout {
+            id: content
             anchors {
                 fill: parent
                 margins: 24
@@ -351,8 +352,9 @@ Item {
                         visible: !root.isSearchMode
                         clip: true
                         spacing: 0
-                        model: visible && !root.publishingSearch ? LauncherService.results : null
-                        currentIndex: LauncherService.selectedIndex
+                        // Wait for the viewport so ListView does not create and discard row zero.
+                        model: visible && height > 0 && !root.publishingSearch ? LauncherService.results : null
+                        currentIndex: model ? LauncherService.selectedIndex : -1
 
                         delegate: LauncherResultRow {
                             required property int index
@@ -557,7 +559,9 @@ Item {
 
                 Flow {
                     id: footerHints
-                    width: parent.width - 24
+                    // Resolve wrapping before the column allocates the results viewport.
+                    width: Math.max(0, content.width - 24)
+                    onWidthChanged: forceLayout()
                     anchors.centerIn: parent
                     spacing: 24
 

@@ -133,23 +133,63 @@ Already-focused acknowledgement p95 was 27.30 / 26.53 / 18.60 /
 a 10.82 ms configure by 0.04 ms after a 15.26 ms source load.
 Keep SR8 and M13g qualification paused. M13h remains deferred.
 
-### Follow-up for activation during configuration
+## SR7c — Launcher activation overlap
 
-Prototype a split between component resolution and view creation on
-the first requested open. Keep the existing surface contract. Scope
-the asynchronous component to the launcher engine and associate each
-completion with its request and output. Invalidate stale completions
-on close, replacement, output loss and shutdown. Keep control commands
-ordered and preserve exclusive keyboard routing. Measure early input
-and first swap before accepting any split.
+See the [SR7c measurements](../../../docs/sdd/ecosystem-performance.md#sr7c--launcher-activation-overlap).
+The first accepted launcher or clipboard request prepares the private
+engine and image providers, then starts asynchronous component resolution.
+The pending component identifies the request generation. It owns its
+queued completion, which checks identity, mode, output and provider before
+creating a surface. A pending request owns the interactive slot even
+though no window exists. Hide, replacement, output removal and provider
+loss retire it immediately. Destruction drops outstanding callbacks.
+An error clears the failed unit after the loader callback returns and
+releases ownership so a retry can resolve the URL again.
 
-For repeats, first instrument the resize and polish steps inside the
-initial configure, including the number of visible delegates created
-per layout. Test settling footer width before the first list layout
-while constructing the same visible rows. A solution must reduce the
-combined GUI time before activation receipt. Moving work from socket
-dispatch to configure alone failed. Propose any shared Wayland changes
-separately. Keep acknowledgement tied to actual handling.
+The ready path still creates a fresh view with exclusive keyboard
+interactivity. Subsequent opens use synchronous creation in the same
+engine. Only the compositor can deliver keys to the launcher once the
+keyboard is routed to that surface. Shell never redirects keys from
+the previously focused client.
+
+The synchronous footer uses the column width and settles wrapping
+before the column allocates the results viewport. Attach the browse
+model when that viewport has positive height and reapply the service
+selection on attachment. This removes the throwaway first row and
+keeps navigation during initial sizing aligned with the launch target.
+Search, shortcut hints, visible delegates and opening animations retain
+their existing behavior.
+
+Cold overlaps now pass 20 ms in all four qualification boots.
+Already-focused p95 was 28.20 / 29.94 / 18.33 / 24.16 ms including
+every sample. Repeat dispatch p95 improved from 16.98 to 13.81 ms
+and command to swap from 36.84 to 33.75 ms. Combined dispatch and
+configuration p95 remained above 27 ms. Keep SR8 on hold.
+
+### Separate proposal for the initial Wayland configure
+
+In the first qualification boot, repeat request 55 spent 12.16 ms
+in socket dispatch. Wayland processing then took 10.58 ms. Activation
+receipt followed 0.02 ms later. The diagnostic build separately
+confirmed that configuration can include the entire first swap.
+Shell's queued notification comes after `LayerSurfaceHost::handleConfigure`
+has already applied the size and shown the view.
+
+Prototype an opt-in setting in HolonightQt::Wayland for a launcher
+experiment. Acknowledge the configure serial promptly, then queue the
+first resize and show on the host's event loop. Retain the latest
+acknowledged size if several configures arrive before presentation.
+Check the role generation and output again before showing. Drop pending
+presentation on close, failure or replacement. Publish `configured`
+only after applying the size and showing the live view. Preserve
+immediate presentation for existing consumers.
+
+A queued presentation gives other events a chance to run. It cannot
+guarantee D-Bus delivery order. Compare receipt, keyboard enter, early
+typing, first swap and focus across the same sequential series before
+adopting the setting. Reject it if keyboard routing or presentation
+regresses, or the two operations still precede receipt. No shared
+contract or activation change ships in SR7c.
 
 ## Shutdown
 
