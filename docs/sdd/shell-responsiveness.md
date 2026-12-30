@@ -191,6 +191,64 @@ adopting the setting. Reject it if keyboard routing or presentation
 regresses, or the two operations still precede receipt. No shared
 contract or activation change ships in SR7c.
 
+## SR7d — Initial Wayland configuration
+
+Keep SR7c. The [local measurements](../../../docs/sdd/ecosystem-performance.md#sr7d--initial-wayland-configuration)
+show that moving presentation to a normal queued callback sometimes
+lets activation run first. It did not meet the 20 ms gate in every boot.
+The experiment and its tests remain in the disposable build tree.
+There is no new HolonightQt option or change to launcher dismissal.
+
+The prototype acknowledged each serial immediately. Only launcher and
+clipboard deferred their first resize and show. While waiting, the host
+kept the latest nonzero extent on each axis. The queued callback checked
+the role generation, output and provider before applying the size,
+publishing the configured state, showing the view and emitting
+`configured()`. Later resizes stayed synchronous. Dismissing an unshown
+view released ownership immediately.
+
+Two qualification traces explain why this was insufficient. Times start
+at dispatch-client launch. In candidate boot 1, request 49 ran the socket
+handler from 0.53 to 13.46 ms, then the queued host callback from 14.37
+to 24.60 ms. Activation reached the service at 24.68 ms. In boot 2,
+request 37 reached it at 23.57 ms, **before** the host callback at
+23.87 ms. A Qt Quick incubation event occupied 13.59–23.51 ms. Even
+when activation wins the race with presentation, it can already be late.
+
+### Proposal for a separate activation-dispatch experiment
+
+Start with the disposable activation service and the existing bounded
+[request contract](../../../docs/sdd/keyboard-shortcuts.md#m13f-opt-in-application-activation). Measure
+client start, bus submission, service entry, dispatch to the catalog
+owner, decision, reply, client exit and independently observed focus.
+Correlate requests by sender and serial. Service entry alone cannot tell
+us when the message first became available.
+
+Compare the current path with a dedicated D-Bus receiver in a diagnostic
+guest. Give it its own event loop and connection. It can validate the
+request shape and post a single request to the owner. Keep profile and
+desktop resolution, window selection and commands on their owning thread.
+Measure the wait for that thread separately. If this only moves the
+queue, stop before considering a production receiver.
+
+An independent decision would require an authoritative stream of
+committed compositor state with an enumeration fence, ordered updates
+and invalidation on disconnect. A copy of the GUI catalog can be stale
+while the GUI thread is busy. Never infer focus from that copy or read
+QML models across threads. Preserve identity ranking and ambiguity
+checks. Revalidate identity, activation, minimization and supported
+operations before acting. Keep command validation and submission with
+the backend owner. Reply `AlreadyFocused` only for a confirmed active,
+non-minimized target and `FocusAccepted` only after command acceptance.
+Preserve failure and timeout semantics without replay or fallback launch.
+
+Race focus changes, close and ID reuse, restore, provider loss, profile
+replacement and shutdown against receipt. Require one terminal result
+per request, no wrong-window actions and no stale successes. Repeat the
+two sequential activation series with all overlaps, the 20 ms per-boot
+acknowledgement and 50 ms confirmed-focus gates, and the keyboard,
+first-swap and idle checks before proposing adoption. Keep SR8 on hold.
+
 ## Shutdown
 
 Session diagnostics copy the environment, application directories and
