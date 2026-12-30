@@ -308,6 +308,86 @@ boundary and require one terminal outcome. If the provider cannot
 establish independent ordering, return to reducing synchronous show
 and incubation work. No ownership change was implemented in SR7e.
 
+## SR7f — Independent compositor state
+
+**Stop at the protocol check.** An independent connection can observe
+the latest committed properties and still choose the wrong existing
+window under the current Shell history rule. Keep SR7c and the GUI
+decision owner. Resume work on synchronous show and incubation costs.
+
+### What each observer knows
+
+System Services binds the labwc foreign-toplevel manager and queues
+`wl_display_sync` after binding. The manager has no enumeration-complete
+event. The callback orders the bind and its resulting announcements
+on this connection. Require the callback and a first `done` for every
+live handle before trusting the inventory, including an empty one.
+`LabwcBackend` can advertise listing sooner. Its enumeration check
+guards workspace membership projection. Listing alone cannot establish
+M13f readiness.
+
+Title, app ID, outputs and state accumulate per handle. A state array
+replaces the flags, including activated and minimized. `done` commits
+that handle alone. Until a pending update commits, a conservative reader
+must withhold decisions that depend on it. There is no shared focus
+transaction across handles. Even a second sync cannot order another
+connection's event dispatch, GUI publication or D-Bus request. A switch
+can also follow the fence before the reply.
+
+Treat each bind as a fresh generation. Retire a closed handle immediately,
+including its history. Discard the generation and outstanding fences on
+manager loss, disconnect or replacement and enumerate again. Reused wire
+IDs and matching app IDs cannot establish continuity. LabwcWindow assigns
+a fresh UUID per wrapper. The backend clears its wrappers on provider
+loss and schedules a retry. A rebind supplies current properties without
+prior activations.
+
+The backend derives operations from protocol version. Activate, minimize,
+restore, maximize, unmaximize and close are available from v1, fullscreen
+and its inverse from v2. Actual activation also needs a live seat.
+Only the command owner can revalidate the target and accept restore
+and activation. A read-only observer cannot infer `FocusAccepted`.
+
+### Same commits, different targets
+
+`ForeignToplevelState` records activation edges for active-output
+selection. Window selection uses a different history. A zero-delay
+timer combines pending publications in `LabwcBackend`. CompositorService
+replaces WindowCatalog with the published rows. The catalog increments
+history only for newly active IDs at replacement and prunes missing IDs.
+M13f rejects ambiguous desktop mappings, ranks exact desktop ID above
+StartupWMClass above explicit alias, then uses that history and finally
+catalog order.
+
+The disposable probe used private wlroots v3 connections, the real
+ForeignToplevelState and WindowCatalog, and identical M13f and SR7e
+selection code. It modeled backend publication with a Qt zero timer.
+Unique fixture titles identify A and B with the same exact app ID and
+C with another. Starting at A, the provider switched to B and then C.
+All clients received the same seven handle commits. Selection occurred
+after dispatch settled with only C active and neither match minimized.
+
+| Publication schedule | A history | B history | Selected |
+| --- | ---: | ---: | --- |
+| Publish A, B, C separately | 1 | 2 | B |
+| Publish A, then drain both switches before publishing | 1 | 0 | A |
+| Independent reader after each switch (S1) | 1 | 2 | B |
+| Same reader after another sync (S2) | 1 | 2 | B |
+
+The observer sees identical inputs whichever GUI schedule runs. Choosing
+A instead would fail the separate-publication case. No change occurred
+between selections. A control switching directly from A to C selected A
+throughout. A fresh reader joining at C saw identical enumeration in both
+runs, with neither match carrying history. Even preserving every commit
+locally cannot recover a missed prefix.
+
+This disproves general selection parity under the existing contract.
+It does not demonstrate a false `AlreadyFocused` for a single window.
+Abstaining on every uncertain history would leave stable multi-window
+requests unclassified. Sharing GUI publication history would restore
+the dependency under investigation. A different history authority would
+require a separate contract decision. Do not advance SR7g.
+
 ## Shutdown
 
 Session diagnostics copy the environment, application directories and
