@@ -542,11 +542,15 @@ TEST(LauncherService, RescanPreservesSelectedEntryByDesktopFile) {
   service.setSelectedIndex(1);
   ASSERT_EQ(service.selectedEntryName(), QStringLiteral("Bravo"));
 
+  // Move the selected entry while the launcher is open.
+  ASSERT_TRUE(writeFile(applications + QStringLiteral("/able.desktop"),
+                        QByteArrayLiteral("[Desktop Entry]\nType=Application\nName=Able\nExec=able\n")));
   QSignalSpy entries_updated(&service, &LauncherService::entriesUpdated);
   service.reload();
   ASSERT_TRUE(entries_updated.wait(2000));
 
-  EXPECT_EQ(service.selectedIndex(), 1);
+  EXPECT_EQ(service.resultCount(), 4);
+  EXPECT_EQ(service.selectedIndex(), 2);
   EXPECT_EQ(service.selectedEntryName(), QStringLiteral("Bravo"));
 }
 

@@ -97,6 +97,60 @@ fell from 21.55 to 16.35 ms. Already-focused acknowledgement p95 was
 dispatch still delayed receipt of activation requests. Keep M13g
 qualification paused.
 
+## SR7b — Launcher dispatch and activation overlap
+
+See the [SR7b measurements](../../../docs/sdd/ecosystem-performance.md#sr7b--launcher-dispatch-and-activation-overlap)
+for both activation series and the cold samples. The launcher starts
+lazily, reuses its engine and creates a fresh view for each new surface.
+The field, key routing, selection and active result list stay synchronous.
+
+The first component load can block without consuming GUI CPU. In the
+baseline activation trace, resolving the component took 35.83 ms wall
+and 0.39 ms on the GUI thread. Runnable delay did not increase. A
+separate syscall trace showed 24.95 ms in futex calls during the first
+source load. Repeat component resolution took at most 0.03 ms in the
+activation trace. Repeat construction and the first configured layout
+both occupied the GUI thread.
+
+Keep the existing asynchronous browse component. Prepare hidden search
+details as the panel fades in. If a query arrives first, finish the
+loader synchronously so filtering works immediately. Keep the loaded
+panel across clears to preserve its filter. A clipboard switch resets
+the filter. Closing cancels pending loaders and retains completed
+content for the closing animation. Reopening clears the cancellation
+flags. The loaders belong to the view, so replacement, output removal
+and shutdown need no separate work queue.
+
+Keep the footer synchronous. Completing it at the first nonzero size
+reduced dispatch time but competed with layout and incubation before
+activation receipt. The first swap alone cannot detect that regression.
+
+The final KVM comparison reduced repeat dispatch p95 from 15.99 to
+13.11 ms and command to first swap from 37.33 to 32.18 ms. First-key
+p95 fell from 16.89 to 14.81 ms. Clear rose from 9.48 to 9.81 ms.
+Already-focused acknowledgement p95 was 27.30 / 26.53 / 18.60 /
+20.91 ms. In a separate candidate trace, receipt followed the end of
+a 10.82 ms configure by 0.04 ms after a 15.26 ms source load.
+Keep SR8 and M13g qualification paused. M13h remains deferred.
+
+### Follow-up for activation during configuration
+
+Prototype a split between component resolution and view creation on
+the first requested open. Keep the existing surface contract. Scope
+the asynchronous component to the launcher engine and associate each
+completion with its request and output. Invalidate stale completions
+on close, replacement, output loss and shutdown. Keep control commands
+ordered and preserve exclusive keyboard routing. Measure early input
+and first swap before accepting any split.
+
+For repeats, first instrument the resize and polish steps inside the
+initial configure, including the number of visible delegates created
+per layout. Test settling footer width before the first list layout
+while constructing the same visible rows. A solution must reduce the
+combined GUI time before activation receipt. Moving work from socket
+dispatch to configure alone failed. Propose any shared Wayland changes
+separately. Keep acknowledgement tied to actual handling.
+
 ## Shutdown
 
 Session diagnostics copy the environment, application directories and

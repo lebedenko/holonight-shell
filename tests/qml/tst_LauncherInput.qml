@@ -100,6 +100,58 @@ TestCase {
         tryVerify(() => !!findChild(launcher, "launcherRecentHeading"))
     }
 
+    function test_rapid_reopen_and_mode_switch_before_first_frame() {
+        failOnWarning(/.*Binding loop detected.*/)
+        const launcher = createTemporaryObject(launcherComponent, test)
+        verify(launcher)
+        const field = findChild(launcher, "launcherSearchField")
+        for (let i = 0; i < 3; ++i) {
+            launcher.startClose()
+            verify(!findChild(launcher, "launcherRecentHeading"))
+            verify(!findChild(launcher, "launcherSearchPanel"))
+            launcher.forceReopen()
+        }
+        LauncherSurface.clipboardMode = true
+        keyClick(Qt.Key_B)
+        compare(ClipboardHistory.query, "b")
+        compare(LauncherService.query, "")
+        LauncherSurface.clipboardMode = false
+        verify(field.activeFocus)
+        keyClick(Qt.Key_A)
+        compare(LauncherService.query, "a")
+        keyClick(Qt.Key_Down)
+        compare(LauncherService.selectedIndex, 1)
+        const panel = findChild(launcher, "launcherSearchPanel")
+        verify(panel && panel.visible)
+        panel.activeFilter = "apps"
+        keyClick(Qt.Key_Escape)
+        keyClick(Qt.Key_A)
+        compare(findChild(launcher, "launcherSearchPanel").activeFilter, "apps")
+        LauncherSurface.clipboardMode = true
+        LauncherSurface.clipboardMode = false
+        keyClick(Qt.Key_A)
+        compare(findChild(launcher, "launcherSearchPanel").activeFilter, "")
+        waitForRendering(launcher)
+        verify(!findChild(launcher, "launcherRecentHeading"))
+        verify(field.activeFocus)
+    }
+
+    function test_hidden_search_details_load_without_moving_browse_results() {
+        const launcher = createTemporaryObject(launcherComponent, test, {width: 0, height: 0})
+        verify(launcher)
+        verify(!findChild(launcher, "launcherSearchPanel"))
+        launcher.width = 1200
+        launcher.height = 800
+        const list = findChild(launcher, "launcherBrowseList")
+        waitForRendering(launcher)
+        const firstHeight = list.height
+        verify(firstHeight > 0)
+        tryVerify(() => !!findChild(launcher, "launcherSearchPanel"))
+        verify(!findChild(launcher, "launcherSearchPanel").visible)
+        compare(list.height, firstHeight)
+        compare(list.currentIndex, 0)
+    }
+
     function test_footer_uses_semantic_hints_within_its_bounds() {
         const launcher = createTemporaryObject(launcherComponent, test)
         verify(launcher)
@@ -314,6 +366,7 @@ TestCase {
         const panel = findChild(launcher, "launcherSearchPanel")
         panel.activeFilter = "actions"
         tryVerify(() => list.itemAtIndex(1) !== null && list.itemAtIndex(1).height > 0)
+        compare(list.itemAtIndex(0).height, 0)
         waitForRendering(launcher)
         const row = list.itemAtIndex(1)
         verify(findChild(row, "launcherActionRow"))

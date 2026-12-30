@@ -73,7 +73,7 @@ Item {
         clipboardList.currentIndex = clipboardList.count > 0 ? 0 : -1
         LauncherService.setQuery("")
         LauncherService.setActiveCategory("")
-        searchPanel.resetFilter()
+        searchPanel.details?.resetFilter()
         LauncherService.setSelectedIndex(LauncherService.resultCount > 0 ? 0 : -1)
         root.forceActiveFocus()
         searchField.forceInputFocus()
@@ -117,14 +117,16 @@ Item {
         root.HnInputInteraction.suppressHover()
         closeAnimation.stop()
         browsePanel.cancelled = false
+        searchPanel.cancelled = false
         panel.scale = 0.95
         panel.opacity = 0.0
         openAnimation.start()
     }
 
     function startClose() {
-        // Keep a ready panel through the animation without binding active to its own status.
+        // Keep completed panels through the animation and cancel unfinished loads.
         browsePanel.cancelled = browsePanel.status !== Loader.Ready
+        searchPanel.cancelled = searchPanel.status !== Loader.Ready
         openAnimation.stop()
         closeAnimation.start()
     }
@@ -519,12 +521,24 @@ Item {
                         sourceComponent: LauncherRightPanelBrowse {}
                     }
 
-                    LauncherRightPanelSearch {
+                    Loader {
                         id: searchPanel
-                        objectName: "launcherSearchPanel"
-                        onActiveFilterChanged: root.HnInputInteraction.suppressHover()
                         anchors.fill: parent
+                        property bool cancelled: false
+                        property bool loadedOnce: false
+                        // Prepare hidden details as the panel fades in. Early typing gets
+                        // the filters synchronously and clearing preserves the chosen filter.
+                        active: !root.clipboardMode && !cancelled
+                                && (panel.opacity > 0 || root.isSearchMode || loadedOnce)
+                        asynchronous: !root.isSearchMode
                         visible: root.isSearchMode && root.publishingSearch
+                        onLoaded: loadedOnce = true
+                        readonly property LauncherRightPanelSearch details: item as LauncherRightPanelSearch
+                        readonly property string activeFilter: details?.activeFilter ?? ""
+                        sourceComponent: LauncherRightPanelSearch {
+                            objectName: "launcherSearchPanel"
+                            onActiveFilterChanged: root.HnInputInteraction.suppressHover()
+                        }
                     }
                 }
             }
