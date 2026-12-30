@@ -74,11 +74,11 @@ class IdleService : public QObject {
 
   static constexpr int kDefaultIdleThresholdMs{300'000};
 
+  int idle_threshold_ms_{kDefaultIdleThresholdMs};
   std::unique_ptr<IdleBackend> backend_;
   std::unique_ptr<IdleInhibitor> user_inhibitor_;
 
   bool is_idle_{false};
-  int idle_threshold_ms_{kDefaultIdleThresholdMs};
   bool idle_backend_available_{false};
   bool daemon_detected_{false};
   bool session_locked_{false};
