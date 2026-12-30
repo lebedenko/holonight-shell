@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import Holonight.Core
 
@@ -40,6 +41,10 @@ Item {
   activeFocusOnTab: true
   Accessible.role: Accessible.Button
   Accessible.name: root.title
+  Accessible.description: root.subtitle
+  HoverHandler { id: hover }
+  Controls.ToolTip.visible: hover.hovered || root.activeFocus
+  Controls.ToolTip.text: root.title + "\n" + root.subtitle
 
   Rectangle {
     objectName: "currentDeviceRowFrame"

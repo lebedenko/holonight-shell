@@ -4,20 +4,6 @@
 
 using HoloNight::System::AudioStreamModel;
 
-namespace {
-QString applicationKey(const QString& applicationId, const QString& binary, const QString& name, uint32_t streamId) {
-  if (!applicationId.isEmpty()) {
-    return "id:" + applicationId;
-  }
-  if (!binary.isEmpty()) {
-    return "binary:" + binary;
-  }
-  if (!name.isEmpty()) {
-    return "name:" + name;
-  }
-  return "stream:" + QString::number(streamId);
-}
-}  // namespace
 AudioApplicationModel::AudioApplicationModel(HoloNight::System::AudioController* controller)
     : QAbstractListModel(controller), controller_(controller) {
   auto* source = controller_->playbackStreams();
@@ -107,7 +93,8 @@ QList<AudioApplicationModel::Group> AudioApplicationModel::collectGroups() const
     const auto app_id = value(AudioStreamModel::Role::ApplicationId).toString().trimmed();
     const auto binary = value(AudioStreamModel::Role::ProcessBinary).toString().trimmed();
     const auto name = value(AudioStreamModel::Role::Application).toString().trimmed();
-    const auto key = applicationKey(app_id, binary, name, streamId);
+    if (value(AudioStreamModel::Role::Internal).toBool()) continue;
+    const auto key = value(AudioStreamModel::Role::ApplicationKey).toString();
     auto entry = std::ranges::find_if(next, [&](const Group& candidate) { return candidate.key == key; });
     if (entry == next.end()) {
       Group group;

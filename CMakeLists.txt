@@ -52,6 +52,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/holonight-shell.qt-build"
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(HolonightQt REQUIRED COMPONENTS Wayland)
+find_package(HolonightSearch CONFIG QUIET)
 find_package(HoloNightSystemServices REQUIRED COMPONENTS Audio Storage Bluetooth Compositor)
 include(cmake/QuickControlsRuntime.cmake)
 find_package(Qt6WaylandScannerTools REQUIRED)

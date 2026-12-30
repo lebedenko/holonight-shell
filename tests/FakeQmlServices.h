@@ -1899,6 +1899,24 @@ class PopupTestSeed : public QObject {
     }
     emit storage_.snapshotChanged(drives, volumes, true);
   }
+  Q_INVOKABLE void setRecordingRoutes(int count) {
+    audio_.recordingStreams()->clear();
+    audio_.inputs()->clear();
+    for (int i = 0; i < count; ++i) {
+      AudioDevice device;
+      device.id = i + 1;
+      device.type = AudioDeviceType::Source;
+      device.display_name = i == 0 ? "Headset mic" : "Front microphone";
+      device.is_default = i == 0;
+      audio_.onDeviceAdded(device);
+      AudioStream stream;
+      stream.id = i + 1;
+      stream.type = AudioStreamType::SourceOutput;
+      stream.device = device.id;
+      stream.application = "Teams";
+      audio_.onStreamAdded(stream);
+    }
+  }
   Q_INVOKABLE void clearPlaybackStreams() { audio_.playbackStreams()->clear(); }
   Q_INVOKABLE void addPlaybackStream(int streamId, const QString& application, int volume = 50) {
     AudioStream stream;
@@ -1908,7 +1926,9 @@ class PopupTestSeed : public QObject {
     stream.volume = static_cast<uint8_t>(volume);
     audio_.onStreamAdded(stream);
   }
-  Q_INVOKABLE void removePlaybackStream(int streamId) { audio_.onStreamRemoved(static_cast<uint32_t>(streamId)); }
+  Q_INVOKABLE void removePlaybackStream(int streamId) {
+    audio_.onStreamRemovedByType(AudioStreamType::SinkInput, static_cast<uint32_t>(streamId));
+  }
 
   Q_INVOKABLE void setAudioDeviceCount(int count, bool input = false) {
     auto* model = input ? audio_.inputs() : audio_.outputs();

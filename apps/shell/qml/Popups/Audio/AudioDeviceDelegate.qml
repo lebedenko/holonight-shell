@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import QtQuick.Shapes
 import Holonight.Core
@@ -33,12 +34,17 @@ ShellCurrentRow {
   activeFocusOnTab: true
   Accessible.role: Accessible.RadioButton
   Accessible.name: root.title
+  Accessible.description: root.subtitle
+  HoverHandler { id: hover }
+  Controls.ToolTip.visible: hover.hovered || root.activeFocus
+  Controls.ToolTip.text: root.title + "\n" + root.subtitle
   Accessible.checked: root.isDefault
 
   title: root.model.displayName && root.model.displayName.length > 0
       ? root.model.displayName
       : (root.model.description && root.model.description.length > 0 ? root.model.description : root.model.name)
-  subtitle: AudioMetadataFormat.formatDeviceMetadata(root.model.busType, root.model.channelCount,
+  enabled: root.model.selectable ?? true
+  subtitle: root.model.details || AudioMetadataFormat.formatDeviceMetadata(root.model.busType, root.model.channelCount,
                                                      root.model.sampleRate, root.model.codec)
   subtitlePresentation: HnListDelegate.SingleLine
   leadingContentAlignment: Qt.AlignVCenter
@@ -47,7 +53,7 @@ ShellCurrentRow {
   sizeRole: HnControlSize.Large
 
   onClicked: {
-    if (root.isDefault)
+    if (root.isDefault || !root.enabled)
       return;
     if (root.isInputDevice)
       AudioService.setDefaultInputByName(root.model.name);
@@ -136,7 +142,7 @@ ShellCurrentRow {
       AudioVolumeSlider {
         objectName: "deviceVolumeSlider"
 
-        Layout.preferredWidth: root.width < 520 ? 88 : 180
+        Layout.preferredWidth: Math.max(64, Math.min(150, root.width - 385))
         Layout.alignment: Qt.AlignVCenter
         value: root.volumePct
         accentColor: root.accentColor

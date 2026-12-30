@@ -61,10 +61,60 @@ TEST(AudioApplicationModel, TeamsNotificationsKeepMpvDiscoverableAndRowsStable) 
   EXPECT_EQ(inserted.count(), 0);
   EXPECT_TRUE(teams.isValid());
   EXPECT_TRUE(mpv.isValid());
-  controller.onStreamRemoved(5);
+  controller.onStreamRemovedByType(AudioStreamType::SinkInput, 5);
   EXPECT_EQ(model.rowCount(), 1);
   EXPECT_TRUE(teams.isValid());
   EXPECT_FALSE(mpv.isValid());
+}
+
+TEST(AudioApplicationModel, CollidingStreamIdsAreRemovedOnlyFromTheirOwnModel) {
+  auto backend = std::make_unique<Backend>();
+  auto* sender = backend.get();
+  AudioController controller(std::move(backend));
+  controller.start();
+  AudioApplicationModel model(&controller);
+  auto* playback = controller.playbackStreams();
+  auto* recording = controller.recordingStreams();
+  QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+
+  const auto player = stream(7, "mpv");
+  auto recorder = stream(7, "Recorder");
+  recorder.type = AudioStreamType::SourceOutput;
+  for (const auto first : {player.type, recorder.type}) {
+    removed.clear();
+    emit sender->streamAdded(player);
+    emit sender->streamAdded(recorder);
+    ASSERT_EQ(playback->rowCount(), 1);
+    ASSERT_EQ(recording->rowCount(), 1);
+    ASSERT_EQ(model.rowCount(), 1);
+    const QPersistentModelIndex playing(playback->index(0));
+    const QPersistentModelIndex recordingIndex(recording->index(0));
+    const QPersistentModelIndex application(model.index(0));
+
+    emit sender->streamRemovedByType(first, player.id);
+    if (first == player.type) {
+      EXPECT_EQ(playback->rowCount(), 0);
+      EXPECT_EQ(recording->rowCount(), 1);
+      EXPECT_TRUE(recordingIndex.isValid());
+      EXPECT_EQ(model.rowCount(), 0);
+      EXPECT_EQ(removed.count(), 1);
+      emit sender->streamRemovedByType(recorder.type, recorder.id);
+    } else {
+      EXPECT_EQ(recording->rowCount(), 0);
+      EXPECT_EQ(playback->rowCount(), 1);
+      EXPECT_TRUE(playing.isValid());
+      EXPECT_EQ(model.rowCount(), 1);
+      EXPECT_TRUE(application.isValid());
+      EXPECT_EQ(value(model, 0, AudioApplicationModel::Application), "mpv");
+      EXPECT_EQ(removed.count(), 0);
+      emit sender->streamRemovedByType(player.type, player.id);
+    }
+    EXPECT_EQ(playback->rowCount(), 0);
+    EXPECT_EQ(recording->rowCount(), 0);
+    EXPECT_EQ(model.rowCount(), 0);
+    EXPECT_FALSE(application.isValid());
+    EXPECT_EQ(removed.count(), 1);
+  }
 }
 
 TEST(AudioApplicationModel, IdentityPriorityTrimmingAndUnknownStreams) {
@@ -176,7 +226,7 @@ TEST(AudioApplicationModel, FinalRemovalForgetsSettingsAndIdentityChangesMoveMem
   EXPECT_EQ(value(model, 0, AudioApplicationModel::Application), "mpv");
   controller.onStreamAdded(stream(2));
   EXPECT_EQ(calls->volumes.size(), 1);
-  controller.onStreamRemoved(2);
+  controller.onStreamRemovedByType(AudioStreamType::SinkInput, 2);
   controller.onStreamAdded(stream(3));
   EXPECT_EQ(calls->volumes.size(), 1);
 }

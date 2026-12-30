@@ -947,6 +947,20 @@ TEST(LauncherService, DefaultAppEntriesCachesScanResultUntilIndexRebuild) {
   EXPECT_EQ(third_call.size(), 0);
 }
 
+#ifdef HOLONIGHT_LAUNCHER_SEARCH
+TEST(LauncherModel, FuzzyApplicationSearchRetainsLiteralPriority) {
+  LauncherModel model;
+  model.setEntries({makeEntry("Image Editor", "paint", "/tmp/paint.desktop"),
+                    makeEntry("Editor Image Pro", "view", "/tmp/view.desktop")});
+  model.setQuery("editor image");
+  ASSERT_EQ(model.appResultCount(), 2);
+  EXPECT_EQ(model.entryAt(0)->name, "Editor Image Pro");
+  model.setQuery("img edtr");
+  ASSERT_EQ(model.appResultCount(), 2);
+  EXPECT_EQ(model.entryAt(0)->name, "Image Editor");
+}
+#endif
+
 // REQ-F-008/REQ-NF-002: lookup preserves the previous found/not-found behavior while using the
 // model-owned desktop-file index.
 TEST(LauncherModel, RoleNamesExposeQmlContract) {

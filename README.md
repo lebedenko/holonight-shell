@@ -153,7 +153,9 @@ An explicit notification category still applies when the name is ambiguous.
 
 ## Planned
 
-- App launcher — keyboard-first with search, pinned apps, recent files
+- App launcher — keyboard-first with search, pinned apps, recent files.
+  With HolonightSearch installed at build time, the launcher also matches
+  abbreviated application names and unordered terms after literal results.
 - Dynamic accent extraction — wallpaper-driven accent colors blended with HoloNight defaults
 
 ### Idle management

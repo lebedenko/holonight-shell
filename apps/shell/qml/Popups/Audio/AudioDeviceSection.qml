@@ -45,7 +45,7 @@ ColumnLayout {
 
       InputLevelMeter {
         objectName: "inputDeviceLevelMeter"
-        Layout.preferredWidth: 100
+        Layout.preferredWidth: root.width < 510 ? 56 : 90
         Layout.preferredHeight: 18
         accentColor: root.accentColor
       }
@@ -78,7 +78,7 @@ ColumnLayout {
         ? root.defaultDeviceInfo.displayName
         : ((root.defaultDeviceInfo.description && root.defaultDeviceInfo.description.length > 0)
             ? root.defaultDeviceInfo.description : (root.defaultDeviceInfo.name ?? ""))
-    subtitle: AudioMetadataFormat.formatDeviceMetadata(root.defaultDeviceInfo.busType,
+    subtitle: root.defaultDeviceInfo.details || AudioMetadataFormat.formatDeviceMetadata(root.defaultDeviceInfo.busType,
         root.defaultDeviceInfo.channelCount, root.defaultDeviceInfo.sampleRate, root.defaultDeviceInfo.codec)
     expanded: root.expanded
     accentColor: root.accentColor
