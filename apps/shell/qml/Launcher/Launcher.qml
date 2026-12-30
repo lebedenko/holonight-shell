@@ -26,6 +26,17 @@ Item {
     readonly property bool clipboardMode: LauncherSurface.clipboardMode
     readonly property bool isSearchMode: LauncherService.query.length > 0
 
+    // The service sets query before changing rows and notifies QML after
+    // restoring selection. Only observe rows when both modes agree.
+    property bool publishingSearch: root.isSearchMode
+
+    Connections {
+        target: LauncherService.results
+        function onResultsChanging() {
+            root.publishingSearch = LauncherService.query.length > 0
+        }
+    }
+
     HnInputInteraction.onPointerMoved: function(scenePosition) {
         if (!root.visible || panel.opacity <= 0)
             return
@@ -307,12 +318,14 @@ Item {
                     onActivated: root.restoreClipboard(clipboardRow)
                 }
 
-                HnEmptyState {
-                    objectName: "launcherClipboardEmptyState"
+                Loader {
                     anchors.centerIn: parent
-                    visible: clipboardList.count === 0
-                    titleText: !ClipboardHistory.available ? qsTr("Clipboard history is unavailable")
-                        : ClipboardHistory.count === 0 ? qsTr("Clipboard history is empty") : qsTr("No matches")
+                    active: root.clipboardMode && clipboardList.count === 0
+                    sourceComponent: HnEmptyState {
+                        objectName: "launcherClipboardEmptyState"
+                        titleText: !ClipboardHistory.available ? qsTr("Clipboard history is unavailable")
+                            : ClipboardHistory.count === 0 ? qsTr("Clipboard history is empty") : qsTr("No matches")
+                    }
                 }
             }
 
@@ -336,7 +349,7 @@ Item {
                         visible: !root.isSearchMode
                         clip: true
                         spacing: 0
-                        model: visible ? LauncherService.results : null
+                        model: visible && !root.publishingSearch ? LauncherService.results : null
                         currentIndex: LauncherService.selectedIndex
 
                         delegate: LauncherResultRow {
@@ -361,11 +374,13 @@ Item {
                             onActivated: LauncherService.launch(index)
                         }
 
-                        HnEmptyState {
-                            objectName: "browseResultsEmptyState"
+                        Loader {
                             anchors.centerIn: parent
-                            visible: LauncherService.resultCount === 0 && !root.isSearchMode
-                            titleText: qsTr("No applications in this category")
+                            active: browseList.visible && !root.publishingSearch && LauncherService.resultCount === 0
+                            sourceComponent: HnEmptyState {
+                                objectName: "browseResultsEmptyState"
+                                titleText: qsTr("No applications in this category")
+                            }
                         }
                     }
 
@@ -377,7 +392,7 @@ Item {
                         visible: root.isSearchMode
                         clip: true
                         spacing: 0
-                        model: visible ? LauncherService.results : null
+                        model: visible && root.publishingSearch ? LauncherService.results : null
                         currentIndex: LauncherService.selectedIndex
 
                         header: Item {
@@ -471,11 +486,13 @@ Item {
                             }
                         }
 
-                        HnEmptyState {
-                            objectName: "searchResultsEmptyState"
+                        Loader {
                             anchors.centerIn: parent
-                            visible: LauncherService.resultCount === 0 && root.isSearchMode
-                            titleText: qsTr("No matches")
+                            active: searchList.visible && root.publishingSearch && LauncherService.resultCount === 0
+                            sourceComponent: HnEmptyState {
+                                objectName: "searchResultsEmptyState"
+                                titleText: qsTr("No matches")
+                            }
                         }
                     }
                 }
@@ -507,7 +524,7 @@ Item {
                         objectName: "launcherSearchPanel"
                         onActiveFilterChanged: root.HnInputInteraction.suppressHover()
                         anchors.fill: parent
-                        visible: root.isSearchMode
+                        visible: root.isSearchMode && root.publishingSearch
                     }
                 }
             }

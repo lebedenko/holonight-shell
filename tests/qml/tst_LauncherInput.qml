@@ -29,6 +29,67 @@ TestCase {
         LauncherService.resetLaunchRecord()
     }
 
+    function test_immediate_typing_and_repeated_clear() {
+        failOnWarning(/.*Binding loop detected.*/)
+        const launcher = createTemporaryObject(launcherComponent, test)
+        verify(launcher)
+        const browse = findChild(launcher, "launcherBrowseList")
+        const search = findChild(launcher, "launcherSearchList")
+        const field = findChild(launcher, "launcherSearchField")
+        const observers = []
+        function recordObservers() {
+            observers.push([browse.count, search.count])
+        }
+        LauncherService.results.resultsChanging.connect(recordObservers)
+        try {
+            for (const clearKey of [Qt.Key_Backspace, Qt.Key_Escape]) {
+                keyClick(Qt.Key_A)
+                compare(LauncherService.query, "a")
+                compare(search.count, 3)
+                compare(browse.count, 0)
+                keyClick(Qt.Key_Down)
+                compare(search.currentIndex, 1)
+                keyClick(clearKey)
+                compare(field.text, "")
+                verify(field.activeFocus)
+                compare(search.count, 0)
+                compare(browse.count, 3)
+                compare(browse.currentIndex, 0)
+            }
+            compare(observers, [[0, 0], [0, 0], [0, 0], [0, 0]])
+        } finally {
+            LauncherService.results.resultsChanging.disconnect(recordObservers)
+        }
+    }
+
+    function test_search_refresh_empty_then_action_and_pointer_after_clear() {
+        const launcher = createLauncher()
+        const search = findChild(launcher, "launcherSearchList")
+        keyClick(Qt.Key_A)
+        LauncherService.seedResults([])
+        compare(search.count, 0)
+        compare(LauncherService.selectedIndex, -1)
+        verify(findChild(search, "searchResultsEmptyState").visible)
+        LauncherService.seedResults([
+            {name: "Editor"},
+            {name: "Open file", isAction: true, actionParent: "Editor", actionIndex: 0}
+        ])
+        keyClick(Qt.Key_Down)
+        tryVerify(() => !!search.itemAtIndex(1)?.item?.keyboardCursor)
+        verify(findChild(search.itemAtIndex(1), "launcherActionRow"))
+        keyClick(Qt.Key_Escape)
+        LauncherService.seedResults([{name: "Alpha"}, {name: "Beta"}])
+        waitForRendering(launcher)
+        const browse = findChild(launcher, "launcherBrowseList")
+        tryVerify(() => !!browse.itemAtIndex(1))
+        const row = browse.itemAtIndex(1)
+        mouseMove(test, 1, 1)
+        mouseMove(row, row.width / 2, row.height / 2)
+        compare(LauncherService.selectedIndex, 1)
+        mouseClick(row, row.width / 2, row.height / 2)
+        compare(LauncherService.lastLaunchedIndex, 1)
+    }
+
     function test_immediate_close_cancels_browse_panel_and_reopen_loads_it() {
         failOnWarning(/.*Binding loop detected.*/)
         const launcher = createTemporaryObject(launcherComponent, test)
@@ -278,13 +339,15 @@ TestCase {
     function test_clipboard_menu_switches_mode_and_restores_search_focus() {
         const launcher = createLauncher()
         const search = findChild(launcher, "launcherSearchField")
-        const modeMenu = findChild(launcher, "launcherModeMenu")
+        verify(!findChild(launcher, "launcherModeMenu"))
         ClipboardHistory.seed([
             {entryId: "first", title: "Alpha", subtitle: "Text", image: false, files: false, lastUsedAtMs: Date.now()},
             {entryId: "second", title: "Beta", subtitle: "Text", image: false, files: false, lastUsedAtMs: Date.now()}
         ])
         LauncherService.setQuery("a")
         keyClick(Qt.Key_Down, Qt.AltModifier)
+        const modeMenu = findChild(launcher, "launcherModeMenu")
+        verify(modeMenu)
         tryCompare(modeMenu, "opened", true)
         const clipboardChoice = modeMenu.itemAt(1)
         mouseClick(clipboardChoice, clipboardChoice.width / 2, clipboardChoice.height / 2)
@@ -335,19 +398,20 @@ TestCase {
 
     function test_clipboard_status_distinguishes_unavailable_empty_and_no_matches() {
         const launcher = createLauncher()
-        const state = findChild(launcher, "launcherClipboardEmptyState")
+        const state = () => findChild(launcher, "launcherClipboardEmptyState")
+        verify(!state())
         const search = findChild(launcher, "launcherSearchField")
         LauncherSurface.clipboardMode = true
-        tryCompare(state, "titleText", "Clipboard history is empty")
+        tryCompare(state(), "titleText", "Clipboard history is empty")
         ClipboardHistory.available = false
-        tryCompare(state, "titleText", "Clipboard history is unavailable")
+        tryCompare(state(), "titleText", "Clipboard history is unavailable")
         ClipboardHistory.available = true
         ClipboardHistory.seed([{entryId: "first", title: "Alpha", subtitle: "Text", image: false, files: false, lastUsedAtMs: Date.now()}])
-        tryCompare(state, "visible", false)
+        tryVerify(() => !state())
         keyClick(Qt.Key_Z)
         tryCompare(search, "text", "z")
-        tryCompare(state, "titleText", "No matches")
-        tryCompare(state, "visible", true)
+        tryCompare(state(), "titleText", "No matches")
+        tryCompare(state(), "visible", true)
     }
 
     function cleanupTestCase() {

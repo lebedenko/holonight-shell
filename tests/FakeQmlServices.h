@@ -1272,6 +1272,13 @@ class FakeSidebarManager : public QObject {
   QString last_toggled_monitor_;
 };
 
+class FakeLauncherResults : public QStandardItemModel {
+  Q_OBJECT
+
+ Q_SIGNALS:
+  void resultsChanging(bool catalogChanged);
+};
+
 class FakeLauncherService : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool launchPending READ launchPending CONSTANT)
@@ -1323,6 +1330,7 @@ class FakeLauncherService : public QObject {
     emit launchRecorded();
   }
   Q_INVOKABLE void seedResults(const QVariantList& rows) {
+    emit results_.resultsChanging(true);
     results_.removeRows(0, results_.rowCount());
     const auto roles = results_.roleNames();
     for (const auto& row : rows) {
@@ -1363,6 +1371,7 @@ class FakeLauncherService : public QObject {
       return;
     }
     query_ = query;
+    emit results_.resultsChanging(false);
     setSelectedIndex(resultCount() > 0 ? 0 : -1);
     emit queryChanged();
   }
@@ -1443,7 +1452,7 @@ class FakeLauncherService : public QObject {
   QString query_;
   int selected_index_{-1};
   QString active_category_;
-  QStandardItemModel results_;
+  FakeLauncherResults results_;
   int last_launched_index_ = -1;
 };
 

@@ -29,24 +29,35 @@ HnSearchField {
         }
     }
 
-    Controls.Menu {
+    Loader {
         id: modeMenu
-        objectName: "launcherModeMenu"
-        y: root.height
-        onClosed: root.forceInputFocus()
+        active: false
+        readonly property Controls.Menu menu: item as Controls.Menu
 
-        Controls.MenuItem {
-            text: qsTr("Apps")
-            checkable: true
-            checked: !root.clipboardMode
-            onTriggered: root.modeRequested(false)
+        function open(): void {
+            active = true
+            menu.open()
         }
 
-        Controls.MenuItem {
-            text: qsTr("Clipboard")
-            checkable: true
-            checked: root.clipboardMode
-            onTriggered: root.modeRequested(true)
+        sourceComponent: Controls.Menu {
+            parent: root
+            objectName: "launcherModeMenu"
+            y: root.height
+            onClosed: root.forceInputFocus()
+
+            Controls.MenuItem {
+                text: qsTr("Apps")
+                checkable: true
+                checked: !root.clipboardMode
+                onTriggered: root.modeRequested(false)
+            }
+
+            Controls.MenuItem {
+                text: qsTr("Clipboard")
+                checkable: true
+                checked: root.clipboardMode
+                onTriggered: root.modeRequested(true)
+            }
         }
     }
 
@@ -55,7 +66,7 @@ HnSearchField {
     }
 
     function clearInput(): void {
-        modeMenu.close()
+        modeMenu.menu?.close()
         root.clear()
     }
 

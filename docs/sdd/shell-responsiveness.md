@@ -60,6 +60,43 @@ IDs. Typing selects the first match. An identical catalog skips row
 publication. Check persistent indices, action changes, duplicate paths,
 empty results and selection while typing with QAbstractItemModelTester.
 
+## SR7 — Launcher mode changes
+
+The [SR7 measurements](../../../docs/sdd/ecosystem-performance.md#sr7--launcher-mode-changes)
+showed that the search list still contained the new browse rows during
+selection restoration. In the first 31-clear probe it held 177–183 rows.
+The median time spent emitting `selectedIndexChanged` was 5.28 ms, versus
+0.31 ms publishing rows. The extra work came after publication.
+
+`LauncherService::setQuery` stores the trimmed query before updating the
+model. At `resultsChanging`, read that value to determine which mode the
+model is about to publish. The visible mode follows `queryChanged`, sent
+after the service restores selection. Bind each list only while both
+modes agree. This detaches the outgoing list before the first row change
+and leaves the incoming one detached until selection is ready. Typing
+within search, refreshing the catalog and changing categories retain
+their active observer and incremental updates.
+
+Keep the search field, keyboard routing, results and filter state in the
+fresh view. Hide search details as soon as clearing starts. A hidden
+panel skips filter and desktop action delegates, selected item lookups,
+recent-use formatting and icon requests. Create empty states only when
+needed. The first request for the mode menu creates it synchronously
+and subsequent requests reuse it until the view closes.
+
+Check immediate typing, Backspace and Escape, selection after a catalog
+refresh, empty results, desktop actions, filter restoration, pointer
+movement and clipboard recall. Compare the first keystroke separately
+from the full typing sequence. A cheaper open can mask slower first
+input.
+
+Across the final 93 rounds per build, clear-event p95 fell from 13.84
+to 10.41 ms and typing p95 from 14.64 to 12.73 ms. Repeat dispatch p95
+fell from 21.55 to 16.35 ms. Already-focused acknowledgement p95 was
+27.23 and 19.48 ms in the two candidate boots. Overlapping launcher
+dispatch still delayed receipt of activation requests. Keep M13g
+qualification paused.
+
 ## Shutdown
 
 Session diagnostics copy the environment, application directories and

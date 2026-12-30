@@ -9,6 +9,7 @@ TestCase {
 
     name: "LauncherSharedControlsQmlTests"
     when: windowShown
+    visible: true
 
     Component {
         id: searchFieldComponent
@@ -198,6 +199,11 @@ TestCase {
         compare(control.currentIndex, 1)
         control.activate(2)
         compare(panel.activeFilter, "actions")
+        compare(control.currentIndex, 2)
+        panel.visible = false
+        compare(control.modelCount(), 0)
+        panel.visible = true
+        compare(control.modelCount(), 3)
         compare(control.currentIndex, 2)
         panel.resetFilter()
         compare(panel.activeFilter, "")

@@ -12,6 +12,7 @@ Item {
 
     // "apps", "actions", or "" for no filter
     property string activeFilter: ""
+    readonly property string selectedName: visible ? LauncherService.selectedEntryName : ""
 
     function resetFilter() {
         root.activeFilter = ""
@@ -57,11 +58,11 @@ Item {
             id: searchFilterControl
 
             objectName: "launcherSearchFilterControl"
-            model: [
+            model: root.visible ? [
                 { value: "all", text: qsTr("All") },
                 { value: "applications", text: qsTr("Applications") + "  " + LauncherService.appResultCount },
                 { value: "actions", text: qsTr("Actions") + "  " + LauncherService.actionResultCount }
-            ]
+            ] : []
             currentIndex: root.filterIndex()
             Layout.fillWidth: true
             onActivated: (_, value) => {
@@ -94,29 +95,29 @@ Item {
             font.family: AppearanceService.uiFont
             font.weight: Font.Medium
             font.letterSpacing: 1.2
-            visible: LauncherService.selectedEntryName.length > 0
+            visible: root.selectedName.length > 0
         }
 
         Row {
             Layout.fillWidth: true
             Layout.bottomMargin: 6
             spacing: 10
-            visible: LauncherService.selectedEntryName.length > 0
+            visible: root.selectedName.length > 0
 
             ExternalIcon {
                 width: 32
                 height: 32
                 anchors.verticalCenter: parent.verticalCenter
-                iconName: LauncherService.selectedEntryIcon
+                iconName: root.visible ? LauncherService.selectedEntryIcon : ""
                 iconSize: 32
-                fallbackIconName: "application-x-executable"
+                fallbackIconName: root.visible ? "application-x-executable" : ""
                 preferSemanticTint: false
             }
 
             HnLabel {
                 width: parent.width - 42
                 anchors.verticalCenter: parent.verticalCenter
-                rawText: LauncherService.selectedEntryName
+                rawText: root.selectedName
                 role: HnTypographyRole.Body
                 color: HoloniightPalette.textPrimary
                 font.weight: Font.Medium
@@ -128,13 +129,13 @@ Item {
         HnLabel {
             Layout.fillWidth: true
             Layout.bottomMargin: 12
-            visible: LauncherService.selectedEntryName.length > 0 && lastUsedText.length > 0
+            visible: root.selectedName.length > 0 && lastUsedText.length > 0
             rawText: lastUsedText
             role: HnTypographyRole.Caption
             color: HoloniightPalette.textSecondary
 
             readonly property string lastUsedText: {
-                const df = LauncherService.selectedEntryDesktopFile
+                const df = root.visible ? LauncherService.selectedEntryDesktopFile : ""
                 if (!df) return ""
                 return root.formatLastUsed(RecentAppsTracker.lastUsedFor(df))
             }
@@ -142,7 +143,7 @@ Item {
 
         // Desktop actions for selected entry
         Repeater {
-            model: LauncherService.selectedEntryActions
+            model: root.visible ? LauncherService.selectedEntryActions : []
 
             delegate: Item {
                 id: actionDelegate
