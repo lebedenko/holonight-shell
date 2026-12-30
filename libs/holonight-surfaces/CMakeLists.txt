@@ -3,6 +3,7 @@ add_library(holonight_surfaces STATIC
     src/ShellConstants.h
     src/PerMonitorLayerManager.h
     src/PerMonitorLayerManager.cpp
+    src/SurfaceEngine.h src/SurfaceEngine.cpp
     src/TransientSurfaceHost.h
     src/TransientSurfaceHost.cpp
     src/PairedTransientSurfaceHost.h

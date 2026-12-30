@@ -105,12 +105,15 @@ Item {
         root.resultsNavigated = false
         root.HnInputInteraction.suppressHover()
         closeAnimation.stop()
+        browsePanel.cancelled = false
         panel.scale = 0.95
         panel.opacity = 0.0
         openAnimation.start()
     }
 
     function startClose() {
+        // Keep a ready panel through the animation without binding active to its own status.
+        browsePanel.cancelled = browsePanel.status !== Loader.Ready
         openAnimation.stop()
         closeAnimation.start()
     }
@@ -416,7 +419,7 @@ Item {
                             }
                         }
 
-                        delegate: Item {
+                        delegate: Loader {
                             id: searchDelegate
                             required property int index
                             required property string name
@@ -438,32 +441,33 @@ Item {
                             }
 
                             visible: !searchDelegate.filterHidden
-                            height: searchDelegate.filterHidden ? 0 : (searchDelegate.isAction ? actionRow.height : appRow.height)
+                            height: searchDelegate.filterHidden ? 0 : implicitHeight
+                            sourceComponent: isAction ? actionComponent : appComponent
 
-                            LauncherResultRow {
-                                id: appRow
-                                width: parent.width
-                                visible: !searchDelegate.isAction
-                                isBestMatch: searchDelegate.index === 0
-                                candidate: searchDelegate.index === LauncherService.selectedIndex
-                                keyboardCursor: candidate && root.showResultCursor
-                                appName: searchDelegate.name
-                                appSubtitle: searchDelegate.subtitle
-                                appIconName: searchDelegate.iconName
-                                appDesktopFile: searchDelegate.desktopFile
-                                onActivated: LauncherService.launch(searchDelegate.index)
+                            Component {
+                                id: appComponent
+                                LauncherResultRow {
+                                    isBestMatch: searchDelegate.index === 0
+                                    candidate: searchDelegate.index === LauncherService.selectedIndex
+                                    keyboardCursor: candidate && root.showResultCursor
+                                    appName: searchDelegate.name
+                                    appSubtitle: searchDelegate.subtitle
+                                    appIconName: searchDelegate.iconName
+                                    appDesktopFile: searchDelegate.desktopFile
+                                    onActivated: LauncherService.launch(searchDelegate.index)
+                                }
                             }
 
-                            LauncherActionRow {
-                                id: actionRow
-                                width: parent.width
-                                visible: searchDelegate.isAction
-                                keyboardCursor: searchDelegate.index === LauncherService.selectedIndex
-                                                && root.showResultCursor
-                                actionName: searchDelegate.name
-                                parentAppName: searchDelegate.actionParent
-                                actionExec: searchDelegate.actionExec
-                                onActivated: LauncherService.launchAction(searchDelegate.index, searchDelegate.actionIndex)
+                            Component {
+                                id: actionComponent
+                                LauncherActionRow {
+                                    keyboardCursor: searchDelegate.index === LauncherService.selectedIndex
+                                                    && root.showResultCursor
+                                    actionName: searchDelegate.name
+                                    parentAppName: searchDelegate.actionParent
+                                    actionExec: searchDelegate.actionExec
+                                    onActivated: LauncherService.launchAction(searchDelegate.index, searchDelegate.actionIndex)
+                                }
                             }
                         }
 
@@ -490,9 +494,10 @@ Item {
                     Layout.leftMargin: 16
 
                     Loader {
+                        id: browsePanel
+                        property bool cancelled: false
                         anchors.fill: parent
-                        active: !root.clipboardMode && !root.isSearchMode
-                                && (!closeAnimation.running || status === Loader.Ready)
+                        active: !root.clipboardMode && !root.isSearchMode && !cancelled
                         asynchronous: true
                         sourceComponent: LauncherRightPanelBrowse {}
                     }

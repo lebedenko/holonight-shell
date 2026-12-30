@@ -2,6 +2,7 @@
 
 #include "PairedTransientSurfaceHost.h"
 #include "StatusPopupGeometry.h"
+#include "SurfaceEngine.h"
 #include "SurfaceRequest.h"
 
 #include <QQmlEngine>
@@ -58,6 +59,7 @@ class StatusPopupSurface : public PairedTransientSurfaceHost {
   void setPopupVisible(bool visible);
   void setActivePopupId(const QString& popup_id);
 
+  SurfaceEngine engine_;
   QPointer<QScreen> current_screen_;
   int anchor_local_x_ = 0;
   int anchor_width_ = 0;

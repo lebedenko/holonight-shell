@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SurfaceEngine.h"
 #include "SurfaceRequest.h"
 #include "TransientSurfaceHost.h"
 
@@ -66,5 +67,6 @@ class WindowSurface final : public TransientSurfaceHost {
   QString target_;
   QString screen_name_;
   QStringList choices_;
+  SurfaceEngine engine_;
   std::function<void(QQmlEngine&)> overview_engine_setup_;
 };

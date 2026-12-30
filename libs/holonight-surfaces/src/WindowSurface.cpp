@@ -74,12 +74,14 @@ void WindowSurface::show(const QString& name, const QRectF& anchor) {
   emit opened();
   emit changed();
   auto spec = surfaceSpec(screen, mode_ == 3, workspaceOverview());
-  if (workspaceOverview() && overview_engine_setup_) {
+  // Either overview can initialize the engine first. Install both providers once.
+  if (overview_engine_setup_) {
     spec.before_load = [setup = overview_engine_setup_, decorate = spec.before_load](QQmlEngine* engine) {
       decorate(engine);
       setup(*engine);
     };
   }
+  engine_.prepare(spec, *this);
   const bool opened_surface = openSurface(spec);
   emit changed();
   if (!opened_surface) {

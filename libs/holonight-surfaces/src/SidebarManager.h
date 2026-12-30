@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SurfaceEngine.h"
 #include "SurfaceRequest.h"
 
 #include <QHash>
@@ -77,6 +78,7 @@ class SidebarManager : public QObject {
                             Holonight::Wayland::LayerSurfaceHost* expected_host);
   [[nodiscard]] QObject* rootObject(const QString& monitor_name) const;
 
+  SurfaceEngine engine_;
   HostFactory host_factory_;
   Holonight::Wayland::KeyboardInteractivity keyboard_interactivity_{
       Holonight::Wayland::KeyboardInteractivity::Exclusive};

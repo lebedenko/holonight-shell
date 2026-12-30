@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QPointer>
+#include <QQmlEngine>
 #include <QScreen>
 #include <QSignalSpy>
 
@@ -104,6 +105,34 @@ TEST(SidebarManagerLifecycle, AnimatedCloseRetainsHostUntilCallback) {
   deliverQueuedSignals();
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
   EXPECT_TRUE(host.isNull());
+}
+
+TEST(SidebarManagerLifecycle, ReopensWithFreshHostAndSameEngineUntilManagerTeardown) {
+  QPointer<QQmlEngine> engine;
+  QPointer<LayerSurfaceHost> last_host;
+  {
+    SidebarManagerHarness manager;
+    const QString monitor = QStringLiteral("DP-3");
+    manager.open(monitor, 1);
+    ASSERT_EQ(manager.specs.size(), 1);
+    engine = manager.specs.front().engine;
+    ASSERT_NE(engine, nullptr);
+    auto* provider = engine->imageProvider(QStringLiteral("icon"));
+    ASSERT_NE(provider, nullptr);
+    manager.close(monitor);
+    manager.onClosingAnimationFinished(monitor);
+    manager.open(monitor, 3);
+    ASSERT_EQ(manager.specs.size(), 2);
+    last_host = manager.hosts.back();
+    EXPECT_NE(manager.hosts.front(), last_host.data());
+    EXPECT_EQ(manager.specs.back().engine, engine.data());
+    EXPECT_EQ(engine->imageProvider(QStringLiteral("icon")), provider);
+    EXPECT_EQ(manager.specs.back().initial_properties.value(QStringLiteral("currentTab")).toInt(), 3);
+    QObject::connect(last_host, &QObject::destroyed, [engine] { EXPECT_FALSE(engine.isNull()); });
+  }
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  EXPECT_TRUE(last_host.isNull());
+  EXPECT_TRUE(engine.isNull());
 }
 
 TEST(SidebarManagerLifecycle, CrossMonitorOpenRetainsClosingHost) {

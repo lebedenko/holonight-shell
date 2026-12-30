@@ -197,7 +197,10 @@ bool StatusPopupSurface::ensureSurface(const QString& popup_id, const QString& s
   applied_placement_ =
       statusPopupSurfacePlacement(screen->geometry(), screen->availableGeometry(), anchor_x, anchor_width);
   setActivePopupId(popup_id);
-  return openPair(surfaceSpec(screen, popup_id, anchor_x, anchor_width));
+  auto pair = surfaceSpec(screen, popup_id, anchor_x, anchor_width);
+  engine_.prepare(pair.content, *this);
+  pair.dismiss.engine = pair.content.engine;
+  return openPair(pair);
 }
 
 PairedLayerSurfaceSpec StatusPopupSurface::surfaceSpec(QScreen* screen, const QString& popup_id, int anchor_x,
