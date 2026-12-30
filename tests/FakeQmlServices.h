@@ -1908,7 +1908,9 @@ class PopupTestSeed : public QObject {
     stream.volume = static_cast<uint8_t>(volume);
     audio_.onStreamAdded(stream);
   }
-  Q_INVOKABLE void removePlaybackStream(int streamId) { audio_.onStreamRemoved(static_cast<uint32_t>(streamId)); }
+  Q_INVOKABLE void removePlaybackStream(int streamId) {
+    audio_.onStreamRemovedByType(AudioStreamType::SinkInput, static_cast<uint32_t>(streamId));
+  }
 
   Q_INVOKABLE void setAudioDeviceCount(int count, bool input = false) {
     auto* model = input ? audio_.inputs() : audio_.outputs();
