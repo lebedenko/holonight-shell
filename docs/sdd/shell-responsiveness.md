@@ -249,6 +249,65 @@ two sequential activation series with all overlaps, the 20 ms per-boot
 acknowledgement and 50 ms confirmed-focus gates, and the keyboard,
 first-swap and idle checks before proposing adoption. Keep SR8 on hold.
 
+## SR7e — Activation dispatch isolation
+
+**Reject the dedicated receiver and retain SR7c.** The
+[matched pilot](../../../docs/sdd/ecosystem-performance.md#sr7e--activation-dispatch-isolation)
+failed both the per-boot acknowledgement gate and the repeat-miss
+criterion. Keep SR8 on hold. The experiment lives entirely under
+`build/shell-responsiveness/SR7e/` in the umbrella checkout.
+
+Both variants used a separate connection owning `org.holonight.SR7e`
+in the guest. The experimental path, three-string method, results,
+15-second timeout and disabled autostart stayed unchanged. In A the
+GUI thread received and decided directly. In B a dedicated QThread
+validated the action and bounded strings, retained the delayed call
+and queued one normal-priority operation. The GUI owner reread the
+profile, resolved desktop identity and ambiguity, ranked live catalog
+matches by identity and activation history, and handled restore and
+activation. Only the result crossed back. A single completion guard
+covered replies, peer loss, expiry and teardown. The receiver kept
+the bus message and never accessed QML or compositor objects.
+
+For repeat overlaps the median time from client submission to receiver
+entry fell from 1.94 to 0.43 ms. The median wait from queue submission
+to GUI execution rose from 0.02 to 9.36 ms. Median time from submission
+to decision rose from 2.56 to 10.30 ms and to reply submission from
+2.63 to 10.58 ms. These are separate medians over eight calls per build.
+
+In B1 request 37 the monitor saw the call at 12.86 ms after client
+start. The receiver entered at 12.87 ms and queued at 13.07 ms.
+The GUI was inside show from 12.85 to 28.89 ms, consuming 15.64 ms
+of thread CPU with no recorded increase in runnable delay. Execution
+began at 28.97 ms, the decision finished at 29.20 ms and the reply
+was submitted by 29.27 ms. The client exited at 30.49 ms. In A2
+request 37, show ended at 22.60 ms but Qt Quick incubation occupied
+22.72–30.88 ms before receiver entry at 33.51 ms. Both paths depend
+on when the GUI can next run the decision.
+
+### Separate proposal for committed compositor state
+
+Investigate whether a backend owner can consume ordered compositor
+updates independently of GUI dispatch. Start with a read-only shadow
+experiment. Identify the enumeration fence, per-connection generation,
+commit boundaries and ordering guarantees for focus, minimization,
+identity and capabilities. Invalidate on gaps, disconnect, provider
+replacement, close or identifier reuse. Compare shadow decisions with
+the committed stream and independent fixture observations during GUI
+stalls. A copy published by the blocked GUI cannot establish freshness.
+
+Before considering a live decision, establish how the owner could
+validate the current profile and desktop mapping without reading a
+GUI model. Preserve ambiguity checks, ranking and history. Require
+a complete current generation and confirmed active, non-minimized
+identity for `AlreadyFocused`. Revalidate the target and operations
+on the backend owner before restore and activation. Require command
+acceptance for `FocusAccepted`. Fail closed on uncertainty without
+replay or fallback launch. Race updates and cancellation against each
+boundary and require one terminal outcome. If the provider cannot
+establish independent ordering, return to reducing synchronous show
+and incubation work. No ownership change was implemented in SR7e.
+
 ## Shutdown
 
 Session diagnostics copy the environment, application directories and
