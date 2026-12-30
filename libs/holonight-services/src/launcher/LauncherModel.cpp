@@ -6,6 +6,9 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#ifdef HOLONIGHT_LAUNCHER_SEARCH
+#include <holonight/search/index.h>
+#endif
 
 namespace {
 bool containsWordPrefix(const QString& value, const QString& query) {
@@ -258,9 +261,36 @@ void LauncherModel::rebuildBrowseResults() {
 }
 
 void LauncherModel::rebuildSearchResults() {
+#ifdef HOLONIGHT_LAUNCHER_SEARCH
+  QVector<HolonightSearch::Record> records;
+  for (const auto& entry : entries_) {
+    records.append({entry.desktop_file,
+                    {{"name", entry.name, 40},
+                     {"alias", entry.generic_name, 25},
+                     {"description", entry.comment},
+                     {"id", entry.desktop_file, 5},
+                     {"exec", entry.exec, 10},
+                     {"category", entry.categories}}});
+  }
+  HolonightSearch::Index index;
+  index.replace("applications", std::move(records));
+  QHash<QString, int> fuzzy;
+  const auto matches = index.search(query_.toLower(), {.limit = static_cast<int>(index.size())});
+  int rank = static_cast<int>(matches.size());
+  for (const auto& result : matches) {
+    fuzzy.insert(result.id, rank--);
+  }
+#endif
   for (int entry_index = 0; entry_index < entries_.size(); ++entry_index) {
     const DesktopEntry& entry = entries_.at(entry_index);
-    const int app_score = matchScore(entry, query_);
+    int app_score = matchScore(entry, query_);
+#ifdef HOLONIGHT_LAUNCHER_SEARCH
+    if (app_score == 0) {
+      app_score = fuzzy.value(entry.desktop_file);
+    } else {
+      app_score += static_cast<int>(matches.size());
+    }
+#endif
     if (app_score > 0) {
       results_.append(
           ScoredEntry{.entry_index = entry_index, .score = app_score, .is_action = false, .action_index = -1});
@@ -273,8 +303,11 @@ void LauncherModel::rebuildSearchResults() {
       // App didn't match — include only actions whose names match the query.
       for (int action_idx = 0; action_idx < entry.actions.size(); ++action_idx) {
         const DesktopAction& action = entry.actions.at(action_idx);
-        const int action_score = fieldScore(action.name, query_, 900, 800, 750, 600);
+        int action_score = fieldScore(action.name, query_, 900, 800, 750, 600);
         if (action_score > 0) {
+#ifdef HOLONIGHT_LAUNCHER_SEARCH
+          action_score += static_cast<int>(matches.size());
+#endif
           results_.append(ScoredEntry{
               .entry_index = entry_index,
               .score = action_score,

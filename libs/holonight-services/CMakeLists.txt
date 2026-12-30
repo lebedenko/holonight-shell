@@ -26,6 +26,10 @@ target_link_libraries(holonight_services PUBLIC
 )
 
 target_link_libraries(holonight_services PRIVATE holonight_calendar_client)
+if(TARGET HolonightSearch::Search)
+    target_link_libraries(holonight_services PRIVATE HolonightSearch::Search)
+    target_compile_definitions(holonight_services PRIVATE HOLONIGHT_LAUNCHER_SEARCH)
+endif()
 
 target_include_directories(holonight_services PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src

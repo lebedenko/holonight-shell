@@ -194,6 +194,9 @@ holonight_add_test_exe(test_holonight_services
   test_mpris_service.cpp
   test_mpris_artwork_cache.cpp
 )
+if(TARGET HolonightSearch::Search)
+  target_compile_definitions(test_holonight_services PRIVATE HOLONIGHT_LAUNCHER_SEARCH)
+endif()
 target_link_libraries(test_holonight_services PRIVATE
   holonight_services
   HolonightQt::Appearance
