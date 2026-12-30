@@ -10,8 +10,8 @@ PopupHeader {
     asynchronousIcon: true
     title: qsTr("Audio")
     readonly property var output: AudioService.outputs.defaultDevice
-    subtitle: !AudioService.available ? qsTr("Audio unavailable") : AudioService.muted ? qsTr("Muted")
-              : output.displayName || output.description || output.name || qsTr("No output device")
+    subtitle: !AudioService.available ? qsTr("Audio unavailable") : (output.displayName || output.description || output.name || qsTr("No output device"))
+                + (AudioService.muted ? qsTr(" · Muted") : "")
     separatorObjectName: "audioHeaderSeparator"
     iconSource: "audio-volume-high-symbolic"
     trailingContent: Component {

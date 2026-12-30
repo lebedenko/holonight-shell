@@ -731,6 +731,21 @@ TestCase {
         verify(moreButton.parent.children.indexOf(moreButton) > moreButton.parent.children.indexOf(volumeText))
     }
 
+    function test_recording_routes_follow_actual_inputs_and_open_applications() {
+        PopupTestSeed.setRecordingRoutes(1)
+        const popup = createTemporaryObject(audioPopupComponent, root)
+        const row = findChild(popup, "audioRecordingRoutes")
+        verify(row.visible)
+        compare(row.text, "Teams · Headset mic")
+        PopupTestSeed.setRecordingRoutes(2)
+        verify(row.text.includes("Front microphone"))
+        verify(row.text.includes("Different from default"))
+        row.clicked()
+        compare(SettingsNavigationService.lastOpenedPage, "audio-applications")
+        PopupTestSeed.setRecordingRoutes(0)
+        verify(!row.visible)
+    }
+
     function test_settings_gear_is_accessible_and_opens_audio_page() {
         const header = createTemporaryObject(Qt.createComponent("../../apps/shell/qml/Popups/Audio/AudioPopupHeader.qml"), root)
         verify(header)

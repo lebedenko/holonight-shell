@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import Holonight.Core
 import Holonight.Controls
@@ -51,6 +52,26 @@ PopupContentLayout {
         role: HnTypographyRole.Body
         color: HoloniightPalette.textSecondary
         wrapMode: Text.Wrap
+    }
+    Controls.Button {
+        id: recordingRoutes
+        objectName: "audioRecordingRoutes"
+        Layout.fillWidth: true
+        readonly property var routes: AudioService.routes.filter(route => route.recording)
+        readonly property var devices: routes.map(route => route.endpoint.displayName)
+        visible: AudioService.available && routes.length > 0
+        text: !visible ? "" : (routes.length === 1
+              ? (routes[0].applicationName || qsTr("Unknown application")) + " · " + devices[0]
+              : qsTr("%1 recording streams").arg(routes.length) + " · " + [...new Set(devices)].join(", "))
+              + (routes.some(route => route.different) ? qsTr(" · Different from default") : "")
+        Accessible.name: text
+        Controls.ToolTip.visible: hovered || activeFocus
+        Controls.ToolTip.text: routes.map(route => (route.applicationName || qsTr("Unknown application"))
+            + " · " + route.endpoint.displayName + " · " + route.endpoint.details).join("\n")
+        onClicked: {
+            SettingsNavigationService.openPage("audio-applications")
+            StatusPopupSurface.hide()
+        }
     }
     AudioDeviceSection {
         id: outputSection
