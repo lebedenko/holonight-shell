@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LauncherSurfaceLifecycle.h"
+#include "SurfaceEngine.h"
 #include "SurfaceRequest.h"
 #include "TransientSurfaceHost.h"
 
@@ -60,6 +61,7 @@ class LauncherSurface : public TransientSurfaceHost {
 
   void onSurfaceTerminated() override;
 
+  SurfaceEngine engine_;
   std::function<void(QQmlEngine&)> decorate_engine_;
   LauncherSurfaceLifecycle lifecycle_;
   bool visible_{false};

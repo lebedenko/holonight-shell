@@ -204,7 +204,7 @@ void SidebarManager::openOnMonitor(const QString& monitor_name) {
   if (screen == nullptr) {
     return;
   }
-  const LayerSurfaceSpec spec =
+  LayerSurfaceSpec spec =
       sidebarSurfaceSpec(screen, monitor_name, currentTabForMonitor(monitor_name), keyboard_interactivity_);
   std::unique_ptr<LayerSurfaceHost> host = host_factory_();
   if (host == nullptr) {
@@ -224,6 +224,7 @@ void SidebarManager::openOnMonitor(const QString& monitor_name) {
         handleHostTerminated(monitor_name, generation, expected_host);
       },
       Qt::QueuedConnection);
+  engine_.prepare(spec, *this);
   if (!openHost(*host, spec)) {
     host->close();
     host.release()->deleteLater();

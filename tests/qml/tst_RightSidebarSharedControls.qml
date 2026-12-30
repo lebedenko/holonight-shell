@@ -592,6 +592,25 @@ TestCase {
         }
     }
 
+    function test_close_cancels_pending_page_and_retains_ready_page_for_slide_out() {
+        failOnWarning(/.*Binding loop detected.*/)
+        const sidebar = createTemporaryObject(sidebarComponent, this)
+        verify(sidebar)
+        sidebar.selectTab("notifications")
+        sidebar.active = false
+        tryCompare(sidebar, "slide", 1)
+        verify(!findChild(sidebar, "sidebarClearHistory"))
+
+        sidebar.active = true
+        tryCompare(sidebar, "slide", 0)
+        tryVerify(() => !!findChild(sidebar, "sidebarClearHistory"))
+        const clear = findChild(sidebar, "sidebarClearHistory")
+        sidebar.active = false
+        compare(findChild(sidebar, "sidebarClearHistory"), clear)
+        tryCompare(sidebar, "slide", 1)
+        tryVerify(() => !findChild(sidebar, "sidebarClearHistory"))
+    }
+
     function test_brightness_preserves_throttled_control() {
         const brightness = createTemporaryObject(brightnessComponent, this)
         verify(brightness)

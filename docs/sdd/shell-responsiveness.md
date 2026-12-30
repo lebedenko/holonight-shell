@@ -17,6 +17,24 @@ watch for main-thread icon probes and time view deletion separately.
 
 ## Surface and model publication
 
+The [SR6 measurements](../../../docs/sdd/ecosystem-performance.md#sr6--repeated-surface-creation)
+identified repeated QML loading as the dominant part of opening several
+surfaces. Each of the launcher, sidebar, window overview and status popup
+managers now creates a private QQmlEngine on first use. The engine retains
+compiled components and image providers across opens. Views, root objects,
+initial properties, output selection and layer roles remain per open.
+The status popup and its dismiss overlay share one engine. Both window
+overview modes need their providers installed whichever mode opens first.
+
+`SurfaceEngine::prepare` consumes the manager's provider setup once.
+Keep per-open work out of this callback. The engine is application-owned
+and the manager queues its deletion on destruction, after its hosts have
+queued view deletion. Exercise close and immediate reopen, a different
+monitor or tab, both overview modes, clipboard images, popup replacement
+and quit during a pending sidebar load. Check idle CPU and retained memory
+after exercising all managers. Engine reuse trades memory for lower
+repeated setup costs.
+
 Keep the drawer geometry, rail, focus and keyboard handlers available
 while the selected page incubates. Switching tabs replaces the loader
 source. Closing cancels unfinished work and keeps completed content
@@ -26,6 +44,11 @@ loop. The sidebar opens Settings for per-application rules.
 The launcher keeps search and keyboard routing in the root. Only the
 visible mode observes the results model. The browse side panel incubates
 separately. A repeated show on the same output preserves the open view.
+Search delegates synchronously load just the selected row type, keeping
+the row available for immediate pointer input and keyboard selection.
+The sidebar and launcher sample loader readiness when closing begins.
+Binding `active` to the same loader's `status` caused a binding loop when
+an unfinished page was cancelled. Reopening clears cancellation.
 
 LauncherModel scores a private snapshot on the GUI thread. Before
 publishing it signals `resultsChanging`, then removes obsolete ranges,

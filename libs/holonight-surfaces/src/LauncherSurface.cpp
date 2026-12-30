@@ -103,6 +103,7 @@ bool LauncherSurface::ensureSurface(const QString& screen_name) {
       decorate(*engine);
     };
   }
+  engine_.prepare(spec, *this);
   return openSurface(spec);
 }
 

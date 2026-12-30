@@ -29,6 +29,16 @@ TestCase {
         LauncherService.resetLaunchRecord()
     }
 
+    function test_immediate_close_cancels_browse_panel_and_reopen_loads_it() {
+        failOnWarning(/.*Binding loop detected.*/)
+        const launcher = createTemporaryObject(launcherComponent, test)
+        verify(launcher)
+        launcher.startClose()
+        verify(!findChild(launcher, "launcherRecentHeading"))
+        launcher.forceReopen()
+        tryVerify(() => !!findChild(launcher, "launcherRecentHeading"))
+    }
+
     function test_footer_uses_semantic_hints_within_its_bounds() {
         const launcher = createTemporaryObject(launcherComponent, test)
         verify(launcher)
@@ -245,6 +255,8 @@ TestCase {
         tryVerify(() => list.itemAtIndex(1) !== null && list.itemAtIndex(1).height > 0)
         waitForRendering(launcher)
         const row = list.itemAtIndex(1)
+        verify(findChild(row, "launcherActionRow"))
+        verify(!findChild(row, "launcherResultRow"))
         mouseMove(test, 1, 1)
         mouseMove(row, row.width / 2, row.height / 2)
         compare(LauncherService.selectedIndex, 1)
@@ -253,6 +265,10 @@ TestCase {
         LauncherService.setSelectedIndex(0)
         panel.activeFilter = "apps"
         waitForRendering(launcher)
+        tryVerify(() => list.itemAtIndex(0) !== null && list.itemAtIndex(0).height > 0)
+        const appRow = list.itemAtIndex(0)
+        verify(findChild(appRow, "launcherResultRow"))
+        verify(!findChild(appRow, "launcherActionRow"))
         compare(LauncherService.selectedIndex, 0)
         compare(launcher.HnInputInteraction.hoverAllowed, false)
         keyClick(Qt.Key_Return)

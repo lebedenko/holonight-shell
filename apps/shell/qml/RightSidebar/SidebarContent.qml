@@ -10,6 +10,8 @@ Item {
     property bool resetResources: false
 
     onResetResourcesChanged: {
+        // Snapshot readiness before deactivating the loader changes its status.
+        loader.cancelled = resetResources && loader.status !== Loader.Ready
         if (resetResources && page.id === "resources" && loader.status === Loader.Ready)
             // qmllint disable missing-property
             loader.item.coresExpanded = false
@@ -48,10 +50,13 @@ Item {
                       : item.implicitHeight
             // qmllint enable missing-property
             // Retain ready content for the slide-out, cancel unfinished incubation.
-            active: root.active && (!root.resetResources || status === Loader.Ready)
+            property bool cancelled: false
+            active: root.active && !cancelled
             asynchronous: true
             source: root.page.source
             onSourceChanged: {
+                if (root.resetResources)
+                    cancelled = true
                 const flickable = scrollView.contentItem as Flickable
                 if (flickable)
                     flickable.contentY = 0
