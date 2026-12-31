@@ -16,6 +16,7 @@ HnListDelegate {
 
   currentItemSelects: false
   checked: root.current
+  selectionStyle: HnListDelegate.Fill
   solidSelection: false
   palette.windowText: root.enabled ? HoloniightPalette.textPrimary : HoloniightPalette.textDisabled
   palette.placeholderText: root.current ? HoloniightPalette.textSecondary : HoloniightPalette.textMuted
