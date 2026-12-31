@@ -169,9 +169,9 @@ TestCase {
         category.clicked()
         compare(LauncherService.activeCategory, "Internet")
         compare(category.checked, true)
-        compare(category.selectionStyle, HnNavigationDelegate.Fill)
-        verify(category.solidSelection)
-        compare(category.contentForeground, HoloniightPalette.onPrimary)
+        compare(category.selectionStyle, HnNavigationDelegate.Glow)
+        verify(!category.solidSelection)
+        compare(category.contentForeground, HoloniightPalette.textPrimary)
         compare(category.background.radius, HnAppearance.roundedRadius(HnSurfaceRole.Control, category.width, category.height, HnAppearance.revision))
         compare(category.leadingItem.iconColor, category.contentForeground)
 

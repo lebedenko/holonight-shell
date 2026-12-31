@@ -472,7 +472,7 @@ TestCase {
         tryVerify(() => list.itemAtIndex(original) !== null)
         const selected = list.itemAtIndex(original)
         verify(selected.selected && selected.keyboardCursor)
-        compare(selected.mutedForeground, HoloniightPalette.onPrimary)
+        compare(selected.mutedForeground, HoloniightPalette.textPrimary)
         keyClick(Qt.Key_Up)
         const candidate = list.itemAtIndex(selector.highlightedIndex)
         verify(candidate.keyboardCursor && !candidate.selected)
